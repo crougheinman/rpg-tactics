@@ -1,0 +1,56 @@
+{
+  "stages": [
+    {
+      "title": "I. The Burning Steading",
+      "intro": [
+        { "who": "", "text": "Nine winters past, the Valkyrie Gondul rode the storm above Wylfred's steading and bore his father away to the halls of the slain. His mother wasted. His sister starved. Wylfred did not forget." },
+        { "who": "Hel", "text": "Little mortal, thou reekest of grudge. Sweet. Take this plume of my raven, and when thou art weary of fair fighting, give a soul unto me." },
+        { "who": "Wylfred", "text": "I want no gift of thine, Queen of the Cold Hall. I want only the Valkyrie's blood upon the snow." },
+        { "who": "Hel", "text": "Then spill blood enough to feed me, and we shall both be sated. Fall short, and my hounds shall follow thee." },
+        { "who": "Ylva", "text": "Draugr upon the ridge, Wylfred. The dead walk where thy father's hall once stood." }
+      ],
+      "outro": [
+        { "who": "Orm", "text": "The barrow-dead lie still again. Yet I mislike the smell of that feather in thy belt, lad." },
+        { "who": "Wylfred", "text": "Keep thy counsel, old man. It is mine to bear." }
+      ]
+    },
+    {
+      "title": "II. Fen of the Hanged",
+      "intro": [
+        { "who": "Hild", "text": "Here the jarl hanged his debtors, and the fen keeps them still. Walk soft." },
+        { "who": "Hel", "text": "So many sins unspent, so many throats unopened. Hasten, Wylfred. My hall is hungry." },
+        { "who": "Wylfred", "text": "Forward. Whoever bars the road to the Valkyrie bars it with his life." }
+      ],
+      "outro": [
+        { "who": "Ylva", "text": "Thou didst not look back once, Wylfred. Not at the dead, not at us." },
+        { "who": "Wylfred", "text": "Looking back is what killed my mother." }
+      ]
+    },
+    {
+      "title": "III. Gate of Gjallar",
+      "intro": [
+        { "who": "", "text": "The bridge to the hall of the slain is roofed in gold and floored with ice. Upon it waits one who once marched beside you." },
+        { "who": "Hel", "text": "Behold, the one thou didst not choose. They have chosen thee as foe. How the threads tangle." },
+        { "who": "Wylfred", "text": "Then let the thread be cut." }
+      ],
+      "outro": [
+        { "who": "", "text": "The gate stands open. Beyond it, in the hush of falling ash, a winged shape lowers her spear." }
+      ]
+    }
+  ],
+  "choice": {
+    "prompt": "Two war-bands offer their oath at the crossroads. Only one may march with thee; the other shall not forgive the slight.",
+    "options": [
+      { "id": "a", "label": "The Ashen Shields", "desc": "Bersi, a stubborn knight who holds the line like a mountain." },
+      { "id": "b", "label": "The Fen Ravens", "desc": "Svala, a seidr-woman whose spells burn with borrowed fury." }
+    ],
+    "recruitLine": { "a": "My shield is thine, Wylfred, so long as thy cause stays honest.", "b": "Thy grudge burns bright. I shall warm my hands upon it." }
+  },
+  "endings": {
+    "best": { "title": "The Unbroken Oath", "text": "Wylfred faces the Valkyrie with no soul spent to Hel. She lowers her spear and speaks his father's last words, words of a man who chose to fall so his kin might live. The grudge drains from him like meltwater. Hel's plume crumbles to ash in his fist, and he walks home with the living." },
+    "atonement": { "title": "Atonement", "text": "One friend was given to Hel, and that weight bends Wylfred's back. Before the Valkyrie he sets down his sword and asks not for vengeance but for the soul he traded. She cannot grant it. He spends his remaining years tending the barrows, speaking a name each dawn." },
+    "dark": { "title": "Hel's Champion", "text": "Wylfred's blade finds the Valkyrie's heart, and the gate of the slain swings wide. Hel laughs, for every friend he fed her waits within, cold and grey and calling his name. Vengeance is his. So is the throne of ice beside the Queen." },
+    "gameover": { "title": "The Thread Is Cut", "text": "Wylfred falls, and the raven-plume drifts from his hand. Somewhere in the cold, a queen sighs at a wasted toy." }
+  },
+  "defeat": "Wylfred has fallen. Hel's laughter echoes in the fog..."
+}

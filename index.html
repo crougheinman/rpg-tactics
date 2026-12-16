@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Plume of the Cold Hall</title>
+<style>
+  :root { --ink: #e9dcc3; --dim: #a8987c; --gold: #d8b25a; --blood: #a8322a; --bg: rgba(22, 16, 11, .86); --line: #6a5438; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1a130d; color: var(--ink);
+    font: 14px/1.4 Georgia, "Palatino Linotype", "Book Antiqua", serif; user-select: none; }
+  canvas { display: block; }
+  .box { background: var(--bg); border: 1px solid var(--line); box-shadow: 0 0 0 1px #000, 0 6px 20px #000a; padding: 10px 12px; }
+  button { font: inherit; color: var(--ink); background: linear-gradient(#4a3826, #2c2117); border: 1px solid var(--line);
+    padding: 6px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--gold); color: #fff; }
+  button:disabled { opacity: .4; cursor: default; }
+  #hud > * { position: absolute; }
+  #top { left: 12px; top: 12px; width: 260px; }
+  #top b { color: var(--gold); letter-spacing: .05em; }
+  .bar { height: 8px; background: #000; border: 1px solid var(--line); margin: 4px 0; }
+  .bar > i { display: block; height: 100%; width: 100%; transform-origin: left; background: var(--blood); transition: transform .2s; }
+  .bar.hp > i { background: #6f9a4f; } .bar.met > i { background: var(--gold); } .bar.crush > i { background: #c98a2a; }
+  .badge { display: inline-block; font-size: 10px; padding: 0 4px; margin-left: 3px; border: 1px solid var(--gold); color: var(--gold); letter-spacing: .05em; }
+  .badge.psn { color: #9fe07a; border-color: #6f9a4f; } .badge.imm { color: #e06cff; border-color: #8a3aa8; }
+  #tip { position: absolute; left: 0; top: 0; width: 230px; pointer-events: none; font-size: 12px; padding: 6px 8px; z-index: 2; }
+  #tip .pv { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); color: var(--ink); }
+  .fates { margin: 10px auto; border-collapse: collapse; text-align: left; } .fates td { padding: 3px 10px; border-bottom: 1px solid #6a543855; }
+  #panel { right: 12px; top: 12px; width: 250px; display: flex; gap: 10px; }
+  #panel .portrait { width: 72px; height: 72px; flex: none; border: 1px solid var(--line); }
+  #panel .info { flex: 1; font-size: 13px; }
+  .pip { display: inline-block; width: 9px; height: 9px; margin-right: 2px; border: 1px solid var(--gold); transform: rotate(45deg); }
+  .pip.on { background: var(--gold); }
+  #actions { left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; }
+  #log { left: 12px; bottom: 12px; width: 330px; font-size: 12px; color: var(--dim); max-height: 140px; overflow: hidden; }
+  #help { right: 12px; bottom: 12px; font-size: 11px; color: var(--dim); text-align: right; }
+  #banner { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: 42px; letter-spacing: .2em;
+    color: var(--gold); text-shadow: 0 2px 0 #000, 0 0 30px #000; pointer-events: none; opacity: 0; }
+  #banner.show { animation: banner 1.6s ease-out; }
+  @keyframes banner { 0% { opacity: 0; transform: scale(1.3); } 20%, 70% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+  #battle { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); width: 620px; text-align: center; }
+  #battle .units { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
+  #battle .ub { width: 112px; padding: 6px; }
+  #battle .ub.out { filter: grayscale(1); opacity: .35; }
+  #battle .ub kbd { color: var(--gold); font-weight: bold; }
+  #battle .chain { font-size: 28px; color: var(--gold); height: 36px; }
+  #battle .timer > i { background: var(--ink); }
+  #crush { margin-top: 8px; font-weight: bold; letter-spacing: .15em; }
+  #crush.ready { border-color: var(--gold); color: var(--gold); animation: pulse .5s infinite alternate; }
+  @keyframes pulse { to { background-color: #6b5420; } }
+  #dialogue { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); width: min(760px, 94vw); display: flex; gap: 14px; min-height: 130px; cursor: pointer; }
+  #dialogue .portrait { width: 110px; height: 110px; flex: none; border: 1px solid var(--line); }
+  #dialogue .name { color: var(--gold); font-weight: bold; letter-spacing: .08em; }
+  #dialogue .more { position: absolute; right: 10px; bottom: 6px; color: var(--dim); font-size: 11px; }
+  #screen { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(#2a1f15ee, #0b0806f8); text-align: center; }
+  #screen .inner { max-width: 620px; padding: 24px; }
+  #screen h1 { font-size: 44px; letter-spacing: .15em; color: var(--gold); margin: 0 0 8px; font-weight: normal; }
+  #screen h2 { color: var(--gold); font-weight: normal; letter-spacing: .1em; }
+  #screen p { color: var(--ink); white-space: pre-line; }
+  #screen .btns { display: flex; gap: 12px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
+  #screen .btns button { min-width: 180px; padding: 10px 16px; }
+  #screen small { color: var(--dim); display: block; }
+  .float { position: absolute; pointer-events: none; font-weight: bold; font-size: 20px; color: #fff; text-shadow: 0 2px 0 #000, 0 0 6px #000;
+    transform: translate(-50%, 0); animation: up .9s ease-out forwards; }
+  .float.heal { color: #9fe07a; } .float.sin { color: #e06cff; font-size: 14px; } .float.crush { color: var(--gold); font-size: 34px; }
+  @keyframes up { to { transform: translate(-50%, -50px); opacity: 0; } }
+  #flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+  #flash.go { animation: flash .6s ease-out; }
+  @keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="hud" hidden>
+  <div id="top" class="box"><div id="phase"></div><div id="sin"></div></div>
+  <div id="panel" class="box" hidden><div class="portrait"></div><div class="info"></div></div>
+  <div id="log" class="box"></div>
+  <div id="actions">
+    <button id="btnWait">Wait (W)</button>
+    <button id="btnVenom">Venom Arrow (V)</button>
+    <button id="btnPlume">Destiny Plume (P)</button>
+    <button id="btnEnd">End Turn (Enter)</button>
+  </div>
+  <div id="help">Click unit &rarr; tile to move &rarr; enemy to attack<br/>High ground: &plusmn;15% damage, archers +1 range from 2 up<br/>Q/E rotate &middot; Esc cancel &middot; M mute</div>
+  <div id="tip" class="box" hidden></div>
+</div>
+<div id="battle" class="box" hidden></div>
+<div id="banner"></div>
+<div id="dialogue" class="box" hidden><div class="portrait"></div><div><div class="name"></div><div class="text"></div></div><span class="more">click / space &#9656;</span></div>
+<div id="floats"></div>
+<div id="flash"></div>
+<div id="screen"></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

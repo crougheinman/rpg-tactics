@@ -1,0 +1,163 @@
+// DOM overlay: HUD, unit panel, dialogue, screens, battle-phase panel, popups.
+import { BattlePhase, DURATION } from '../core/battle';
+import { CLASSES, ClassId, Fate, GAUGE_MAX, MAX_AP, Stage, Unit, hashStr, quotaMet, stageSin, statusTags } from '../core/game';
+import { portrait } from '../render/art';
+
+export const $ = (id: string) => document.getElementById(id)!;
+const esc = (s: string) => s.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
+
+const CAST: Record<string, ClassId> = { Wylfred: 'swordsman', Ylva: 'archer', Orm: 'mage', Hild: 'priest', Bersi: 'knight', Svala: 'mage' };
+const face = (name: string, cls?: ClassId, team?: Unit['team']) =>
+  name === 'Hel' ? portrait(hashStr('Hel'), undefined, { hel: true }) : portrait(hashStr(name), cls ?? CAST[name], { team });
+
+const pips = (n: number, max: number) => Array.from({ length: max }, (_, i) => `<span class="pip${i < n ? ' on' : ''}"></span>`).join('');
+const bar = (v: number, max: number, cls = '') => `<div class="bar ${cls}"><i style="transform:scaleX(${Math.max(0, Math.min(1, v / max))})"></i></div>`;
+
+export function hud(s: Stage, plumeUses: number) {
+  $('phase').innerHTML = `<b>${s.phase === 'ally' ? 'ALLY PHASE' : 'ENEMY PHASE'}</b> &middot; Round ${s.round}`;
+  const sin = stageSin(s), met = quotaMet(s);
+  $('sin').innerHTML = `Sin ${s.plumeFilled ? '(Plume)' : sin} / quota ${s.quota} ${met ? '&#10003;' : ''}${bar(s.plumeFilled ? s.quota : sin, s.quota, met ? 'met' : '')}
+    Soul Crush ${Math.round(s.gauge)} / ${GAUGE_MAX}${bar(s.gauge, GAUGE_MAX, s.gauge >= GAUGE_MAX ? 'met' : 'crush')}
+    <small style="color:var(--dim)">Hel's plume used ${plumeUses}&times; in total${s.plumeUsed ? ' &middot; spent this stage' : ''}</small>`;
+}
+
+const badges = (u: Unit) => statusTags(u).map(t => `<span class="badge ${t.slice(0, 3).toLowerCase()}">${t}</span>`).join('');
+
+/** Small tooltip that follows the cursor (moved with transform, not layout props). */
+export function tip(html: string | null, x = 0, y = 0) {
+  const t = $('tip');
+  t.hidden = !html;
+  if (!html) return;
+  t.innerHTML = html;
+  placeTip(x, y);
+}
+export const placeTip = (x: number, y: number) => {
+  $('tip').style.transform = `translate(${Math.min(x + 16, innerWidth - 250)}px, ${Math.min(y + 16, innerHeight - 130)}px)`;
+};
+
+export const tipHtml = (u: Unit, height: number, preview?: string) =>
+  `<b style="color:${u.team === 'ally' ? 'var(--gold)' : '#e07a6a'}">${esc(u.name)}</b> <small>${CLASSES[u.cls].name === u.name ? '' : `${CLASSES[u.cls].name} &middot; `}height ${height}</small>
+   <br/>HP ${u.hp}/${u.maxHp} ${badges(u)}${preview ? `<div class="pv">${preview}</div>` : ''}`;
+
+const FATE: Record<Fate, string> = {
+  standing: '<span style="color:#9fe07a">Unharmed</span> &mdash; never fell this battle',
+  fallen: '<span style="color:var(--gold)">Fallen, recovered</span> &mdash; knocked out; rejoins next stage',
+  plume: '<span style="color:#e06cff">Plume-sacrificed</span> &mdash; given to Hel; gone forever',
+};
+export const fatesHtml = (fates: { name: string; fate: Fate }[]) =>
+  `<table class="fates">${fates.map(f => `<tr><td>${esc(f.name)}</td><td>${FATE[f.fate]}</td></tr>`).join('')}</table>`;
+
+export function unitPanel(u: Unit | null) {
+  $('panel').hidden = !u;
+  if (!u) return;
+  const c = CLASSES[u.cls];
+  ($('panel').querySelector('.portrait') as HTMLElement).innerHTML = face(u.name, u.cls, u.team);
+  ($('panel').querySelector('.info') as HTMLElement).innerHTML = `<b style="color:${u.team === 'ally' ? 'var(--gold)' : '#d06a5a'}">${esc(u.name)}</b>${c.name === u.name ? '' : ` &middot; ${c.name}`}
+    <br/>HP ${u.hp}/${u.maxHp}${bar(u.hp, u.maxHp, 'hp')}
+    ${u.team === 'ally' ? `AP ${pips(u.ap, MAX_AP)}<br/>` : `Sin ${u.sin}/100<br/>`}
+    ATK ${u.atk} DEF ${u.def} MOV ${c.move} RNG ${c.range} ${badges(u)}
+    ${u.plumed ? '<br/><span style="color:#e06cff">Plume-bound: immune, doomed</span>' : u.acted ? '<br/><i>spent</i>' : ''}`;
+}
+
+export function log(msg: string) {
+  const l = $('log');
+  l.insertAdjacentHTML('afterbegin', `<div>${esc(msg)}</div>`);
+  while (l.children.length > 7) l.lastChild!.remove();
+}
+
+export function banner(text: string) {
+  const b = $('banner');
+  b.textContent = text;
+  b.classList.remove('show');
+  void b.offsetWidth;
+  b.classList.add('show');
+}
+
+export function flash(color: string) {
+  const f = $('flash');
+  f.style.background = color;
+  f.classList.remove('go');
+  void f.offsetWidth;
+  f.classList.add('go');
+}
+
+export function float(p: { x: number; y: number }, text: string, cls = '') {
+  const d = document.createElement('div');
+  d.className = `float ${cls}`;
+  d.textContent = text;
+  d.style.left = `${p.x + (Math.random() - 0.5) * 30}px`;
+  d.style.top = `${p.y}px`;
+  $('floats').appendChild(d);
+  setTimeout(() => d.remove(), 950);
+}
+
+/** Wait for click / Space / Enter. */
+const advance = () => new Promise<void>(res => {
+  const done = (e: Event) => {
+    if (e instanceof KeyboardEvent && !['Space', 'Enter'].includes(e.code)) return;
+    removeEventListener('keydown', done); $('dialogue').removeEventListener('click', done);
+    res();
+  };
+  setTimeout(() => { addEventListener('keydown', done); $('dialogue').addEventListener('click', done); }, 150);
+});
+
+export async function dialogue(lines: { who: string; text: string }[]) {
+  const d = $('dialogue');
+  d.hidden = false;
+  for (const l of lines) {
+    const p = d.querySelector('.portrait') as HTMLElement;
+    p.hidden = !l.who;
+    p.innerHTML = l.who ? face(l.who) : '';
+    (d.querySelector('.name') as HTMLElement).textContent = l.who;
+    (d.querySelector('.text') as HTMLElement).innerHTML = l.who ? esc(l.text) : `<i>${esc(l.text)}</i>`;
+    await advance();
+  }
+  d.hidden = true;
+}
+
+/** Full-screen card with buttons; resolves with the chosen value. */
+export function screen(html: string, buttons: { label: string; value: string; sub?: string }[]) {
+  const s = $('screen');
+  s.hidden = false;
+  s.innerHTML = `<div class="inner">${html}<div class="btns"></div></div>`;
+  return new Promise<string>(res => {
+    for (const b of buttons) {
+      const el = document.createElement('button');
+      el.innerHTML = `${esc(b.label)}${b.sub ? `<small>${esc(b.sub)}</small>` : ''}`;
+      el.onclick = () => { s.hidden = true; res(b.value); };
+      s.querySelector('.btns')!.appendChild(el);
+    }
+  });
+}
+
+// ---------- battle phase panel ----------
+
+export function openBattle(bp: BattlePhase, onPress: (id: string) => void, onCrush: () => void) {
+  const b = $('battle');
+  b.hidden = false;
+  b.innerHTML = `<div><b id="bTarget"></b></div><div class="bar timer"><i id="bTime"></i></div>
+    <div class="chain" id="bChain"></div><div>Soul Crush ${bar(bp.gauge, GAUGE_MAX, 'crush')}</div>
+    <div class="units">${bp.allies.map((a, i) => `<button class="ub" data-id="${a.id}"><kbd>${i + 1}</kbd> ${esc(a.name)}<br/><span></span></button>`).join('')}</div>
+    <button id="crush" disabled>SOUL CRUSH (Space)</button>`;
+  b.querySelectorAll<HTMLButtonElement>('.ub').forEach(el => (el.onclick = () => onPress(el.dataset.id!)));
+  ($('crush') as HTMLButtonElement).onclick = onCrush;
+}
+
+export function renderBattle(bp: BattlePhase, t: number) {
+  const tg = bp.target;
+  $('bTarget').innerHTML = `${esc(tg.name)} &middot; HP ${tg.hp}/${tg.maxHp} &middot; <span style="color:#e06cff">Sin ${tg.sin}</span>`;
+  $('bTime').style.transform = `scaleX(${Math.max(0, 1 - t / DURATION)})`;
+  $('bChain').textContent = bp.chain > 1 ? `${bp.chain} CHAIN` : '';
+  ($('battle').querySelector('.bar:not(.timer) > i') as HTMLElement).style.transform = `scaleX(${bp.gauge / GAUGE_MAX})`;
+  $('battle').querySelectorAll<HTMLButtonElement>('.ub').forEach(el => {
+    const a = bp.allies.find(u => u.id === el.dataset.id)!;
+    el.classList.toggle('out', !bp.canJoin(a));
+    el.disabled = !bp.pips[a.id];
+    el.querySelector('span')!.innerHTML = bp.canJoin(a) ? pips(bp.pips[a.id], CLASSES[a.cls].pips) : '<small>out of reach</small>';
+  });
+  const c = $('crush') as HTMLButtonElement;
+  c.disabled = !bp.crushReady;
+  c.classList.toggle('ready', bp.crushReady);
+}
+
+export const closeBattle = () => { $('battle').hidden = true; };

@@ -1,0 +1,372 @@
+/// <reference types="vite/client" />
+import { initAudio, setMood, sfx, toggleMute } from './audio';
+import { BattlePhase, Hit } from './core/battle';
+import * as G from './core/game';
+import story from './data/story.json';
+import { Mark, View } from './render/scene';
+import * as UI from './ui/ui';
+
+const SAVE = 'plume-tactics-save';
+const view = new View(UI.$('view'));
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+const frame = () => new Promise(r => requestAnimationFrame(r));
+const load = (): G.Campaign | null => JSON.parse(localStorage.getItem(SAVE) ?? 'null');
+
+// Visible-time clock: a hidden tab contributes nothing and one frame never counts for more than 100 ms.
+// ponytail: below 10 fps the battle timer runs slower than wall-clock; acceptable for a prototype.
+let lastNow = performance.now();
+document.addEventListener('visibilitychange', () => { lastNow = performance.now(); });
+const visibleDt = () => {
+  const n = performance.now(), dt = document.hidden ? 0 : Math.min(0.1, Math.max(0, (n - lastNow) / 1000));
+  lastNow = n;
+  return dt;
+};
+
+let c: G.Campaign, s: G.Stage;
+let sel: G.Unit | null = null, origin: { x: number; y: number } | null = null;
+let mode: 'idle' | 'busy' | 'battle' = 'busy';
+let aim: 'venom' | null = null;
+let hovered: number | null = null, mouse = { x: 0, y: 0 };
+let battleKeys: ((e: KeyboardEvent) => void) | null = null;
+let stageDone: ((r: 'win' | 'lose') => void) | null = null;
+
+const W = () => s.grid.w;
+const unitAt = (i: number) => s.units.find(u => G.alive(u) && G.idx(s.grid, u.x, u.y) === i);
+const allies = () => s.units.filter(u => u.team === 'ally' && G.alive(u));
+const byId = (id: string) => s.units.find(u => u.id === id)!;
+const canVenom = (u: G.Unit | null) => !!u && G.CLASSES[u.cls].skill === 'venom' && !u.acted && u.ap >= G.VENOM_AP;
+
+function preview(a: G.Unit, t: G.Unit) {
+  const p = G.attackPreview(s, a, t);
+  const hg = p.dh > 0 ? `<span style="color:#9fe07a">high ground +15%</span>` : p.dh < 0 ? `<span style="color:#e07a6a">low ground &minus;15%</span>` : 'level ground';
+  const venom = aim === 'venom' ? ' &middot; <span style="color:#9fe07a">Venom: poisons 3 turns</span>' : '';
+  return `${aim === 'venom' ? 'Venom Arrow' : `${a.name} strikes`}: <b>${p.dmg}</b> per hit (${hg})${p.rangeBonus ? ' &middot; +1 range from height' : ''}${venom}
+    ${aim ? '' : `<br/>${p.joiners} unit(s) can join the battle phase`}`;
+}
+
+function refresh() {
+  if (!s) return;
+  UI.hud(s, c.plumeUses);
+  const h = hovered !== null ? unitAt(hovered) : undefined;
+  UI.unitPanel(h ?? sel);
+  const m = new Map<number, Mark>();
+  if (sel) {
+    const here = G.idx(s.grid, sel.x, sel.y);
+    if (!sel.moved && !aim) for (const i of G.moveRange(s.grid, s.units, sel).keys()) if (i !== here) m.set(i, 'move');
+    if (!sel.acted) for (let i = 0; i < W() * s.grid.h; i++) {
+      if (i === here || !G.inRange(s.grid, sel, { x: i % W(), y: Math.floor(i / W()) })) continue;
+      const o = unitAt(i);
+      if (o?.team === 'enemy') m.set(i, 'target');
+      else if (o && sel.cls === 'priest' && !aim) m.set(i, 'heal');
+      else if (!m.has(i)) m.set(i, 'range');
+    }
+  } else if (h?.team === 'enemy') for (const i of G.moveRange(s.grid, s.units, h).keys()) m.set(i, 'threat');
+  view.highlight(m, sel ? G.idx(s.grid, sel.x, sel.y) : null);
+  if (h && mode !== 'battle') {
+    const pv = sel && !sel.acted && h.team === 'enemy' && G.inRange(s.grid, sel, h) ? preview(sel, h) : undefined;
+    UI.tip(UI.tipHtml(h, G.hAt(s.grid, h), pv), mouse.x, mouse.y);
+  } else UI.tip(null);
+  const idle = mode === 'idle';
+  (UI.$('btnWait') as HTMLButtonElement).disabled = !idle || !sel || sel.acted;
+  (UI.$('btnVenom') as HTMLButtonElement).disabled = !idle || !canVenom(sel);
+  UI.$('btnVenom').classList.toggle('on', aim === 'venom');
+  (UI.$('btnPlume') as HTMLButtonElement).disabled = !idle || !sel || sel.hero || s.plumeUsed;
+  (UI.$('btnEnd') as HTMLButtonElement).disabled = !idle;
+}
+
+function checkOutcome() {
+  const o = G.outcome(s);
+  if (o && stageDone) { const done = stageDone; stageDone = null; mode = 'busy'; done(o); }
+  return !!o;
+}
+
+function afterAction() {
+  sel = null; origin = null; aim = null; mode = 'idle';
+  view.sync();
+  refresh();
+  if (!checkOutcome() && allies().every(a => a.acted)) void endTurn();
+}
+
+const logTicks = (ticks: G.Tick[]) => ticks.forEach(t => { UI.float(view.screenOf(t.unit), `${t.dmg}`, 'heal'); UI.log(`Poison gnaws at ${t.unit.name} (${t.dmg}).`); });
+
+// ---------- ally actions ----------
+
+function click(i: number) {
+  if (mode !== 'idle') return;
+  const u = unitAt(i);
+  if (aim === 'venom' && sel) {
+    if (u?.team === 'enemy') {
+      const dmg = G.venomArrow(s, sel, u);
+      if (dmg !== null) {
+        UI.float(view.screenOf(u), `${dmg}`); sfx('hit'); view.shake(0.12);
+        UI.log(`${sel.name} looses a Venom Arrow at ${u.name} for ${dmg}${u.poison ? '; poison takes hold' : ''}.`);
+        if (!G.alive(u)) { sfx('death'); UI.log(`${u.name} is slain.`); }
+        return afterAction();
+      }
+    }
+    aim = null;
+    return refresh();
+  }
+  if (sel && !sel.acted && u && u !== sel && G.inRange(s.grid, sel, u)) {
+    if (u.team === 'enemy') return void battle(sel, u);
+    if (sel.cls === 'priest') {
+      const amt = G.heal(sel, u);
+      UI.float(view.screenOf(u), `+${amt}`, 'heal');
+      sfx('heal');
+      UI.log(`${sel.name} mends ${u.name} for ${amt}.`);
+      return afterAction();
+    }
+  }
+  if (u?.team === 'ally' && !u.acted) { sel = u; origin = null; sfx('click'); return refresh(); }
+  if (sel && !sel.moved && !u && G.moveRange(s.grid, s.units, sel).has(i)) {
+    origin = { x: sel.x, y: sel.y };
+    sel.x = i % W(); sel.y = Math.floor(i / W());
+    sel.moved = true;
+    view.sync(); sfx('click');
+    return refresh();
+  }
+  sel = null;
+  refresh();
+}
+
+function cancel() {
+  if (mode !== 'idle' || !sel) return;
+  if (aim) aim = null;
+  else if (origin && !sel.acted) { sel.x = origin.x; sel.y = origin.y; sel.moved = false; origin = null; view.sync(); }
+  else sel = null;
+  refresh();
+}
+
+function wait() {
+  if (mode !== 'idle' || !sel || sel.acted) return;
+  sel.acted = sel.moved = true;
+  afterAction();
+}
+
+function venom() {
+  if (mode !== 'idle' || !canVenom(sel)) return;
+  aim = aim ? null : 'venom';
+  refresh();
+}
+
+async function plume() {
+  if (mode !== 'idle' || !sel || sel.hero || s.plumeUsed) return;
+  const u = sel;
+  mode = 'busy';
+  const ok = await UI.screen(`<h2>Destiny Plume</h2><p>Thrust Hel's plume into ${u.name}'s heart?\nThey gain terrible strength, the band is made whole and Hel's quota is filled.\nPoison and stagger cannot touch them.\nWhen this battle ends, ${u.name} dies forever.\n\n(Plume used ${c.plumeUses} time(s) so far.)</p>`,
+    [{ label: 'Do it', value: 'y' }, { label: 'Not yet', value: 'n' }]);
+  mode = 'idle';
+  if (ok !== 'y' || !G.usePlume(c, s, u)) return refresh();
+  sfx('plume'); UI.flash('#b04aff'); UI.banner('DESTINY PLUME');
+  UI.log(`${u.name} is bound by the plume. Their fate is sealed.`);
+  refresh();
+}
+
+async function battle(leader: G.Unit, target: G.Unit) {
+  mode = 'battle';
+  aim = null;
+  UI.tip(null);
+  refresh();
+  const bp = new BattlePhase(s, target, leader), team = bp.allies;
+  let t = 0; // visible seconds since the phase opened; pauses while the tab is hidden
+  visibleDt();
+  const onHit = (h: Hit | null) => {
+    if (!h) return;
+    const p = view.screenOf(target);
+    UI.float(p, `${h.dmg}`, h.crush ? 'crush' : '');
+    if (h.overkill) UI.float({ x: p.x, y: p.y + 26 }, `+${h.overkill} sin`, 'sin');
+    if (h.stagger) { UI.float({ x: p.x, y: p.y - 30 }, 'STAGGER', 'sin'); UI.log(`${byId(h.unitId).name}'s chain staggers ${target.name}: it cannot move next phase.`); }
+    sfx(h.crush ? 'crush' : h.chain >= 3 ? 'chain' : 'hit', h.chain);
+    view.shake(h.crush ? 0.7 : 0.12);
+    if (h.crush) { UI.flash('#fff3c0'); UI.banner('SOUL CRUSH'); }
+    UI.hud(s, c.plumeUses);
+  };
+  const press = (id: string) => {
+    const u = byId(id), ap = u.ap;
+    const h = bp.press(id, t);
+    if (h && G.CLASSES[u.cls].skill === 'spell' && ap) UI.log(`${u.name} burns ${ap} AP on a spell.`);
+    onHit(h);
+  };
+  const crush = () => onHit(bp.soulCrush(t));
+  battleKeys = e => {
+    const n = Number(e.key);
+    if (n >= 1 && n <= team.length) press(team[n - 1].id);
+    if (e.code === 'Space') { e.preventDefault(); crush(); }
+  };
+  UI.openBattle(bp, press, crush);
+  while (!bp.over(t)) { UI.renderBattle(bp, t); await frame(); t += visibleDt(); }
+  UI.renderBattle(bp, t);
+  battleKeys = null;
+  await sleep(500);
+  UI.closeBattle();
+  const { retaliation } = bp.finish();
+  if (!G.alive(target)) { sfx('death'); UI.log(`${target.name} is slain. Sin reaped: ${target.sin}.`); }
+  else UI.log(`${target.name} endures with ${target.hp} HP.`);
+  if (retaliation) {
+    await sleep(250);
+    UI.float(view.screenOf(retaliation.victim), `${retaliation.dmg}`);
+    sfx('hurt'); view.shake();
+    UI.log(`${target.name} strikes back at ${retaliation.victim.name} for ${retaliation.dmg}.`);
+  }
+  afterAction();
+}
+
+async function endTurn() {
+  if (mode !== 'idle') return;
+  mode = 'busy'; sel = null; origin = null; aim = null;
+  logTicks(G.beginEnemyPhase(s));
+  refresh();
+  UI.banner('ENEMY PHASE');
+  await sleep(1000);
+  for (const e of s.units.filter(u => u.team === 'enemy' && G.alive(u))) {
+    if (e.stagger) UI.log(`${e.name} is staggered and holds its ground.`);
+    const ev = G.enemyAct(s, e);
+    view.sync();
+    await sleep(ev.from === ev.to ? 120 : 380);
+    if (ev.targetId) {
+      const v = byId(ev.targetId);
+      UI.float(view.screenOf(v), `${ev.dmg}`);
+      sfx('hurt'); view.shake(0.15);
+      UI.log(`${e.name} hits ${v.name} for ${ev.dmg}${ev.poisoned ? ' and poisons them' : ''}.`);
+      if (!G.alive(v)) { sfx('death'); UI.log(`${v.name} falls!`); }
+      await sleep(380);
+    }
+    refresh();
+    if (checkOutcome()) return;
+  }
+  logTicks(G.startAllyPhase(s));
+  UI.banner('ALLY PHASE');
+  mode = 'idle';
+  refresh();
+}
+
+// ---------- campaign flow ----------
+
+async function campaign() {
+  for (;;) {
+    localStorage.setItem(SAVE, JSON.stringify(c));
+    s = G.createStage(c, c.stage);
+    sel = null; aim = null; mode = 'busy';
+    view.build(s.grid, s.units, G.STAGES[c.stage].seed);
+    setMood(c.stage);
+    UI.$('hud').hidden = false;
+    UI.$('log').innerHTML = '';
+    refresh();
+    const st = story.stages[c.stage];
+    UI.banner(st.title);
+    if (c.stalker) UI.log("Hel's hound has caught your scent: last quota was missed.");
+    await sleep(1200);
+    await UI.dialogue(st.intro);
+    const result = new Promise<'win' | 'lose'>(r => (stageDone = r));
+    UI.banner('ALLY PHASE');
+    mode = 'idle';
+    refresh();
+    if ((await result) === 'lose') {
+      await sleep(900);
+      const e = story.endings.gameover;
+      await UI.screen(`<h2>${e.title}</h2><p>${story.defeat}</p>`, [{ label: 'Rise again', value: '', sub: 'reload from stage start' }]);
+      c = load() ?? G.newCampaign();
+      continue;
+    }
+    UI.banner('VICTORY');
+    await sleep(1200);
+    const r = G.endStage(c, s);
+    await UI.dialogue(st.outro);
+    await UI.screen(`<h2>${st.title} &mdash; cleared</h2><p>Sin offered to Hel: ${s.plumeFilled ? 'filled by the plume' : r.sin} / ${s.quota}
+      ${r.met ? 'Hel is sated.' : 'Hel is not sated.'} ${c.stage >= G.STAGES.length ? '' : r.met ? 'A bone relic hardens thy band: +1 ATK, +3 HP to all.' : 'Her hound shall hunt thee in the next battle.'}</p>
+      ${UI.fatesHtml(r.fates)}<small>Only the Plume costs lives: the fallen rise again for the next battle.</small>`, [{ label: 'Onward', value: '' }]);
+    if (G.ending(c.plumeUses) === 'gameover') {
+      const e = story.endings.gameover;
+      await UI.screen(`<h2>${e.title}</h2><p>Four souls given; Hel claims the fifth.\n${e.text}</p>`, [{ label: 'Rise again', value: '' }]);
+      c = load() ?? G.newCampaign();
+      continue;
+    }
+    if (c.stage === 1 && !c.faction) {
+      const ch = story.choice;
+      const f = (await UI.screen(`<h2>The Crossroads</h2><p>${ch.prompt}</p>`, ch.options.map(o => ({ label: o.label, value: o.id, sub: o.desc })))) as 'a' | 'b';
+      G.chooseFaction(c, f);
+      const who = G.RECRUITS[f].name;
+      await UI.dialogue([{ who, text: ch.recruitLine[f] }]);
+    }
+    if (c.stage >= G.STAGES.length) {
+      localStorage.removeItem(SAVE);
+      const e = story.endings[G.ending(c.plumeUses)];
+      UI.$('hud').hidden = true;
+      await UI.screen(`<h1>${e.title}</h1><p>${e.text}</p><small>Destiny Plume used ${c.plumeUses} time(s).</small>`, [{ label: 'Return to title', value: '' }]);
+      location.reload();
+      return;
+    }
+  }
+}
+
+/** Dev-only jump: #stage=3&plume=2&faction=b starts that stage with that many plume uses (relics assumed earned). */
+function devCampaign(): G.Campaign | null {
+  if (!import.meta.env.DEV || !location.hash) return null;
+  const q = new URLSearchParams(location.hash.slice(1)), n = Math.min(3, Math.max(1, Number(q.get('stage') ?? 1))) - 1;
+  const d = G.newCampaign();
+  if (n > 0) G.chooseFaction(d, q.get('faction') === 'b' ? 'b' : 'a');
+  Object.assign(d, { stage: n, relics: n, plumeUses: Number(q.get('plume') ?? 0) });
+  return d;
+}
+
+async function title() {
+  await UI.screen('<h1>PLUME OF THE COLD HALL</h1><p>A tactical saga of grudges, sin, and the price of vengeance.</p>', [{ label: 'Click to begin', value: '' }]);
+  initAudio(); // first user gesture: only now may sound start
+  sfx('click');
+  const dev = devCampaign();
+  if (dev) { c = dev; return void campaign(); }
+  const saved = load();
+  const pick = await UI.screen('<h1>PLUME OF THE COLD HALL</h1>', [
+    { label: 'New Game', value: 'new' },
+    ...(saved ? [{ label: 'Continue', value: 'cont', sub: `Stage ${saved.stage + 1} · plume used ${saved.plumeUses}×` }] : []),
+  ]);
+  c = pick === 'cont' && saved ? saved : G.newCampaign();
+  void campaign();
+}
+
+if (import.meta.env.DEV) {
+  // Dev console hooks for playtesting the flow: __dev.win() / __dev.lose() end the current stage.
+  Object.assign(window, {
+    __dev: {
+      state: () => ({ c, s, mode }),
+      screen: (id: string) => view.screenOf(byId(id)),
+      sync: () => { view.sync(); refresh(); },
+      win: () => { s.units.forEach(u => u.team === 'enemy' && (u.hp = 0)); view.sync(); checkOutcome(); },
+      lose: () => { s.units.forEach(u => u.hero && (u.hp = 0)); checkOutcome(); },
+    },
+  });
+}
+
+// ---------- input ----------
+
+const cv = view.renderer.domElement;
+cv.addEventListener('mousemove', e => {
+  if (!s) return;
+  mouse = { x: e.clientX, y: e.clientY };
+  const i = view.pick(e.clientX, e.clientY);
+  if (i === hovered) return UI.placeTip(mouse.x, mouse.y);
+  hovered = i;
+  view.hover(i);
+  refresh();
+});
+cv.addEventListener('mouseleave', () => { hovered = null; view.hover(null); if (s) refresh(); });
+cv.addEventListener('click', e => { if (!s) return; const i = view.pick(e.clientX, e.clientY); if (i !== null) click(i); });
+cv.addEventListener('contextmenu', e => { e.preventDefault(); cancel(); });
+UI.$('btnWait').onclick = wait;
+UI.$('btnVenom').onclick = venom;
+UI.$('btnPlume').onclick = () => void plume();
+UI.$('btnEnd').onclick = () => void endTurn();
+addEventListener('keydown', e => {
+  if (e.code === 'KeyM') { UI.log(toggleMute() ? 'Sound muted.' : 'Sound on.'); return; }
+  if (e.code === 'KeyQ') view.rotate(-1);
+  if (e.code === 'KeyE') view.rotate(1);
+  if (battleKeys) return battleKeys(e);
+  if (mode !== 'idle') return;
+  if (e.code === 'Escape') cancel();
+  if (e.code === 'KeyW') wait();
+  if (e.code === 'KeyV') venom();
+  if (e.code === 'KeyP') void plume();
+  if (e.code === 'Enter') void endTurn();
+});
+
+void title();

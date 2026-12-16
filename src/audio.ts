@@ -1,0 +1,138 @@
+// Hand-written Web Audio: SFX from oscillators/noise, generative minor-key ambient music.
+import { rng } from './core/game';
+
+let ctx: AudioContext | null = null;
+let master: GainNode, music: GainNode, verb: ConvolverNode;
+let muted = false;
+
+const midi = (n: number) => 440 * 2 ** ((n - 69) / 12);
+
+/** Must be called from a user gesture. */
+export function initAudio() {
+  if (ctx) return;
+  ctx = new AudioContext();
+  void ctx.resume(); // created inside the gesture handler, so this is allowed
+  master = ctx.createGain();
+  master.gain.value = 0.7;
+  master.connect(ctx.destination);
+  // generated reverb impulse: decaying stereo noise
+  verb = ctx.createConvolver();
+  const len = ctx.sampleRate * 2.5, ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3; }
+  verb.buffer = ir;
+  const wet = ctx.createGain();
+  wet.gain.value = 0.35;
+  verb.connect(wet).connect(master);
+  music = ctx.createGain();
+  music.gain.value = 0.32;
+  music.connect(master);
+  music.connect(verb);
+  startMusic();
+}
+
+export function toggleMute() {
+  muted = !muted;
+  if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.7, ctx.currentTime, 0.05);
+  return muted;
+}
+
+const FLOOR = 0.0001; // exponential ramps need a strictly positive target
+const fin = (v: number | undefined, d: number, min = 0) => (v !== undefined && Number.isFinite(v) && v >= min ? v : d);
+
+/** Sanitised envelope for an AudioParam: no NaN/Infinity/negatives reach Web Audio, decay always ends after the attack. */
+export function envelope(t: number, vol: number, attack: number, dur: number, f: number, to?: number) {
+  const start = fin(t, 0), a = Math.max(0.001, fin(attack, 0.005)), d = Math.max(a + 0.01, fin(dur, 0.1));
+  return {
+    start, peak: Math.max(FLOOR, Math.min(1, fin(vol, 0))), attackEnd: start + a, end: start + d,
+    freq: Math.min(20000, Math.max(20, fin(f, 440))), to: to === undefined ? undefined : Math.min(20000, Math.max(20, fin(to, 440))),
+  };
+}
+
+function tone(f: number, t: number, dur: number, type: OscillatorType, vol: number, dest: AudioNode, opts: { to?: number; attack?: number; detune?: number; lp?: number } = {}) {
+  const e = envelope(t, vol, opts.attack ?? 0.005, dur, f, opts.to);
+  const o = ctx!.createOscillator(), g = ctx!.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(e.freq, e.start);
+  if (e.to) o.frequency.exponentialRampToValueAtTime(e.to, e.end);
+  o.detune.value = fin(opts.detune, 0, -1200);
+  g.gain.setValueAtTime(FLOOR, e.start);
+  g.gain.linearRampToValueAtTime(e.peak, e.attackEnd);
+  g.gain.exponentialRampToValueAtTime(FLOOR, e.end);
+  let node: AudioNode = o;
+  if (opts.lp) { const lp = ctx!.createBiquadFilter(); lp.frequency.value = opts.lp; node = o.connect(lp); }
+  node.connect(g).connect(dest);
+  o.start(e.start);
+  o.stop(e.end + 0.05);
+}
+
+function noise(t: number, dur: number, vol: number, freq: number, type: BiquadFilterType = 'bandpass') {
+  const e = envelope(t, vol, 0.001, dur, freq);
+  const b = ctx!.createBuffer(1, Math.ceil(ctx!.sampleRate * (e.end - e.start)), ctx!.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = ctx!.createBufferSource(), f = ctx!.createBiquadFilter(), g = ctx!.createGain();
+  s.buffer = b; f.type = type; f.frequency.value = e.freq;
+  g.gain.setValueAtTime(e.peak, e.start);
+  g.gain.exponentialRampToValueAtTime(FLOOR, e.end);
+  s.connect(f).connect(g).connect(master);
+  g.connect(verb);
+  s.start(e.start);
+}
+
+export type Sfx = 'hit' | 'chain' | 'heal' | 'plume' | 'crush' | 'click' | 'death' | 'hurt';
+export function sfx(name: Sfx, n = 0) {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  switch (name) {
+    case 'click': tone(880, t, 0.06, 'square', 0.05, master); break;
+    case 'hit': noise(t, 0.12, 0.5, 1800); tone(180, t, 0.12, 'triangle', 0.3, master, { to: 60 }); break;
+    case 'hurt': noise(t, 0.2, 0.4, 600, 'lowpass'); tone(120, t, 0.2, 'sawtooth', 0.15, master, { to: 50 }); break;
+    case 'chain': noise(t, 0.1, 0.4, 2600); tone(midi(72 + Math.min(n, 12) * 2), t, 0.25, 'square', 0.08, master, { lp: 3000 }); break;
+    case 'heal': [72, 76, 79, 84].forEach((m, i) => tone(midi(m), t + i * 0.07, 0.6, 'sine', 0.12, verb)); break;
+    case 'death': tone(220, t, 0.9, 'sawtooth', 0.12, master, { to: 40, lp: 900 }); break;
+    case 'plume':
+      [57, 60, 63, 66, 69].forEach((m, i) => tone(midi(m), t + i * 0.12, 2.2, 'sawtooth', 0.06, verb, { lp: 1400, detune: (i % 2) * 12 }));
+      noise(t, 2, 0.15, 300, 'lowpass');
+      break;
+    case 'crush':
+      noise(t, 0.9, 0.8, 400, 'lowpass');
+      tone(90, t, 1.2, 'sawtooth', 0.35, master, { to: 30, lp: 600 });
+      [64, 67, 71, 76].forEach((m, i) => tone(midi(m), t + 0.05 * i, 1.5, 'square', 0.05, verb, { lp: 2500 }));
+      break;
+  }
+}
+
+// ---------- generative music ----------
+// ponytail: one fixed set of three minor progressions picked by stage; no transitions/stingers.
+const PROGS = [
+  [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]], // Am F C G  (i VI III VII)
+  [[57, 60, 64], [50, 53, 57], [53, 57, 60], [52, 56, 59]], // Am Dm F E  (i iv VI V)
+  [[50, 53, 57], [46, 50, 53], [48, 52, 55], [45, 49, 52]], // Dm Bb C A
+];
+let prog = PROGS[0], bar = 0, nextBar = 0;
+const BAR = 3.2;
+const r = rng(7);
+
+export function setMood(stage: number) { prog = PROGS[stage % PROGS.length]; }
+
+function startMusic() {
+  nextBar = ctx!.currentTime + 0.1;
+  setInterval(() => {
+    while (nextBar < ctx!.currentTime + 1) { playBar(nextBar, prog[bar % prog.length]); nextBar += BAR; bar++; }
+  }, 250);
+}
+
+function playBar(t: number, chord: number[]) {
+  // pad "strings": detuned saws through a lowpass, slow swell
+  for (const n of chord) for (const d of [-9, 9])
+    tone(midi(n - 12), t, BAR + 0.6, 'sawtooth', 0.035, music, { attack: 1.2, detune: d, lp: 700 });
+  tone(midi(chord[0] - 24), t, BAR, 'sine', 0.12, music, { attack: 0.4 }); // drone root
+  // plucked "harp": arpeggio over two octaves, seeded rests
+  const notes = [...chord, ...chord.map(n => n + 12)];
+  for (let i = 0; i < 8; i++) {
+    if (r() < 0.25) continue;
+    const n = notes[Math.floor(r() * notes.length)] + (r() < 0.15 ? 2 : 0);
+    const at = t + i * (BAR / 8);
+    tone(midi(n), at, 1.4, 'triangle', 0.09, music, { lp: 2400 });
+    tone(midi(n + 12), at, 0.5, 'sine', 0.03, music);
+  }
+}
