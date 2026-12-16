@@ -369,4 +369,5 @@ addEventListener('keydown', e => {
   if (e.code === 'Enter') void endTurn();
 });
 
-void title();
+if (import.meta.env.DEV && location.hash === '#gallery') void import('./render/gallery').then(m => m.gallery());
+else void title();

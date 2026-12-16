@@ -1,7 +1,7 @@
 // Three.js view: procedural terrain columns, billboard sprites, highlights, picking, camera.
 import * as THREE from 'three';
 import { Grid, Unit, alive, hashStr, neighbours, pickNearest, rng, statusTags } from '../core/game';
-import { unitSprite } from './art';
+import { SPRITE_FOOT, unitSprite } from './art';
 
 const STEP = 0.5; // world height per terrain level
 const FOG = 0x2a2119;
@@ -38,7 +38,11 @@ function badgeTexture(text: string) {
   return t;
 }
 
-interface SpriteEntry { s: THREE.Sprite; target: THREE.Vector3; unit: Unit; badge: THREE.Sprite; badgeKey: string; alpha: (uv: THREE.Vector2) => boolean }
+// at = animated tile position; the sprite itself sits DEPTH_BIAS toward the camera along the view axis (invisible in an
+// orthographic view) so the tall billboard's head is not swallowed by a higher tile behind it.
+// ponytail: the bias also lets a feet-level sliver poke over a 1-level ledge in front; fine at these heights.
+interface SpriteEntry { s: THREE.Sprite; at: THREE.Vector3; target: THREE.Vector3; unit: Unit; badge: THREE.Sprite; badgeKey: string; alpha: (uv: THREE.Vector2) => boolean; phase: number }
+const SPRITE_H = 1.8, DEPTH_BIAS = 0.9;
 
 export class View {
   renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -147,14 +151,13 @@ export class View {
       new THREE.PointsMaterial({ color: 0xb8a890, size: 0.06, transparent: true, opacity: 0.7 }));
     this.world.add(this.ash);
     for (const u of units) {
-      const art = unitSprite(u.cls, hashStr(u.id + u.name), u.team), tex = new THREE.CanvasTexture(art);
+      const art = unitSprite(u.cls, hashStr(u.id + u.name), u.team, u.name), tex = new THREE.CanvasTexture(art); // linear + mipmaps: the art is drawn at ~2x screen size
       const px = art.getContext('2d')!.getImageData(0, 0, art.width, art.height).data;
-      const alpha = (uv: THREE.Vector2) => px[(Math.min(art.height - 1, Math.floor((1 - uv.y) * art.height)) * art.width + Math.min(art.width - 1, Math.floor(uv.x * art.width))) * 4 + 3] > 0;
-      tex.magFilter = tex.minFilter = THREE.NearestFilter;
+      const alpha = (uv: THREE.Vector2) => px[(Math.min(art.height - 1, Math.floor((1 - uv.y) * art.height)) * art.width + Math.min(art.width - 1, Math.floor(uv.x * art.width))) * 4 + 3] > 96;
       tex.colorSpace = THREE.SRGBColorSpace;
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
-      s.center.set(0.5, 0.05);
-      s.scale.set(u.cls === 'stalker' ? 1.1 : 0.9, u.cls === 'stalker' ? 1.65 : 1.35, 1);
+      s.center.set(0.5, SPRITE_FOOT); // feet on the tile centre
+      s.scale.set((SPRITE_H * art.width) / art.height, SPRITE_H, 1);
       s.position.copy(this.pos(u.x, u.y));
       const badge = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, fog: false }));
       badge.scale.set(1.6, 0.4, 1);
@@ -162,7 +165,7 @@ export class View {
       badge.renderOrder = 5; // follows the sprite's head in tick()
       badge.visible = false;
       this.world.add(s, badge);
-      this.sprites.set(u.id, { s, target: s.position.clone(), unit: u, badge, badgeKey: '', alpha });
+      this.sprites.set(u.id, { s, at: s.position.clone(), target: s.position.clone(), unit: u, badge, badgeKey: '', alpha, phase: r() * 6 });
     }
   }
 
@@ -214,7 +217,7 @@ export class View {
   /** Screen position of a unit's head, for DOM popups. */
   screenOf(u: Unit) {
     const p = (this.sprites.get(u.id)?.s.position ?? this.pos(u.x, u.y)).clone();
-    p.y += 1.3;
+    p.y += 1.55;
     p.project(this.camera);
     return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
   }
@@ -230,9 +233,12 @@ export class View {
     const pulse = 0.75 + 0.25 * Math.sin(this.time * 4);
     for (const o of this.overlays) if (o.fill.visible) (o.fill.material as THREE.MeshBasicMaterial).opacity = o.base * pulse;
     (this.hoverMark.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.7 + 0.3 * pulse;
+    const toCam = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-DEPTH_BIAS);
     for (const e of this.sprites.values()) {
       const { s, target, unit, badge } = e;
-      s.position.lerp(target, 1 - Math.exp(-dt * 12));
+      e.at.lerp(target, 1 - Math.exp(-dt * 12));
+      s.position.copy(e.at).add(toCam);
+      s.scale.y = SPRITE_H * (1 + 0.012 * Math.sin(this.time * 2.2 + e.phase)); // idle breathing; feet stay put (bottom anchor)
       const m = s.material;
       m.opacity = alive(unit) ? 1 : Math.max(0, m.opacity - dt * 1.5);
       s.visible = m.opacity > 0;

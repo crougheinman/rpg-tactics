@@ -1,14 +1,13 @@
 // DOM overlay: HUD, unit panel, dialogue, screens, battle-phase panel, popups.
 import { BattlePhase, DURATION } from '../core/battle';
 import { CLASSES, ClassId, Fate, GAUGE_MAX, MAX_AP, Stage, Unit, hashStr, quotaMet, stageSin, statusTags } from '../core/game';
-import { portrait } from '../render/art';
+import { portrait } from '../render/portrait';
 
 export const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
 
 const CAST: Record<string, ClassId> = { Wylfred: 'swordsman', Ylva: 'archer', Orm: 'mage', Hild: 'priest', Bersi: 'knight', Svala: 'mage' };
-const face = (name: string, cls?: ClassId, team?: Unit['team']) =>
-  name === 'Hel' ? portrait(hashStr('Hel'), undefined, { hel: true }) : portrait(hashStr(name), cls ?? CAST[name], { team });
+const face = (name: string, cls?: ClassId, team?: Unit['team'], seed?: number) => portrait(name, cls ?? CAST[name], team, seed);
 
 const pips = (n: number, max: number) => Array.from({ length: max }, (_, i) => `<span class="pip${i < n ? ' on' : ''}"></span>`).join('');
 const bar = (v: number, max: number, cls = '') => `<div class="bar ${cls}"><i style="transform:scaleX(${Math.max(0, Math.min(1, v / max))})"></i></div>`;
@@ -51,7 +50,7 @@ export function unitPanel(u: Unit | null) {
   $('panel').hidden = !u;
   if (!u) return;
   const c = CLASSES[u.cls];
-  ($('panel').querySelector('.portrait') as HTMLElement).innerHTML = face(u.name, u.cls, u.team);
+  ($('panel').querySelector('.portrait') as HTMLElement).innerHTML = face(u.name, u.cls, u.team, hashStr(u.id + u.name)); // same seed as the unit's sprite
   ($('panel').querySelector('.info') as HTMLElement).innerHTML = `<b style="color:${u.team === 'ally' ? 'var(--gold)' : '#d06a5a'}">${esc(u.name)}</b>${c.name === u.name ? '' : ` &middot; ${c.name}`}
     <br/>HP ${u.hp}/${u.maxHp}${bar(u.hp, u.maxHp, 'hp')}
     ${u.team === 'ally' ? `AP ${pips(u.ap, MAX_AP)}<br/>` : `Sin ${u.sin}/100<br/>`}
