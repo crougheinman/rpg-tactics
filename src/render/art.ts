@@ -5,12 +5,12 @@
 import { ClassId, hashStr, rng } from '../core/game';
 import {
   Down, INK, Ix, MASTER, MASTER_RGB, RGB, WHITE, blit, cleanup, darkPartners, dither, downsample, flipX, glints, hexRgb,
-  limitPalette, nearest, outline, rampOf, remap, softMask,
+  limitPalette, lum, nearest, outline, rampOf, remap, softMask,
 } from './pixel';
 
 export type Team = 'ally' | 'enemy';
 export type Pt = [number, number];
-export type Head = 'bare' | 'band' | 'helm' | 'hood' | 'circlet' | 'tiara' | 'horns';
+export type Head = 'bare' | 'band' | 'helm' | 'hood' | 'circlet' | 'tiara' | 'horns' | 'crown';
 
 const hex = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 export const mix = (a: string, b: string, t: number) => {
@@ -28,15 +28,16 @@ export interface Look {
   cloth: string; metal: string; trim: string; accent: string; head: Head;
 }
 
+const ALLY_ACCENT = '#3e66c8';
 const SKIN = ['#f0cfb8', '#f3dccb', '#e2b89c', '#d2a283', '#b98466'];
 const HAIR = ['#2e2630', '#5a3a2c', '#8e3a2c', '#c9a86a', '#d8cfbd', '#4a4660', '#6e5040'];
 const EYES = ['#4f7fa8', '#5f8a4a', '#7a5a3a', '#6a6a8a', '#4fa6b8', '#8a6a9a'];
 // per class: ally cloths, enemy cloths, headwear options
 const CLASS_LOOK: Record<ClassId, [string[], string[], Head[]]> = {
-  swordsman: [['#3c4f6e', '#4a5a72'], ['#3a2a32', '#4a2630'], ['bare', 'band']],
-  knight: [['#455a7a', '#56607a'], ['#6e2430', '#3a2a32'], ['helm']],
-  archer: [['#5f8a4a', '#4f7a5a'], ['#4a3a2a'], ['circlet', 'hood']],
-  mage: [['#7a5cb0', '#5a4a90'], ['#4a2f55'], ['hood', 'circlet']],
+  swordsman: [['#2f4a9a', '#3e5aa8'], ['#6c2230', '#4a2630'], ['bare', 'band']],
+  knight: [['#3e66c8', '#3e5aa8'], ['#a8363c', '#6c2230'], ['helm']],
+  archer: [['#3a8a40', '#4f8a4a'], ['#6c2230', '#5e402c'], ['circlet', 'hood']],
+  mage: [['#7a5cb0', '#3e5ab8'], ['#5c4078'], ['hood', 'circlet']],
   priest: [['#f2efe8'], ['#d8d0c0'], ['tiara']],
   brute: [['#4a4a52'], ['#3a2f3a', '#4a2f55'], ['horns']],
   skirmisher: [['#4a5a4a'], ['#6e2430', '#2f2a33'], ['hood']],
@@ -45,13 +46,13 @@ const CLASS_LOOK: Record<ClassId, [string[], string[], Head[]]> = {
 };
 /** Fixed looks for the named cast: the same person always looks the same, in sprite and portrait, on either side. */
 const CAST: Record<string, Partial<Look>> = {
-  Wylfred: { fem: false, old: false, beard: false, scar: true, mood: 1, skin: '#f0cfb8', hair: '#8e3a2c', eye: '#5d8fb0', style: 0, cloth: '#3c4f6e', head: 'bare' },
-  Ylva: { fem: true, old: false, scar: false, mood: 0.4, skin: '#f3dccb', hair: '#c9a86a', eye: '#5f8a4a', style: 3, cloth: '#5f8a4a', head: 'circlet' },
+  Wylfred: { fem: false, old: false, beard: false, scar: true, mood: 1, skin: '#f0cfb8', hair: '#a8402c', eye: '#5d8fb0', style: 0, cloth: '#2f4a9a', head: 'bare' },
+  Ylva: { fem: true, old: false, scar: false, mood: 0.4, skin: '#f3dccb', hair: '#e0b860', eye: '#5f8a4a', style: 3, cloth: '#3a8a40', head: 'circlet' },
   Orm: { fem: false, old: true, beard: true, scar: false, mood: -0.2, skin: '#e2b89c', hair: '#c8c4bc', eye: '#7a6a9a', style: 1, cloth: '#6a50a0', head: 'hood' },
   Hild: { fem: true, old: false, scar: false, mood: -0.6, skin: '#f3dccb', hair: '#e4dccb', eye: '#5b84b8', style: 1, cloth: '#f2efe8', head: 'tiara' },
-  Bersi: { fem: false, old: false, beard: true, scar: true, mood: 0.8, skin: '#d2a283', hair: '#5a3a2c', eye: '#7a5a3a', style: 0, cloth: '#455a7a', head: 'helm' },
-  Svala: { fem: true, old: false, scar: false, mood: 0.6, skin: '#f0cfb8', hair: '#2e2a3a', eye: '#4fa6b8', style: 2, cloth: '#3e4a78', head: 'circlet' },
-  Hel: { fem: true, old: false, beard: false, scar: false, mood: 0.7, skin: '#ece6e2', hair: '#16141c', eye: '#7fe8f0', style: 1, cloth: '#1b1a24', metal: '#4a4458', trim: '#8a7fa8', accent: '#6fd6e0' },
+  Bersi: { fem: false, old: false, beard: true, scar: true, mood: 0.8, skin: '#d2a283', hair: '#5a3a2c', eye: '#7a5a3a', style: 0, cloth: '#3e66c8', head: 'helm' },
+  Svala: { fem: true, old: false, scar: false, mood: 0.6, skin: '#f0cfb8', hair: '#2e2a3a', eye: '#4fa6b8', style: 2, cloth: '#3e5ab8', head: 'circlet' },
+  Hel: { fem: true, old: false, beard: false, scar: false, mood: 0.7, skin: '#ece6e2', hair: '#16141c', eye: '#7fe8f0', style: 1, cloth: '#1b1a24', metal: '#4a4458', trim: '#8a7fa8', accent: '#6fd6e0', head: 'crown' },
 };
 
 export function look(name: string, cls: ClassId, team: Team, seed = hashStr(name)): Look {
@@ -63,7 +64,7 @@ export function look(name: string, cls: ClassId, team: Team, seed = hashStr(name
     hair: pick(r, HAIR), eye: cls === 'brute' ? '#d8ff8a' : cls === 'warlock' ? '#9cff6a' : pick(r, EYES),
     style: fem ? pick(r, [1, 2, 3]) : pick(r, [0, 0, 1, 2]),
     cloth: pick(r, ally ? ac : ec), metal: ally ? '#c9d0da' : cls === 'brute' ? '#7a6c64' : '#6e6878', trim: ally ? '#d8b25a' : '#a88a58',
-    accent: ally ? '#4fa6b8' : '#b0303c', head: pick(r, heads),
+    accent: ally ? ALLY_ACCENT : '#c8302c', head: pick(r, heads),
     ...CAST[name],
   };
 }
@@ -146,7 +147,7 @@ export function houndPoses(): HoundPose[] {
 
 let g: CanvasRenderingContext2D;
 let idPass = false, nextId = 0, faceAt: Pt | null = null;
-type Mat = 'cel' | 'metal' | 'soft' | 'flat';
+type Mat = 'cel' | 'metal' | 'soft' | 'flat' | 'hair';
 const rampMemo = new Map<string, string[]>();
 /** The colour's [light, base, shade] cel tones snapped to the master palette. */
 const ramp = (c: string) => {
@@ -173,8 +174,10 @@ function part(pts: Pt[], col: string, mat: Mat = 'cel', smooth = mat === 'soft',
   if (mat === 'flat') { g.fillStyle = snapHex(col); g.fill(p); return; }
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs) + 0.01, y0 = Math.min(...ys);
-  const [hi, mid, sh] = ramp(col), gr = g.createLinearGradient(x0, y0, x1, y0 + (x1 - x0) * 0.3); // near-horizontal: forms read as cylinders lit from the left
-  const stops: [number, string][] = mat === 'metal' ? [[0, hi], [0.3, hi], [0.3, mid], [0.62, mid], [0.62, sh], [1, sh]]
+  const [hi, mid, sh] = ramp(col), y1 = Math.max(...ys) + 0.01;
+  const gr = mat === 'hair' ? g.createLinearGradient(x0, y0, x0 + (y1 - y0) * 0.25, y1) // hair: lit from above, shade under the crown (the shine band is a stroke)
+    : g.createLinearGradient(x0, y0, x1, y0 + (x1 - x0) * 0.3); // near-horizontal: forms read as cylinders lit from the left
+  const stops: [number, string][] = mat === 'hair' ? [[0, mid], [0.58, mid], [0.58, sh], [1, sh]] : mat === 'metal' ? [[0, hi], [0.3, hi], [0.3, mid], [0.62, mid], [0.62, sh], [1, sh]]
     : mat === 'soft' ? [[0, hi], [0.4, mid], [1, sh]] : [[0, hi], [0.24, hi], [0.24, mid], [0.6, mid], [0.6, sh], [1, sh]];
   for (const [o, c] of stops) gr.addColorStop(o, c);
   g.fillStyle = gr;
@@ -218,10 +221,11 @@ function figure(cls: ClassId, L: Look, P: Pose) {
   const k = big ? 1.3 : L.fem ? 0.88 : 1, X = (x: number) => 23.5 + (x - 23.5) * k, W = (pts: Pt[]): Pt[] => pts.map(([x, y]) => [X(x), y]);
   const hx = big ? 2 : 0, hy = big ? 4 : L.fem ? 1 : 0; // head offset: the draugr hunches forward
   const under = mix(L.cloth, '#1a1620', 0.55), leather = big ? '#4a3a34' : '#6b4f3a', wood = '#6b4a2b', hair = L.hair;
-  const capeCol = mix(L.accent, L.accent === '#4fa6b8' ? '#1c2434' : '#1a1018', 0.45);
+  const capeCol = mix(L.accent, L.accent === ALLY_ACCENT ? '#141c3a' : '#1a1018', 0.3);
   const sway = (pts: Pt[], y0 = 20) => pts.map(([x, y]): Pt => [x + P.sway * Math.max(0, (y - y0) / 60) ** 1.4, y]);
   const body = (f: () => void) => { g.save(); g.translate(P.lean, P.bob); about([23.5, 43], P.tilt, () => { g.translate(-23.5, -43); f(); }); g.restore(); };
   g.translate(0, GROUND - 86); // geometry below is authored with the ground at y=86
+  g.translate(23.5, 86); g.scale(WIDE, SQUASH); g.translate(-23.5, -86); // anime proportions: shorter, stockier body under a big head
 
   // ---- back layer: cape, veil, quiver, long hair, far arm
   body(() => {
@@ -237,9 +241,12 @@ function figure(cls: ClassId, L: Look, P: Pose) {
       part(W([[14.6, 13.5], [18, 12.4], [21, 31], [18, 32]]), leather);
       for (const x of [15.4, 16.8, 18.2]) part([[X(x), 13], [X(x) - 1, 8.6], [X(x) + 0.6, 9.6], [X(x) + 1, 13]], x === 16.8 ? L.accent : '#e8e0cc', 'flat', false, 0.4);
     }
-    const hb = L.style === 1 ? [[21, 7], [24.5, 4.4], [28.5, 6], [28, 11], [25, 19], [21.5, 29], [16, 36], [13.4, 33.5], [16.6, 25], [18.4, 16], [19.8, 10]]
-      : L.style === 2 ? [[21, 5.6], [17.4, 6.4], [13.6, 10.6], [10.4, 17], [8, 23], [11.6, 18], [15.2, 13.6], [18.6, 10.6], [21, 9]] : null;
-    if (hb && L.head !== 'hood' && L.head !== 'helm') part(sway(mv(hb as Pt[], hx, hy), 6), hair, 'cel', true);
+    if (L.head !== 'hood' && L.head !== 'helm') headSpace(hx, hy, () => { // long hair falls behind the back, in head space
+      const hb: Pt[] | null = L.style === 1 ? [[20.4, 4], [25, 2.2], [29.6, 4.6], [30.6, 10], [29.4, 16.4], [27.4, 23], [24.6, 29.6], [21.4, 33.4], [19.6, 30], [17.2, 32.6], [16.2, 26], [17.4, 18], [18.4, 9.4]]
+        : L.style === 2 ? [[21, 4.4], [17.8, 4.6], [14.6, 7.4], [12.6, 11.8], [12, 17.2], [10.4, 22.4], [13.8, 19.4], [14.6, 22.6], [15.8, 16.4], [17.6, 11.6], [20.2, 9]] : null;
+      if (hb) part(sway(mv(hb, hx, hy), 6), hair, 'hair', true);
+      if (L.style === 2) part(mv(ell(19.6, 5.6, 1.3, 1.3, 8), hx, hy), L.accent, 'cel', true, 0.4); // hair tie
+    });
     if (robed) part(W([[28.6, 21.4], [31.6, 24], [33.6, 36], [34.6, 42.4], [30.4, 43], [29, 34]]), mix(L.cloth, '#2a2238', 0.25), 'soft');
     else {
       const [el, fh] = ik([X(29), 22.5], P.off, 10.4 * k, 10.4, p => p[1] - p[0]);
@@ -387,59 +394,84 @@ const arc = (c: Pt, r: number, a0: number, a1: number, w: number): Pt[] => {
   return [...out, ...inn.reverse()];
 };
 
-/** Head, hair front and headwear, drawn 1.2x about the neck (a pixel-art concession so the face reads); records where the eyes go. */
+/** Anime proportions: the body is squashed about the ground and widened a little, the head is drawn HEAD_SCALE x about the neck (~4.5 heads tall). */
+const SQUASH = 0.85, WIDE = 1.06, HEAD_SCALE = 1.5;
+/** Draw `f` in head space: scaled about the neck, with the body squash undone so the head stays round. */
+const headSpace = (hx: number, hy: number, f: () => void) => {
+  g.save(); g.translate(25 + hx, 17 + hy); g.scale(HEAD_SCALE / WIDE, HEAD_SCALE / SQUASH); g.translate(-25 - hx, -17 - hy); f(); g.restore();
+};
+/** Hair silhouettes behind the fringe, per style: 0 spiky short, 1 long, 2 ponytail, 3 braid (the fringe and crown are shared). */
+const HAIR_BACK: Pt[][] = [
+  [[21.6, 14.6], [19.4, 14.4], [15.4, 15.2], [18, 11.8], [13.6, 10], [17.6, 7.8], [14.2, 4.4], [19, 4.4], [17.8, -0.4], [22, 2], [23.4, -1.8], [25.2, 1.6]],
+  [[21.6, 15.2], [19.8, 12.6], [19.2, 8.4], [20.4, 4.4], [23, 2.6]],
+  [[21.6, 14.6], [19.8, 12], [19.4, 8], [20.6, 4.6], [23, 2.6]],
+  [[21.6, 14.6], [19.8, 12], [19.4, 8], [20.6, 4.6], [23, 2.6]],
+];
+/** Crown and jagged fringe, from the top of the head forward and down over the brow (tips stop above the eyes). */
+const FRINGE: Pt[] = [[25.6, 1.8], [28.8, 2.6], [30.9, 4.9], [31.6, 8], [30.9, 10.4], [30, 8.4], [29.2, 10.4], [28.2, 8], [27, 9.8], [26, 7.6], [24.8, 9.4], [23.8, 8.2], [23.2, 11.4], [22.6, 14.4]];
+
+/** Head, hair and headwear in head space: big cranium, small pointed chin, jagged fringe with a shine band. Records where the eyes go. */
 function head(L: Look, hx: number, hy: number, cls: ClassId) {
-  const T = (pts: Pt[]) => mv(pts, hx, hy), hair = L.hair;
-  g.save(); g.translate(25 + hx, 17 + hy); g.scale(1.2, 1.2); g.translate(-25 - hx, -17 - hy);
-  if (L.head === 'hood') part(T([[19.6, 17], [19, 8], [21.4, 4], [25.6, 2.6], [29.6, 4.6], [31, 9], [30.4, 13], [26, 17]]), mix(L.cloth, '#1c1820', 0.3), 'cel', true);
-  const face = T([[21.3, 9], [24, 6.6], [27.8, 7.2], [29.1, 10.4], [28.7, 12.2], [29.2, 13.1], [27.7, 15.3], [25.6, 16.7], [23.2, 15.7], [21.6, 13]]);
-  const cap = T([[20.8, 14], [20.1, 8.6], [21.8, 5.5], [25.4, 4.1], [28.9, 5.4], [30.3, 8.6], [29.3, 8.3], [29.4, 10.4], [27.6, 8.5], [26.8, 10.6], [25.5, 8.4], [24, 10.8], [23, 9.2], [22.6, 13.6]]);
-  part(face, L.skin, 'cel', true);
-  part(T(ell(22.4, 11.9, 0.9, 1.4, 8)), L.skin, 'cel', true, 0.4);
-  if (!idPass) { const p = g.getTransform().transformPoint(new DOMPoint(24.4 + hx, 10.7 + hy)); faceAt = [p.x / K, p.y / K]; }
-  if (L.beard) part(T([[22.4, 12.6], [23.4, 16], [25.6, 18.2], [28, 16.6], [29, 13.6], [27.4, 15], [25.4, 15.4], [23.6, 13.2]]), hair, 'cel', true, 0.4);
-  if (L.head !== 'hood' && L.head !== 'helm') {
-    part(cap, hair);
-    if (L.fem) part(T([[21, 9], [22.4, 9.4], [22.4, 15], [21.6, 20.5], [20.3, 15]]), hair, 'cel', true, 0.4);
-    if (L.style === 3) for (let i = 0; i < 6; i++) part(T(ell(21.4 - i * 0.4, 15 + i * 2.5, 1.3, 1.5, 8)), hair, 'cel', true, 0.4);
-  }
-  const band = (col: string, w: number) => line(T([[21.2, 8.6], [25, 7], [29.6, 7.8]]), col, w);
-  switch (L.head) {
-    case 'helm': {
-      part(T([[23, 4.6], [17, 1.4], [12, 3.6], [16.6, 4.4], [13, 7], [19, 6.6], [22.4, 8]]), L.accent, 'soft'); // plume
-      part(T([[20.4, 11.5], [20, 7], [22, 4.2], [25.6, 3.2], [29, 4.6], [30.4, 8], [30.2, 10], [28.6, 9], [24, 9.2], [22.6, 11], [22.4, 14.5], [20.8, 14.6]]), L.metal, 'metal');
-      band(L.trim, 0.6);
-      for (const [tx, ty] of [[14.4, 0.6], [13.6, 4.4], [15, 8]] as Pt[]) part(T([[21.2, 7.6], [tx, ty], [tx + 1.6, ty + 0.4], [21.4, 9.4]]), '#f2f0ec', 'cel', false, 0.4);
-      break;
+  const T = (pts: Pt[]) => mv(pts, hx, hy), hair = L.hair, covered = L.head === 'hood' || L.head === 'helm';
+  const shine = (pts: Pt[]) => line(T(pts), lum(hexRgb(hair)) > 170 ? '#fffaf0' : ramp(hair)[0], 0.75);
+  headSpace(hx, hy, () => {
+    if (L.head === 'bare') part(T([[22.4, 9.6], [18.6, 3.4], [15.4, -2], [17.2, -1.4], [19.6, 1.6], [21.4, 4.6], [23.4, 9]]), '#3a2848', 'cel', true, 0.4); // Hel's raven plume behind the ear
+    if (L.head === 'hood') part(T([[18.6, 18.6], [18, 8.6], [20.2, 3.2], [25.4, 1], [30.2, 2.8], [32.2, 8], [31.6, 12.6], [27, 17.6]]), mix(L.cloth, '#1c1820', 0.35), 'cel', true);
+    part(T([[21.4, 8.4], [23.8, 5], [28, 5], [30, 8], [30.2, 11.6], [29.6, 13.4], [27.2, 15.8], [26, 16.6], [24.4, 15.8], [22.2, 13.6]]), L.skin, 'flat', true);
+    part(T(ell(22.6, 11.8, 0.9, 1.4, 8)), L.skin, 'flat', true, 0.4); // ear
+    if (!idPass) { const p = g.getTransform().transformPoint(new DOMPoint(25.3 + hx, 11 + hy)); faceAt = [p.x / K, p.y / K]; }
+    if (L.beard) part(T([[22.6, 12.6], [23.6, 16], [25.8, 18.2], [28.2, 16.6], [29.4, 13.8], [27.6, 15.2], [25.6, 15.6], [23.8, 13.2]]), hair, 'hair', true, 0.4);
+    if (!covered) {
+      part(T([...HAIR_BACK[L.style] ?? HAIR_BACK[0], ...FRINGE]), hair, 'hair', true);
+      if (L.fem || L.style === 1) part(T([[22, 8.6], [23.6, 9.2], [23.6, 14.4], [22.8, 19.6], [21.4, 14.6]]), hair, 'hair', true, 0.4); // side lock over the ear
+      if (L.style === 3) for (let i = 0; i < 6; i++) part(T(ell(21.6 - i * 0.5, 15.4 + i * 2.2, 1.3, 1.4, 8)), hair, 'hair', true, 0.4);
+      shine([[21.4, 5.6], [25.4, 3.4], [29.4, 5]]);
     }
-    case 'hood':
-      part(T([[19.8, 16], [19.6, 8.4], [21.6, 4.4], [25.6, 3], [29.4, 4.8], [30.8, 9], [29.6, 11.6], [28.4, 8.6], [25.6, 7.6], [23.2, 8.8], [22.6, 13], [23.4, 17.4], [21, 18.6]]), L.cloth, 'cel', true);
-      break;
-    case 'circlet':
-      band(L.trim, 0.55);
-      part(T(ell(27.4, 7.5, 0.8, 0.8, 6)), L.accent, 'flat', true, 0);
-      if (cls === 'archer') part(T([[21.6, 8.4], [16.6, 0.4], [17.6, 0.2], [22.4, 7.6]]), L.accent, 'cel', false, 0.4);
-      break;
-    case 'tiara':
-      band(L.trim, 0.7);
-      for (const [tx, ty] of [[16.4, 3], [16.6, 6.2]] as Pt[]) part(T([[21.4, 8], [tx, ty], [tx + 1.4, ty + 0.2], [21.6, 9.6]]), '#f4f2ee', 'cel', false, 0.35);
-      part(T([[29.4, 7.4], [32.4, 3.4], [31.6, 6], [30, 8.6]]), '#f4f2ee', 'cel', false, 0.35);
-      break;
-    case 'band':
-      band(L.accent, 0.8);
-      part(T([[21, 8], [16, 9.6], [12.4, 13], [16.6, 10.6], [21, 9.4]]), L.accent, 'soft');
-      break;
-    case 'horns': {
-      const bone = cls === 'brute' ? '#d8ccb0' : '#3a2f3a';
-      if (cls === 'brute') part(T([[20.4, 11.5], [20, 7], [22, 4.2], [25.6, 3.2], [29, 4.6], [30.4, 8], [30.2, 10], [22.6, 9.6], [22.4, 14], [20.8, 14.2]]), L.metal, 'metal');
-      else band('#3a2f3a', 0.8);
-      part(T([[21.4, 6.4], [17.6, 4.6], [15, 0.6], [15.8, 4.8], [20.6, 8.6]]), bone, 'cel', true, 0.4);
-      part(T([[28.6, 5.4], [31.6, 2.4], [33.6, -1], [33, 3.6], [29.8, 7.6]]), bone, 'cel', true, 0.4);
-      if (cls === 'warlock') for (const x of [23.6, 26.2]) part(T([[x - 0.8, 7.4], [x, 3], [x + 0.8, 7.2]]), bone, 'flat', false, 0.35);
-      break;
+    const band = (col: string, w: number) => line(T([[21.4, 8], [25.6, 6.2], [30.6, 7]]), col, w);
+    const wing = (x: number, y: number, s: number) => { // three white feathers sweeping back from (x, y)
+      for (const [tx, ty] of [[-7.6, -6.4], [-8.6, -2.8], [-7.2, 0.6]] as Pt[]) part(T([[x, y - 0.8], [x + tx * s, y + ty * s], [x + (tx + 2) * s, y + (ty + 0.6) * s], [x + 0.4, y + 1]]), '#f2f0ec', 'cel', false, 0.4);
+    };
+    switch (L.head) {
+      case 'helm': // winged helm: dome, gold brow band, plume crest, white wings, a lock of fringe below
+        part(T([[24, 2.6], [20.6, -1.8], [15.6, -1.4], [19.4, 0.8], [16, 3], [21.6, 3.8]]), L.accent, 'soft');
+        part(T([[20.2, 13.4], [19.4, 8], [20.8, 3.8], [25.2, 1.4], [29.6, 2.6], [31.6, 6.4], [31.6, 9.2], [29.6, 8.8], [24.4, 8.6], [23.2, 10.4], [23, 14.6], [20.8, 14.8]]), L.metal, 'metal');
+        part(T([[30.4, 8.8], [31, 10.8], [29.6, 9.8], [28.6, 11], [27.4, 8.8]]), hair, 'hair', true, 0.4);
+        band(L.trim, 0.7);
+        wing(21.4, 6.6, 1);
+        break;
+      case 'hood':
+        part(T([[18.8, 17.6], [18.6, 8.4], [20.6, 3.4], [25.4, 1.4], [30, 3.2], [32, 8.2], [31.2, 12], [30, 8.8], [27.2, 7.2], [24, 7.8], [22.8, 10], [22.8, 14.6], [23.8, 18.6], [20.6, 19.6]]), L.cloth, 'cel', true);
+        part(T([[29.8, 8.6], [30.2, 10.6], [29, 9.6], [27.8, 10.8], [26.6, 8.4], [28, 7.6]]), hair, 'hair', true, 0.4); // fringe under the hood
+        break;
+      case 'circlet':
+        band(L.trim, 0.6);
+        part(T(ell(29.4, 6.8, 0.9, 0.9, 6)), L.accent, 'flat', true, 0);
+        if (cls === 'archer') part(T([[21.6, 7.6], [16, -1], [17.4, -1.2], [22.4, 6.8]]), L.accent, 'cel', false, 0.4);
+        break;
+      case 'tiara':
+        band(L.trim, 0.8);
+        wing(21.6, 7.4, 0.8);
+        part(T([[30.4, 6.6], [33.6, 2], [32.8, 5.4], [31, 8]]), '#f4f2ee', 'cel', false, 0.35);
+        break;
+      case 'band':
+        band(L.accent, 0.9);
+        part(T([[21.4, 7.6], [16.2, 9.2], [12.4, 13], [16.8, 10.8], [21.4, 9.2]]), L.accent, 'soft');
+        break;
+      case 'horns': {
+        const bone = cls === 'brute' ? '#d8ccb0' : '#3a2f3a';
+        if (cls === 'brute') part(T([[20.2, 13.4], [19.4, 8], [20.8, 3.8], [25.2, 1.4], [29.6, 2.6], [31.6, 6.4], [31.4, 9.4], [23.2, 9.2], [23, 14], [20.8, 14.2]]), L.metal, 'metal');
+        else band('#3a2f3a', 0.8);
+        part(T([[21.6, 5.4], [17.6, 3.6], [14.8, -0.8], [15.8, 4], [20.8, 7.8]]), bone, 'cel', true, 0.4);
+        part(T([[28.8, 4], [31.8, 1], [34, -2.6], [33.4, 2.4], [30.2, 6.6]]), bone, 'cel', true, 0.4);
+        if (cls === 'warlock') for (const x of [24, 26.8]) part(T([[x - 0.8, 6.4], [x, 2], [x + 0.8, 6.2]]), bone, 'flat', false, 0.35);
+        break;
+      }
+      case 'crown': // Hel's spiked iron crown with a rune-blue gem
+        part(T([[21.2, 7.6], [20.6, 1.6], [22.8, 4.6], [23.8, -0.8], [25.6, 4], [27.2, -1.6], [28.6, 3.6], [30.6, -0.2], [31, 6.8], [26, 6.2]]), L.trim, 'metal', true, 0.45);
+        part(T(ell(27, 4.6, 0.9, 0.9, 6)), L.accent, 'flat', true, 0);
+        break;
     }
-  }
-  g.restore();
+  });
 }
 
 /** Hel-hound: a lean black wolf stalking head-low, hackles up. Legs swing about the hip in a trot (diagonal pairs). */
@@ -543,7 +575,7 @@ export function unitSheet(cls: ClassId, seed: number, team: Team, name = ''): Sh
   imgs.forEach((im, f) => {
     let img = cls === 'priest' || cls === 'mage' || cls === 'warlock' || metalHi < 0 ? im : glints(im, metalHi, white);
     const at2 = faces[f];
-    if (at2) img = hound_ ? houndEye(img, at2, eyeI, idx(34)) : pixelFace(img, at2, L, cls, P[f].face, { ink, eye: eyeI, white, shade });
+    if (at2) img = hound_ ? houndEye(img, at2, eyeI, idx(34)) : pixelFace(img, at2, L, cls, P[f].face, { ink, eye: eyeI, white, shade, skin });
     if (team === 'enemy') img = flipX(img);
     blit(img, pal, out.data, c.width, f * FW);
     // contact shadow: translucent ink under the feet (alpha below the pick threshold)
@@ -560,20 +592,33 @@ export function unitSheet(cls: ClassId, seed: number, team: Team, name = ''): Sh
   return sheet;
 }
 
-/** Hand-placed face at sprite scale: near eye 2 px (lash over iris + catch-light), far eye 1 px at the cheek edge, brow tick by mood, tiny mouth. */
-function pixelFace(img: Ix, at: Pt, L: Look, cls: ClassId, mood: 0 | 1 | 2, c: { ink: number; eye: number; white: number; shade: number }): Ix {
-  const px = img.px.slice(), ex = Math.round(at[0]), ey = Math.round(at[1]);
-  const set = (x: number, y: number, v: number) => { const p = y * img.w + x; if (v >= 0 && x >= 0 && y >= 0 && x < img.w && y < img.h && px[p] >= 0) px[p] = v; };
-  if (cls === 'brute' || cls === 'warlock') { set(ex, ey + 1, c.eye); set(ex + 1, ey + 1, c.eye); set(ex + 3, ey + 1, c.eye); set(ex + 2, ey + 3, c.ink); }
-  else if (mood === 2) { set(ex, ey + 1, c.ink); set(ex + 1, ey + 1, c.ink); set(ex + 3, ey + 1, c.ink); set(ex + 2, ey + 3, c.ink); } // eyes squeezed shut
-  else {
-    set(ex, ey, c.ink); set(ex + 1, ey, c.ink); set(ex, ey + 1, c.eye); set(ex + 1, ey + 1, c.white);
-    set(ex + 3, ey, c.ink); set(ex + 3, ey + 1, c.eye);
+/**
+ * Hand-placed anime face at sprite scale: near eye 2x3 (lash row, catch-light over the iris), far eye 1x3 at the cheek, brows by mood
+ * (only on bare skin, never over the fringe), a 1 px mouth (open on the shout frame), eyes squeezed shut on the hit frame.
+ */
+function pixelFace(img: Ix, at: Pt, L: Look, cls: ClassId, mood: 0 | 1 | 2, c: { ink: number; eye: number; white: number; shade: number; skin: number }): Ix {
+  const px = img.px.slice(), ex = Math.round(at[0]) - 1, ey = Math.round(at[1]) - 1;
+  const ok = (x: number, y: number) => x >= 0 && y >= 0 && x < img.w && y < img.h && px[y * img.w + x] >= 0;
+  const set = (x: number, y: number, v: number) => { if (v >= 0 && ok(x, y)) px[y * img.w + x] = v; };
+  const onSkin = (x: number, y: number, v: number) => { if (ok(x, y) && px[y * img.w + x] === c.skin) set(x, y, v); };
+  const near = [ex, ex + 1], far = ex + 4;
+  if (cls === 'brute' || cls === 'warlock') { // glowing slits under a heavy brow
+    near.forEach(x => { set(x, ey, c.ink); set(x, ey + 1, c.eye); }); set(far, ey, c.ink); set(far, ey + 1, c.eye);
+    set(ex + 3, ey + 4, c.ink);
+  } else if (mood === 2) { // squeezed shut: > <
+    set(ex, ey + 1, c.ink); set(ex + 1, ey + 2, c.ink); set(ex + 1, ey, c.ink); set(far, ey + 1, c.ink);
+    set(ex + 3, ey + 4, c.ink); set(ex + 3, ey + 5, c.shade);
+  } else {
+    near.forEach(x => set(x, ey, c.ink)); set(far, ey, c.ink);
+    set(ex, ey + 1, c.white); set(ex + 1, ey + 1, c.eye); set(far, ey + 1, c.eye);
+    near.forEach(x => set(x, ey + 2, c.eye)); set(far, ey + 2, c.eye);
     if (L.fem) set(ex - 1, ey, c.ink); // lash flick
-    set(ex + 2, ey + 3, mood === 1 ? c.ink : c.shade);
-    if (mood === 1) set(ex + 2, ey + 4, c.shade);
+    set(ex + 3, ey + 4, mood === 1 ? c.ink : c.shade);
+    if (mood === 1) set(ex + 3, ey + 5, c.shade);
   }
-  if (mood !== 2 && Math.abs(L.mood) > 0.35) set(L.mood > 0 ? ex + 1 : ex, ey - 1, c.shade); // stern brows dip toward the nose, sad ones droop outward
+  const m = L.mood; // stern brows dip toward the nose, sad ones lift there
+  if (mood !== 2) for (const [x, y] of m > 0.35 ? [[ex, ey - 2], [ex + 1, ey - 1]] : m < -0.35 ? [[ex, ey - 1], [ex + 1, ey - 2]] : [[ex, ey - 2], [ex + 1, ey - 2]]) onSkin(x, y, c.shade);
+  if (L.scar && mood !== 2) onSkin(ex + 2, ey + 2, c.shade);
   return { ...img, px };
 }
 function houndEye(img: Ix, at: Pt, ember: number, flame: number): Ix {

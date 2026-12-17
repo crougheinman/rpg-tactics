@@ -4,7 +4,10 @@ export type RGB = [number, number, number];
 /** Indexed image: palette index per pixel, -1 = transparent. */
 export interface Ix { w: number; h: number; px: Int16Array }
 
-/** Master palette (37): muted sepia/anime ramps, dark to light, shadows leaning violet. Every sprite, tile and prop snaps to it. */
+/**
+ * Master palette (44): sepia/anime ramps, dark to light, shadows leaning violet, plus saturated costume ramps (royal blue,
+ * vivid red, auburn, green) so the characters read as clean anime colour against the muted terrain. Every sprite, tile and prop snaps to it.
+ */
 export const MASTER = [
   '#16121c', '#2c2433', '#463b44', '#6a5c5e', '#968779', '#c4b49c', '#ece2cc', '#fffaf0', // 0-7 ink, sepia greys, parchment, white
   '#3c4658', '#66748a', '#9eacbc', // 8-10 steel
@@ -16,6 +19,9 @@ export const MASTER = [
   '#26321f', '#435630', '#6a8248', '#a0b46a', // 29-32 moss
   '#e0642a', '#ffc65e', '#8ee4f0', // 33-35 ember, flame, rune glow
   '#d2dce4', // 36 steel highlight
+  '#24367e', '#3e66c8', '#86b0f0', // 37-39 royal blue (ally costume)
+  '#c8302c', '#f08050', // 40-41 vivid red (foe costume), auburn light
+  '#3a8a40', '#86c860', // 42-43 green costume
 ];
 export const hexRgb = (h: string): RGB => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)) as RGB;
 export const MASTER_RGB = MASTER.map(hexRgb);
