@@ -1,10 +1,17 @@
-// Three.js view: procedural terrain columns, billboard sprites, highlights, picking, camera.
+// Three.js view: pixel-art terrain columns, animated sprite-sheet billboards, props, highlights, picking, camera.
+// The whole scene renders into a low-res buffer (1 buffer pixel = 1 sprite pixel = 1/32 world unit) upscaled by an integer factor
+// with nearest-neighbour, so sprites, tile textures and edges share one pixel grid.
 import * as THREE from 'three';
-import { Grid, Unit, alive, hashStr, neighbours, pickNearest, rng, statusTags } from '../core/game';
-import { SPRITE_FOOT, unitSprite } from './art';
+import { ALLY_SPAWN, ENEMY_SPAWN, Grid, Unit, alive, hashStr, neighbours, pathDist, pickNearest, rng, statusTags } from '../core/game';
+import { ANIM, Anim, FH, FRAMES, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, propSprite, unitSheet } from './art';
+import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
+import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
 
 const STEP = 0.5; // world height per terrain level
 const FOG = 0x2a2119;
+const PX = 1 / 32; // world units per pixel
+const SPRITE_H = FH * PX, DEPTH_BIAS = 0.9, WALK = 4.5; // tiles per second
+const FRAME_T = { idle: 0.55, walk: 0.13, attack: [0.16, 0.2, 0.16], hit: 0.32 };
 
 /** Overlay styles: unlit, fog-free, opacity-pulsed fills plus an opaque frame so they read on every terrain shade. */
 export type Mark = 'move' | 'range' | 'target' | 'heal' | 'threat';
@@ -16,36 +23,59 @@ const MARKS: Record<Mark, { color: number; fill: number }> = {
   threat: { color: 0xff9a2a, fill: 0.35 },
 };
 const GOLD = 0xffd84a;
+// per stage: fog/background, sky + ground light, sun, drifting motes (ash, fen spores, snow) and their fall speed (negative rises)
+const ENV = [
+  { fog: 0x2a2119, sky: 0xd8c8a8, ground: 0x3a2a1a, sun: 0xffe2b0, mote: 0xb8a890, fall: 0.35 },
+  { fog: 0x1d2019, sky: 0xc8c8a0, ground: 0x2a2a1a, sun: 0xf2e2b4, mote: 0xa0b46a, fall: -0.12 },
+  { fog: 0x181b22, sky: 0xc4ccd6, ground: 0x22242e, sun: 0xe2e8f4, mote: 0xece2cc, fall: 0.6 },
+];
 
 // Square frame = 4-segment ring turned 45°. (ShapeGeometry would pull ~24 kB of triangulation code into the Three chunk.)
 const frameGeo = (outer: number, inner: number) => new THREE.RingGeometry(inner * Math.SQRT2, outer * Math.SQRT2, 4, 1, Math.PI / 4);
 const unlit = (color: number, opacity: number) =>
   new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, fog: false, toneMapped: false, side: THREE.DoubleSide });
+const pixelTex = (c: HTMLCanvasElement) => {
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = t.minFilter = THREE.NearestFilter;
+  t.generateMipmaps = false;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+};
+/** Pack equally sized indexed images into a cols-wide atlas texture. */
+function atlas(imgs: Ix[], cols: number) {
+  const { w, h } = imgs[0], c = document.createElement('canvas');
+  c.width = cols * w; c.height = Math.ceil(imgs.length / cols) * h;
+  const d = new ImageData(c.width, c.height);
+  imgs.forEach((im, i) => blit(im, MASTER_RGB, d.data, c.width, (i % cols) * w, Math.floor(i / cols) * h));
+  c.getContext('2d')!.putImageData(d, 0, 0);
+  return pixelTex(c);
+}
 
 function badgeTexture(text: string) {
   const c = document.createElement('canvas');
-  c.width = 128; c.height = 32;
+  c.width = 64; c.height = 16; // drawn at its on-screen pixel size (2 x 0.5 world units)
   const g = c.getContext('2d')!;
-  g.font = 'bold 20px Georgia, serif';
-  const w = Math.min(124, g.measureText(text).width + 12);
-  g.fillStyle = '#140e0aee'; g.fillRect(64 - w / 2, 3, w, 26);
-  g.strokeStyle = '#d8b25a'; g.strokeRect(64 - w / 2 + 0.5, 3.5, w - 1, 25);
+  g.font = 'bold 10px Georgia, serif';
+  const w = Math.min(62, Math.ceil(g.measureText(text).width) + 6), x = 32 - (w >> 1);
+  g.fillStyle = MASTER[0]; g.fillRect(x, 1, w, 14);
+  g.fillStyle = MASTER[22]; g.fillRect(x, 1, w, 1); g.fillRect(x, 14, w, 1); g.fillRect(x, 1, 1, 14); g.fillRect(x + w - 1, 1, 1, 14);
   g.fillStyle = text.includes('PSN') ? '#9fe07a' : text.includes('IMM') ? '#e06cff' : '#ffd84a';
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 64, 17);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  g.fillText(text, 32, 8.5);
+  return pixelTex(c);
 }
 
-// at = animated tile position; the sprite itself sits DEPTH_BIAS toward the camera along the view axis (invisible in an
+// at = feet position on the tile; the sprite itself sits DEPTH_BIAS toward the camera along the view axis (invisible in an
 // orthographic view) so the tall billboard's head is not swallowed by a higher tile behind it.
 // ponytail: the bias also lets a feet-level sliver poke over a 1-level ledge in front; fine at these heights.
-interface SpriteEntry { s: THREE.Sprite; at: THREE.Vector3; target: THREE.Vector3; unit: Unit; badge: THREE.Sprite; badgeKey: string; alpha: (uv: THREE.Vector2) => boolean; phase: number }
-const SPRITE_H = 1.8, DEPTH_BIAS = 0.9;
+interface SpriteEntry {
+  s: THREE.Sprite; tex: THREE.Texture; sheet: Sheet; unit: Unit; badge: THREE.Sprite; badgeKey: string;
+  at: THREE.Vector3; tile: number; path: number[]; seg: { from: THREE.Vector3; to: THREE.Vector3; u: number } | null;
+  anim: Anim; t: number; walkT: number; hitIn: number; flash: number; frame: number; phase: number;
+}
 
 export class View {
-  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer = new THREE.WebGLRenderer({ antialias: false });
   scene = new THREE.Scene();
   camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
   private yaw = Math.PI / 4;
@@ -58,21 +88,23 @@ export class View {
   private hoverMark: THREE.Group;
   private selMark: THREE.Group;
   private sprites = new Map<string, SpriteEntry>();
-  private ash!: THREE.Points;
+  private props: { s: THREE.Sprite; tile: number }[] = [];
+  private motes!: THREE.Points;
+  private moteFall = 0.35;
   private grid!: Grid;
   private raycaster = new THREE.Raycaster();
   private toonRamp: THREE.DataTexture;
+  private hemi = new THREE.HemisphereLight(0xd8c8a8, 0x3a2a1a, 1.3);
+  private sun = new THREE.DirectionalLight(0xffe2b0, 2.1);
 
   constructor(host: HTMLElement) {
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.domElement.style.imageRendering = 'pixelated';
     host.appendChild(this.renderer.domElement);
     this.scene.background = new THREE.Color(FOG);
     this.scene.fog = new THREE.Fog(FOG, 20, 38);
-    this.scene.add(new THREE.HemisphereLight(0xd8c8a8, 0x3a2a1a, 1.2));
-    const sun = new THREE.DirectionalLight(0xffe2b0, 2.2);
-    sun.position.set(6, 12, 4);
-    this.scene.add(sun, this.world);
-    this.toonRamp = new THREE.DataTexture(new Uint8Array([90, 170, 255]), 3, 1, THREE.RedFormat);
+    this.sun.position.set(-3, 12, 7); // from the upper left of the default view: matches the sprites' light
+    this.scene.add(this.hemi, this.sun, this.world);
+    this.toonRamp = new THREE.DataTexture(new Uint8Array([110, 180, 255]), 3, 1, THREE.RedFormat);
     this.toonRamp.magFilter = this.toonRamp.minFilter = THREE.NearestFilter;
     this.toonRamp.needsUpdate = true;
     const goldMark = (fill: number) => {
@@ -90,22 +122,26 @@ export class View {
     this.selMark = goldMark(0.3);
     addEventListener('resize', () => this.resize());
     this.resize();
-    // Time-based animation with a clamped delta; reset the clock when the tab comes back so nothing jumps.
+    // Time-based animation with a clamped delta; nothing advances while the tab is hidden, and the clock resets on return.
     let last = performance.now();
     document.addEventListener('visibilitychange', () => { last = performance.now(); });
     const loop = (now: number) => {
-      this.tick(Math.min(0.1, Math.max(0, (now - last) / 1000)));
+      if (!document.hidden) this.tick(Math.min(0.1, Math.max(0, (now - last) / 1000)));
       last = now;
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
   }
 
+  /** Integer upscale n chosen so the view stays ~15 world units tall; the camera then maps exactly 1 buffer pixel to PX. */
   private resize() {
-    const w = innerWidth, h = innerHeight, half = 7.5;
+    const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio, 2), n = Math.max(1, Math.round((h * dpr * PX) / 15));
+    this.renderer.setPixelRatio(dpr / n);
     this.renderer.setSize(w, h);
-    Object.assign(this.camera, { left: (-half * w) / h, right: (half * w) / h, top: half, bottom: -half });
+    const { width: bw, height: bh } = this.renderer.domElement;
+    Object.assign(this.camera, { left: (-bw * PX) / 2, right: (bw * PX) / 2, top: (bh * PX) / 2, bottom: (-bh * PX) / 2 });
     this.camera.updateProjectionMatrix();
+    if (this.motes) (this.motes.material as THREE.PointsMaterial).size = 2 / this.renderer.getPixelRatio();
   }
 
   private pos(x: number, y: number) {
@@ -113,22 +149,34 @@ export class View {
   }
   private tilePos(i: number) { return this.pos(i % this.grid.w, Math.floor(i / this.grid.w)); }
 
-  build(grid: Grid, units: Unit[], seed: number) {
+  build(grid: Grid, units: Unit[], seed: number, stage = 0) {
     this.world.clear();
     this.sprites.clear();
-    this.tiles = []; this.overlays = [];
+    this.tiles = []; this.overlays = []; this.props = [];
     this.grid = grid;
     const r = rng(seed), outline = new THREE.MeshBasicMaterial({ color: 0x120c08, side: THREE.BackSide });
-    const fillGeo = new THREE.PlaneGeometry(0.9, 0.9), ringGeo = frameGeo(0.46, 0.38);
-    for (let i = 0; i < grid.w * grid.h; i++) {
-      const x = i % grid.w, y = Math.floor(i / grid.w), h = grid.height[i], top = (h + 1) * STEP;
-      const rock = neighbours(grid, i).every(j => grid.height[j] <= h - 2), j = (r() - 0.5) * 0.06;
-      const topCol = new THREE.Color().setHSL(rock ? 0.08 : 0.11 - h * 0.01, rock ? 0.08 : 0.28, Math.min(0.58, 0.26 + h * 0.055) + j);
-      const sideCol = new THREE.Color().setHSL(0.07, 0.25, 0.2 + j);
-      const mat = (c: THREE.Color) => new THREE.MeshToonMaterial({ color: c, gradientMap: this.toonRamp });
-      const side = mat(sideCol), topM = mat(topCol);
-      const geo = new THREE.BoxGeometry(1, top, 1);
-      const m = new THREE.Mesh(geo, [side, side, topM, side, side, side]);
+    const fillGeo = new THREE.PlaneGeometry(0.9, 0.9), ringGeo = frameGeo(0.46, 0.38), n = grid.w * grid.h;
+    // textures: one atlas of tile tops and one of side strips, built once per stage
+    const kind = (i: number): TileKind => grid.height[i] === 0 ? 'low' : neighbours(grid, i).every(j => grid.height[j] <= grid.height[i] - 2) ? 'rock' : 'ground';
+    const higher = (x: number, y: number, i: number) => x >= 0 && y >= 0 && x < grid.w && y < grid.h && grid.height[y * grid.w + x] > grid.height[i];
+    const tops: Ix[] = [], sides: Ix[] = [];
+    for (let i = 0; i < n; i++) {
+      const x = i % grid.w, y = Math.floor(i / grid.w);
+      tops.push(tileTop(stage, kind(i), x, y, seed, [higher(x - 1, y, i), higher(x, y - 1, i), higher(x + 1, y, i), higher(x, y + 1, i)]));
+      sides.push(tileSide(stage, kind(i), seed + i * 31));
+    }
+    const mat = (map: THREE.Texture) => new THREE.MeshToonMaterial({ map, gradientMap: this.toonRamp });
+    const topM = mat(atlas(tops, grid.w)), sideM = mat(atlas(sides, grid.w));
+    const TW = grid.w * TILE, TH = grid.h * TILE, SH = grid.h * SIDE_H;
+    for (let i = 0; i < n; i++) {
+      const x = i % grid.w, y = Math.floor(i / grid.w), top = (grid.height[i] + 1) * STEP, levels = grid.height[i] + 1;
+      const geo = new THREE.BoxGeometry(1, top, 1), uv = geo.attributes.uv as THREE.BufferAttribute;
+      for (let v = 0; v < 24; v++) { // faces px, nx, py, ny, pz, nz: 4 vertices each; py = top
+        const f = v >> 2, u0 = uv.getX(v), v0 = uv.getY(v);
+        if (f === 2) uv.setXY(v, ((x + u0) * TILE) / TW, 1 - ((y + 1 - v0) * TILE) / TH);
+        else uv.setXY(v, ((x + u0) * TILE) / TW, 1 - (y * SIDE_H + (1 - v0) * Math.min(SIDE_H, levels * 8)) / SH);
+      }
+      const m = new THREE.Mesh(geo, [sideM, sideM, topM, sideM, sideM, sideM]);
       m.position.set(x - grid.w / 2 + 0.5, top / 2, y - grid.h / 2 + 0.5);
       m.userData.tile = i;
       const o = new THREE.Mesh(geo, outline);
@@ -144,34 +192,77 @@ export class View {
       this.world.add(m, fill, frame);
       this.tiles.push(m); this.overlays.push({ fill, frame, base: 0.4 });
     }
-    // drifting ash
+    // drifting motes: ash, fen spores or snow
     const pts = new Float32Array(600);
     for (let i = 0; i < pts.length; i++) pts[i] = (r() - 0.5) * (i % 3 === 1 ? 12 : 16) + (i % 3 === 1 ? 6 : 0);
-    this.ash = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pts, 3)),
-      new THREE.PointsMaterial({ color: 0xb8a890, size: 0.06, transparent: true, opacity: 0.7 }));
-    this.world.add(this.ash);
+    const env = ENV[stage] ?? ENV[0];
+    (this.scene.background as THREE.Color).setHex(env.fog);
+    (this.scene.fog as THREE.Fog).color.setHex(env.fog);
+    this.hemi.color.setHex(env.sky); this.hemi.groundColor.setHex(env.ground); this.sun.color.setHex(env.sun);
+    this.moteFall = env.fall;
+    this.motes = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pts, 3)),
+      new THREE.PointsMaterial({ color: env.mote, size: 2 / this.renderer.getPixelRatio(), transparent: true, opacity: 0.75 }));
+    this.world.add(this.motes);
+    // props: seeded scatter, at least 2 tiles from every spawn/unit and from each other, pushed toward a tile corner.
+    // Decoration only: never picked, never blocking (and see-through when someone stands on the tile).
+    const away = [...units.map(u => [u.x, u.y]), ...ALLY_SPAWN, ...ENEMY_SPAWN], placed: number[][] = [], kinds = STAGE_PROPS[stage] ?? [];
+    const order = [...Array(n).keys()].sort((a, b) => hashStr(`${seed}p${a}`) - hashStr(`${seed}p${b}`));
+    for (const i of order) {
+      const x = i % grid.w, y = Math.floor(i / grid.w), pk = kinds[placed.length % kinds.length];
+      if (!pk || placed.length >= 6) break;
+      if ([...away, ...placed].some(([ax, ay]) => Math.abs(ax - x) + Math.abs(ay - y) < 2) || (pk !== 'reeds' && grid.height[i] === 0)) continue;
+      placed.push([x, y]);
+      const art = propSprite(pk, hashStr(`${seed}${i}`) % 4, stage), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: pixelTex(art), alphaTest: 0.5, transparent: true }));
+      s.center.set(0.5, 2 / art.height);
+      s.scale.set(art.width * PX, art.height * PX, 1);
+      s.userData.off = new THREE.Vector3(r() < 0.5 ? -0.28 : 0.28, 0, r() < 0.5 ? -0.28 : 0.28);
+      this.world.add(s);
+      this.props.push({ s, tile: i });
+    }
     for (const u of units) {
-      const art = unitSprite(u.cls, hashStr(u.id + u.name), u.team, u.name), tex = new THREE.CanvasTexture(art); // linear + mipmaps: the art is drawn at ~2x screen size
-      const px = art.getContext('2d')!.getImageData(0, 0, art.width, art.height).data;
-      const alpha = (uv: THREE.Vector2) => px[(Math.min(art.height - 1, Math.floor((1 - uv.y) * art.height)) * art.width + Math.min(art.width - 1, Math.floor(uv.x * art.width))) * 4 + 3] > 96;
-      tex.colorSpace = THREE.SRGBColorSpace;
+      const sheet = unitSheet(u.cls, hashStr(u.id + u.name), u.team, u.name), tex = pixelTex(sheet.canvas);
+      tex.repeat.set(1 / FRAMES, 1);
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
       s.center.set(0.5, SPRITE_FOOT); // feet on the tile centre
-      s.scale.set((SPRITE_H * art.width) / art.height, SPRITE_H, 1);
-      s.position.copy(this.pos(u.x, u.y));
+      s.scale.set((SPRITE_H * FW) / FH, SPRITE_H, 1);
+      const at = this.pos(u.x, u.y);
+      s.position.copy(at);
       const badge = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, fog: false }));
-      badge.scale.set(1.6, 0.4, 1);
+      badge.scale.set(2, 0.5, 1);
       badge.center.set(0.5, 0);
       badge.renderOrder = 5; // follows the sprite's head in tick()
       badge.visible = false;
       this.world.add(s, badge);
-      this.sprites.set(u.id, { s, at: s.position.clone(), target: s.position.clone(), unit: u, badge, badgeKey: '', alpha, phase: r() * 6 });
+      this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', t: 0, walkT: 0, hitIn: 0, flash: 0, frame: 0, phase: r() * 2 });
     }
   }
 
-  /** Re-target every sprite to its unit's tile (animated in tick). */
+  /** Units whose tile changed walk there along a terrain path (height step <= 1), animated in tick. */
   sync() {
-    for (const e of this.sprites.values()) e.target.copy(this.pos(e.unit.x, e.unit.y));
+    for (const e of this.sprites.values()) {
+      const to = e.unit.y * this.grid.w + e.unit.x;
+      if (to === e.tile) continue;
+      const d = pathDist(this.grid, [to]), path: number[] = [];
+      for (let cur = e.tile; cur !== to && Number.isFinite(d[cur]) && path.length < 40;) {
+        cur = neighbours(this.grid, cur).find(j => d[j] === d[cur] - 1 && Math.abs(this.grid.height[j] - this.grid.height[cur]) <= 1)!;
+        path.push(cur);
+      }
+      if (path.at(-1) !== to) path.push(to); // unreachable by walking (an undo): go straight
+      e.path = path; e.tile = to;
+    }
+  }
+
+  /** Resolves once every unit has finished walking. */
+  async settle() {
+    while ([...this.sprites.values()].some(e => e.path.length)) await new Promise(r => requestAnimationFrame(r));
+  }
+
+  /** Grid attack: the attacker plays its attack; the victim (if any) recoils with the hit frame and a red flash at the strike frame. */
+  strike(attackerId: string, victimId?: string) {
+    const a = this.sprites.get(attackerId);
+    if (a) { a.anim = 'attack'; a.t = 0; }
+    const v = victimId ? this.sprites.get(victimId) : undefined;
+    if (v) v.hitIn = FRAME_T.attack[0] + 0.04;
   }
 
   highlight(tiles: Map<number, Mark>, selected: number | null) {
@@ -194,7 +285,7 @@ export class View {
     if (m.visible) m.position.copy(this.tilePos(i!)).y += 0.03;
   }
 
-  /** Cursor -> tile. Candidates are the first terrain column hit and the tiles of live units whose opaque pixels are hit; the tile nearest the camera wins. */
+  /** Cursor -> tile. Candidates are the first terrain column hit and the tiles of live units whose opaque pixels (current frame) are hit; the tile nearest the camera wins. */
   pick(cx: number, cy: number): number | null {
     if (!this.grid) return null;
     this.raycaster.setFromCamera(new THREE.Vector2((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1), this.camera);
@@ -206,7 +297,9 @@ export class View {
     const live = [...this.sprites.values()].filter(e => alive(e.unit));
     for (const h of this.raycaster.intersectObjects(live.map(e => e.s), false)) {
       const e = live.find(e => e.s === h.object)!, tile = e.unit.y * this.grid.w + e.unit.x;
-      if (h.uv && e.alpha(h.uv)) cands.push({ tile, depth: depth(tile) }); // only the drawn figure counts, not the transparent quad
+      if (!h.uv) continue;
+      const x = e.frame * FW + Math.min(FW - 1, Math.floor(h.uv.x * FW)), y = Math.min(FH - 1, Math.floor((1 - h.uv.y) * FH));
+      if (e.sheet.alpha[y * FW * FRAMES + x] > 96) cands.push({ tile, depth: depth(tile) }); // only the drawn figure counts, not the quad or its shadow
     }
     return pickNearest(cands);
   }
@@ -217,9 +310,31 @@ export class View {
   /** Screen position of a unit's head, for DOM popups. */
   screenOf(u: Unit) {
     const p = (this.sprites.get(u.id)?.s.position ?? this.pos(u.x, u.y)).clone();
-    p.y += 1.55;
+    p.addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion), 1.65);
     p.project(this.camera);
     return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
+  }
+
+  private animate(e: SpriteEntry, dt: number) {
+    e.t += dt;
+    if (e.hitIn > 0 && (e.hitIn -= dt) <= 0) { e.anim = 'hit'; e.t = 0; e.flash = 0.14; }
+    e.flash = Math.max(0, e.flash - dt);
+    if (e.path.length) { // walk the path one tile segment at a time; hop when the height changes
+      e.seg ??= { from: e.at.clone(), to: this.tilePos(e.path[0]), u: 0 };
+      const sg = e.seg, len = Math.max(0.3, Math.hypot(sg.to.x - sg.from.x, sg.to.z - sg.from.z));
+      sg.u = Math.min(1, sg.u + (dt * WALK) / len);
+      e.at.lerpVectors(sg.from, sg.to, sg.u);
+      if (sg.from.y !== sg.to.y) e.at.y += Math.sin(Math.PI * sg.u) * 0.3;
+      if (sg.u >= 1) { e.at.copy(sg.to); e.path.shift(); e.seg = null; }
+      e.walkT += dt;
+    } else e.walkT = 0;
+    const [w0, w1] = FRAME_T.attack;
+    if (!alive(e.unit)) return ANIM.hit[0];
+    if (e.path.length) return ANIM.walk[Math.floor(e.walkT / FRAME_T.walk) % 4];
+    if (e.anim === 'attack' && e.t < w0 + w1 + FRAME_T.attack[2]) return ANIM.attack[e.t < w0 ? 0 : e.t < w0 + w1 ? 1 : 2];
+    if (e.anim === 'hit' && e.t < FRAME_T.hit) return ANIM.hit[0];
+    e.anim = 'idle';
+    return ANIM.idle[Math.floor((this.time + e.phase) / FRAME_T.idle) % 2];
   }
 
   private tick(dt: number) {
@@ -234,15 +349,18 @@ export class View {
     for (const o of this.overlays) if (o.fill.visible) (o.fill.material as THREE.MeshBasicMaterial).opacity = o.base * pulse;
     (this.hoverMark.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.7 + 0.3 * pulse;
     const toCam = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-DEPTH_BIAS);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const occupied = new Set<number>();
     for (const e of this.sprites.values()) {
-      const { s, target, unit, badge } = e;
-      e.at.lerp(target, 1 - Math.exp(-dt * 12));
+      const { s, unit, badge } = e;
+      if (alive(unit)) occupied.add(e.tile);
+      const f = this.animate(e, dt);
+      if (f !== e.frame) { e.frame = f; e.tex.offset.x = f / FRAMES; }
       s.position.copy(e.at).add(toCam);
-      s.scale.y = SPRITE_H * (1 + 0.012 * Math.sin(this.time * 2.2 + e.phase)); // idle breathing; feet stay put (bottom anchor)
       const m = s.material;
       m.opacity = alive(unit) ? 1 : Math.max(0, m.opacity - dt * 1.5);
       s.visible = m.opacity > 0;
-      m.color.setHex(unit.plumed ? 0xffd0ff : unit.team === 'ally' && unit.acted ? 0x8a8070 : 0xffffff);
+      m.color.setHex(e.flash > 0 ? 0xff6a5a : unit.plumed ? 0xffd0ff : unit.team === 'ally' && unit.acted ? 0x8a8070 : 0xffffff);
       const key = alive(unit) ? statusTags(unit).join(' ') : '';
       if (key !== e.badgeKey) {
         e.badgeKey = key;
@@ -251,13 +369,21 @@ export class View {
         badge.material.needsUpdate = true;
       }
       badge.visible = !!key && s.visible;
-      badge.position.set(s.position.x, s.position.y + s.scale.y, s.position.z);
+      badge.position.copy(s.position).addScaledVector(up, SPRITE_H * (1 - SPRITE_FOOT) - 0.1); // billboards are screen-aligned: offset along the camera's up
     }
-    if (this.ash) {
-      const a = this.ash.geometry.attributes.position as THREE.BufferAttribute;
+    // a prop on a tile someone stands on (or walks onto) goes translucent so it never hides a unit
+    const pBias = toCam.clone().multiplyScalar(0.5);
+    for (const p of this.props) {
+      const on = occupied.has(p.tile);
+      Object.assign(p.s.material, { opacity: on ? 0.35 : 1, alphaTest: on ? 0.01 : 0.5 });
+      p.s.position.copy(this.tilePos(p.tile)).add(pBias).add(p.s.userData.off);
+    }
+    if (this.motes) {
+      const a = this.motes.geometry.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < a.count; i++) {
-        let y = a.getY(i) - dt * 0.35;
+        let y = a.getY(i) - dt * this.moteFall;
         if (y < 0) y += 12;
+        if (y > 12) y -= 12;
         a.setY(i, y);
         a.setX(i, a.getX(i) + Math.sin(y + i) * dt * 0.1);
       }

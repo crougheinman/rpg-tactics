@@ -98,7 +98,7 @@ function click(i: number) {
     if (u?.team === 'enemy') {
       const dmg = G.venomArrow(s, sel, u);
       if (dmg !== null) {
-        UI.float(view.screenOf(u), `${dmg}`); sfx('hit'); view.shake(0.12);
+        view.strike(sel.id, u.id); UI.float(view.screenOf(u), `${dmg}`); sfx('hit'); view.shake(0.12);
         UI.log(`${sel.name} looses a Venom Arrow at ${u.name} for ${dmg}${u.poison ? '; poison takes hold' : ''}.`);
         if (!G.alive(u)) { sfx('death'); UI.log(`${u.name} is slain.`); }
         return afterAction();
@@ -111,6 +111,7 @@ function click(i: number) {
     if (u.team === 'enemy') return void battle(sel, u);
     if (sel.cls === 'priest') {
       const amt = G.heal(sel, u);
+      view.strike(sel.id);
       UI.float(view.screenOf(u), `+${amt}`, 'heal');
       sfx('heal');
       UI.log(`${sel.name} mends ${u.name} for ${amt}.`);
@@ -172,6 +173,7 @@ async function battle(leader: G.Unit, target: G.Unit) {
   visibleDt();
   const onHit = (h: Hit | null) => {
     if (!h) return;
+    view.strike(h.unitId, target.id);
     const p = view.screenOf(target);
     UI.float(p, `${h.dmg}`, h.crush ? 'crush' : '');
     if (h.overkill) UI.float({ x: p.x, y: p.y + 26 }, `+${h.overkill} sin`, 'sin');
@@ -203,6 +205,7 @@ async function battle(leader: G.Unit, target: G.Unit) {
   if (!G.alive(target)) { sfx('death'); UI.log(`${target.name} is slain. Sin reaped: ${target.sin}.`); }
   else UI.log(`${target.name} endures with ${target.hp} HP.`);
   if (retaliation) {
+    view.strike(target.id, retaliation.victim.id);
     await sleep(250);
     UI.float(view.screenOf(retaliation.victim), `${retaliation.dmg}`);
     sfx('hurt'); view.shake();
@@ -222,9 +225,12 @@ async function endTurn() {
     if (e.stagger) UI.log(`${e.name} is staggered and holds its ground.`);
     const ev = G.enemyAct(s, e);
     view.sync();
-    await sleep(ev.from === ev.to ? 120 : 380);
+    await view.settle();
+    await sleep(ev.from === ev.to ? 120 : 200);
     if (ev.targetId) {
       const v = byId(ev.targetId);
+      view.strike(e.id, v.id);
+      await sleep(200);
       UI.float(view.screenOf(v), `${ev.dmg}`);
       sfx('hurt'); view.shake(0.15);
       UI.log(`${e.name} hits ${v.name} for ${ev.dmg}${ev.poisoned ? ' and poisons them' : ''}.`);
@@ -247,7 +253,7 @@ async function campaign() {
     localStorage.setItem(SAVE, JSON.stringify(c));
     s = G.createStage(c, c.stage);
     sel = null; aim = null; mode = 'busy';
-    view.build(s.grid, s.units, G.STAGES[c.stage].seed);
+    view.build(s.grid, s.units, G.STAGES[c.stage].seed, c.stage);
     setMood(c.stage);
     UI.$('hud').hidden = false;
     UI.$('log').innerHTML = '';
@@ -328,6 +334,7 @@ if (import.meta.env.DEV) {
   // Dev console hooks for playtesting the flow: __dev.win() / __dev.lose() end the current stage.
   Object.assign(window, {
     __dev: {
+      view,
       state: () => ({ c, s, mode }),
       screen: (id: string) => view.screenOf(byId(id)),
       sync: () => { view.sync(); refresh(); },

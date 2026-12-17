@@ -1,25 +1,76 @@
-// Dev-only art review page (open /#gallery): every class sprite and every portrait at in-game, 1x and 2x sizes.
+// Dev-only art review page (open /#gallery): master palette, every class sheet (all frames at 1x and 3x, plus a live loop),
+// per-sprite palettes, tile textures and side strips per stage, props, and the SVG portraits.
 import { CLASSES, ClassId, hashStr } from '../core/game';
-import { Team, unitSprite } from './art';
+import { ANIM, FH, FW, PropKind, STAGE_PROPS, Team, propSprite, unitSheet } from './art';
+import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
 import { portrait } from './portrait';
+import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
 
 const NAMED: [string, ClassId, Team][] = [['Wylfred', 'swordsman', 'ally'], ['Ylva', 'archer', 'ally'], ['Orm', 'mage', 'ally'], ['Hild', 'priest', 'ally'],
   ['Bersi', 'knight', 'ally'], ['Svala', 'mage', 'ally'], ['Bersi', 'knight', 'enemy'], ['Svala', 'mage', 'enemy']];
+const FOES: ClassId[] = ['brute', 'skirmisher', 'warlock', 'stalker'];
+const STAGES = ['Burning Steading', 'Fen of the Hanged', 'Cold Hall'];
+
+const ixCanvas = (img: Ix) => {
+  const c = document.createElement('canvas'), d = new ImageData(img.w, img.h);
+  c.width = img.w; c.height = img.h;
+  blit(img, MASTER_RGB, d.data, img.w);
+  c.getContext('2d')!.putImageData(d, 0, 0);
+  return c;
+};
 
 export function gallery() {
+  const css = 'image-rendering:pixelated;background:#5a4c3c;vertical-align:bottom';
   const fig = (inner: string, label: string) => `<figure style="display:inline-block;margin:6px;text-align:center;vertical-align:bottom">${inner}<figcaption style="font-size:11px;color:#a8987c">${label}</figcaption></figure>`;
-  const img = (c: HTMLCanvasElement, sc: number) => `<img src="${c.toDataURL()}" width="${c.width * sc}" height="${c.height * sc}" style="background:#6a5a44">`;
-  const sprite = (name: string, cls: ClassId, team: Team, seed: number, sizes: number[]) =>
-    fig(sizes.map(sc => img(unitSprite(cls, seed, team, name), sc)).join(' '), `${name || CLASSES[cls].name} ${team === 'enemy' ? '(foe)' : ''}`);
+  const img = (c: HTMLCanvasElement, sc: number, extra = '') => `<img src="${c.toDataURL()}" width="${c.width * sc}" height="${c.height * sc}" style="${css}${extra}">`;
+  const swatches = (cols: number[][]) => cols.map(([r, g, b]) => `<span title="rgb(${r},${g},${b})" style="display:inline-block;width:14px;height:14px;background:rgb(${r},${g},${b})"></span>`).join('');
+  const labels = Object.entries(ANIM).map(([k, v]) => `<span style="display:inline-block;width:${v.length * FW * 3}px;color:#d8b25a;font-size:11px">${k}</span>`).join('');
+  const sheet = (name: string, cls: ClassId, team: Team, seed: number) => {
+    const s = unitSheet(cls, seed, team, name);
+    return `<div style="margin:10px 0"><div style="color:#c8b898;font-size:12px">${name || CLASSES[cls].name} ${team === 'enemy' ? '(foe)' : ''} &middot; ${s.pal.length} colours ${swatches(s.pal)}</div>
+      <div style="display:flex;gap:8px;align-items:flex-end"><canvas data-loop="${cls}|${seed}|${team}|${name}" width="${FW * 3}" height="${FH * 3}" style="${css}"></canvas>${img(s.canvas, 1)}</div>
+      <div style="overflow-x:auto"><div style="white-space:nowrap">${labels}</div>${img(s.canvas, 3)}</div></div>`;
+  };
+  const classes = Object.keys(CLASSES) as ClassId[], h = (t: string) => `<h2 style="color:#d8b25a;font-weight:normal">${t}</h2>`;
+  const kinds: TileKind[] = ['ground', 'rock', 'low'];
+  const tiles = STAGES.map((st, i) => {
+    const tops = kinds.map(k => fig([0, 1, 2].map(n => img(ixCanvas(tileTop(i, k, n, 3, 1000 + i)), 4)).join(' '), k)).join('');
+    const quilt = document.createElement('canvas'); // 6x4 patch: noise is continuous across tiles, details are per tile
+    quilt.width = 6 * TILE; quilt.height = 4 * TILE;
+    const qd = new ImageData(quilt.width, quilt.height);
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) blit(tileTop(i, y === 3 && x > 3 ? 'low' : 'ground', x, y, 1000 + i, [false, y === 2 && x === 1, false, false]), MASTER_RGB, qd.data, quilt.width, x * TILE, y * TILE);
+    quilt.getContext('2d')!.putImageData(qd, 0, 0);
+    const sides = fig(['ground', 'rock'].map(k => img(ixCanvas(tileSide(i, k as TileKind, 5 + i)), 3)).join(' '), `sides (${SIDE_H / 8} levels)`);
+    const pr = fig(STAGE_PROPS[i].map(k => [1, 2].map(seed => `${img(propSprite(k as PropKind, seed, i), 1)} ${img(propSprite(k as PropKind, seed, i), 3)}`).join(' ')).join(' &nbsp; '), `props: ${STAGE_PROPS[i].join(', ')}`);
+    return `<h3 style="color:#c8b898;font-weight:normal">${i + 1}. ${st}</h3>${tops}${fig(img(quilt, 3), 'tiled patch')}${sides}${pr}`;
+  }).join('');
   const face = (name: string, cls: ClassId, team: Team, seed?: number) =>
     fig([72, 110, 220].map(px => `<div style="display:inline-block;width:${px}px;height:${px}px;border:1px solid #6a5438;margin:2px">${portrait(name, cls, team, seed)}</div>`).join(''), name || CLASSES[cls].name);
-  const classes = Object.keys(CLASSES) as ClassId[], h = (t: string) => `<h2 style="color:#d8b25a;font-weight:normal">${t}</h2>`;
   const el = document.createElement('div');
   el.style.cssText = 'position:fixed;inset:0;overflow:auto;z-index:50;padding:16px;background:#2a2119;user-select:text';
-  el.innerHTML = h('Named cast: in-game size / 1x canvas') + NAMED.map(([n, c, t]) => sprite(n, c, t, hashStr(n), [0.5, 1])).join('')
-    + h('Classes: ally / foe, three seeds each, in-game size') + (['ally', 'enemy'] as Team[]).map(t => `<div>${classes.map(c => [1, 2, 3].map(i => sprite('', c, t, hashStr(`e${i}${c}`), [0.5])).join('')).join('')}</div>`).join('')
-    + h('Classes at 2x') + classes.map(c => sprite('', c, c === 'brute' || c === 'skirmisher' || c === 'warlock' || c === 'stalker' ? 'enemy' : 'ally', hashStr(`e1${c}`), [2])).join('')
-    + h('Portraits: panel 72 / dialogue 110 / 2x') + [['Hel', 'swordsman', 'enemy'] as [string, ClassId, Team], ...NAMED].map(([n, c, t]) => face(n, c, t)).join('')
-    + classes.map(c => [1, 2].map(i => face(CLASSES[c].name, c, c === 'brute' || c === 'skirmisher' || c === 'warlock' || c === 'stalker' ? 'enemy' : 'ally', hashStr(`e${i}${c}`))).join('')).join('');
+  el.innerHTML = h(`Master palette (${MASTER.length})`) + `<div>${MASTER.map(c => `<span style="display:inline-block;margin:2px;text-align:center;font-size:10px;color:#a8987c"><span style="display:block;width:40px;height:28px;background:${c}"></span>${c}</span>`).join('')}</div>`
+    + h('Named cast: sheet 1x, live loop 3x, frames 3x') + NAMED.map(([n, c, t]) => sheet(n, c, t, hashStr(n))).join('')
+    + h('Classes: ally then foe') + classes.map(c => sheet('', c, FOES.includes(c) ? 'enemy' : 'ally', hashStr(`e1${c}`)) + sheet('', c, FOES.includes(c) ? 'ally' : 'enemy', hashStr(`e2${c}`))).join('')
+    + h('Variety: three seeds per class, in-game size') + (['ally', 'enemy'] as Team[]).map(t => `<div>${classes.map(c => [1, 2, 3].map(i => fig(img(frame0(c, hashStr(`v${i}${c}`), t), 1), '')).join('')).join('')}</div>`).join('')
+    + h('Terrain per stage: tops at 4x, patch and sides at 3x, props 1x + 3x') + tiles
+    + h('Portraits: panel 72 / dialogue 110 / 2x') + [['Hel', 'swordsman', 'enemy'] as [string, ClassId, Team], ...NAMED].map(([n, c, t]) => face(n, c, t)).join('');
   document.body.appendChild(el);
+  // live animation loops: idle -> walk -> attack -> hit, 6 fps, reusing the cached sheets
+  const seq = [0, 0, 1, 1, 0, 0, 1, 1, 2, 3, 4, 5, 2, 3, 4, 5, 6, 7, 7, 8, 9, 9];
+  let t = 0;
+  setInterval(() => {
+    t++;
+    for (const cv of el.querySelectorAll<HTMLCanvasElement>('canvas[data-loop]')) {
+      const [cls, seed, team, name] = cv.dataset.loop!.split('|'), s = unitSheet(cls as ClassId, +seed, team as Team, name), x = cv.getContext('2d')!;
+      x.imageSmoothingEnabled = false;
+      x.clearRect(0, 0, cv.width, cv.height);
+      x.drawImage(s.canvas, seq[t % seq.length] * FW, 0, FW, FH, 0, 0, FW * 3, FH * 3);
+    }
+  }, 160);
 }
+const frame0 = (cls: ClassId, seed: number, team: Team) => {
+  const c = document.createElement('canvas');
+  c.width = FW; c.height = FH;
+  c.getContext('2d')!.drawImage(unitSheet(cls, seed, team).canvas, 0, 0, FW, FH, 0, 0, FW, FH);
+  return c;
+};
