@@ -1,10 +1,10 @@
 // Dev-only art review page (open /#gallery): master palette, every cast member and class (ally and foe) as a native 1x sheet, a 3x
 // live loop and 3x labelled frames with its palette, a reference-scale strip (sprites standing on iso tiles at 1x and 3x), tile
-// textures and side strips per stage, props, and the SVG portraits.
+// textures and side strips per stage, props, and the procedural SVG portraits beside the painted ones.
 import { CLASSES, ClassId, hashStr } from '../core/game';
 import { ANIM, FH, FOOT_X, FRAMES, FW, PropKind, SPRITE_FOOT, STAGE_PROPS, Team, propSprite, unitSheet } from './art';
 import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
-import { portrait } from './portrait';
+import { paintedSlug, portrait, svgPortrait } from './portrait';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
 
 const NAMED: [string, ClassId, Team][] = [['Wylfred', 'swordsman', 'ally'], ['Ylva', 'archer', 'ally'], ['Orm', 'mage', 'ally'], ['Hild', 'priest', 'ally'],
@@ -65,8 +65,13 @@ export function gallery() {
     const pr = fig(STAGE_PROPS[i].map(k => [1, 2].map(seed => `${img(propSprite(k as PropKind, seed, i), 1)} ${img(propSprite(k as PropKind, seed, i), 3)}`).join(' ')).join(' &nbsp; '), `props: ${STAGE_PROPS[i].join(', ')}`);
     return `<h3 style="color:#c8b898;font-weight:normal">${i + 1}. ${st}</h3>${tops}${fig(img(quilt, 3), 'tiled patch')}${sides}${pr}`;
   }).join('');
-  const face = (name: string, cls: ClassId, team: Team, seed?: number) =>
-    fig([72, 110, 220].map(px => `<div style="display:inline-block;width:${px}px;height:${px}px;border:1px solid #6a5438;margin:2px">${portrait(name, cls, team, seed)}</div>`).join(''), name || CLASSES[cls].name);
+  const sizes = (html: () => string) => [72, 110, 220].map(px => `<div style="display:inline-block;width:${px}px;height:${px}px;border:1px solid #6a5438;margin:2px">${html()}</div>`).join('');
+  const face = (name: string, cls: ClassId, team: Team) => {
+    const label = `${name || CLASSES[cls].name}${team === 'enemy' ? ' (foe)' : ''}`, slug = paintedSlug(name, cls);
+    return `<div>${fig(sizes(() => svgPortrait(name, cls, team)), `${label}: procedural SVG`)}${slug
+      ? fig(sizes(() => portrait(name, cls, team)), `painted: portraits/${slug}.jpg`)
+      : fig('<div style="width:220px;height:80px;color:#a8987c;font-size:12px;padding-top:30px">no painted portrait: the game shows the SVG</div>', '')}</div>`;
+  };
   const strip: [ClassId, Team, string][] = [...NAMED.slice(0, 5).map(([n, c, t]) => [c, t, n] as [ClassId, Team, string]), ...FOES.map(c => [c, 'enemy', ''] as [ClassId, Team, string])];
   const el = document.createElement('div');
   el.style.cssText = 'position:fixed;inset:0;overflow:auto;z-index:50;padding:16px;background:#2a2119;user-select:text';
@@ -77,7 +82,8 @@ export function gallery() {
     + h('Classes: ally then foe') + classes.map(c => sheet('', c, FOES.includes(c) ? 'enemy' : 'ally', hashStr(`e1${c}`)) + sheet('', c, FOES.includes(c) ? 'ally' : 'enemy', hashStr(`e2${c}`))).join('')
     + h('Variety: three seeds per class, native size') + (['ally', 'enemy'] as Team[]).map(t => `<div>${classes.map(c => [1, 2, 3].map(i => fig(img(frame0(c, hashStr(`v${i}${c}`), t), 1), '')).join('')).join('')}</div>`).join('')
     + h('Terrain per stage: tops at 4x, patch and sides at 3x, props 1x + 3x') + tiles
-    + h('Portraits: panel 72 / dialogue 110 / 2x') + [['Hel', 'swordsman', 'enemy'] as [string, ClassId, Team], ...NAMED].map(([n, c, t]) => face(n, c, t)).join('');
+    + h('Portraits: panel 72 / dialogue 110 / 2x, procedural SVG then painted') + [['Hel', 'swordsman', 'enemy'] as [string, ClassId, Team], ['Gondul', 'knight', 'enemy'] as [string, ClassId, Team], ...NAMED,
+      ...FOES.map(c => ['', c, 'enemy'] as [string, ClassId, Team]), ['', 'swordsman', 'ally'] as [string, ClassId, Team]].map(([n, c, t]) => face(n, c, t)).join('');
   document.body.appendChild(el);
   // live animation loops: idle -> walk -> attack -> hit, ~6 fps, reusing the cached sheets
   const seq = [0, 0, 1, 1, 0, 0, 1, 1, 2, 3, 4, 5, 2, 3, 4, 5, 6, 7, 7, 8, 9, 9];

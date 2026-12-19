@@ -11,8 +11,23 @@ const strand = ([x0, y0]: Pt, [x1, y1]: Pt, w: number, bend: number) => {
 };
 const EYE = 'M-5 .5Q0-4 5-1.2Q4.4 3.8 0 4Q-3.4 3.8-5 .5Z';
 
-/** Portrait for a character; named cast and Hel get fixed looks, everyone else is varied by `seed`. */
+/** Painted busts in public/portraits (the one exception to zero-asset art; prompts in docs/portrait-prompts.md).
+ *  Keys: lower-case cast names (either team keeps its own face), then foe classes for unnamed units. */
+export const PAINTED = new Map(Object.entries({
+  wylfred: 'wylfred', ylva: 'ylva', orm: 'orm', hild: 'hild', bersi: 'bersi', svala: 'svala', hel: 'hel', gondul: 'gondul',
+  brute: 'draugr', warlock: 'seidr-witch',
+}));
+export const paintedSlug = (name: string, cls?: ClassId) => PAINTED.get(name.toLowerCase()) ?? (cls && PAINTED.get(cls));
+
+/** Portrait for a character: the painted bust when there is one, else the procedural SVG (named cast and Hel fixed, everyone else varied by `seed`). */
 export function portrait(name: string, cls: ClassId = 'swordsman', team: Team = 'ally', seed = hashStr(name)): string {
+  const slug = paintedSlug(name, cls);
+  if (slug) return `<img class="painted" src="${import.meta.env.BASE_URL}portraits/${slug}.jpg" alt="${name}" draggable="false" decoding="async">`;
+  return svgPortrait(name, cls, team, seed);
+}
+
+/** Procedural layered SVG bust (fallback; also shown next to the painted ones in the gallery). */
+export function svgPortrait(name: string, cls: ClassId = 'swordsman', team: Team = 'ally', seed = hashStr(name)): string {
   const hel = name === 'Hel', L: Look = look(name, cls, team, seed), id = `pt${uid++}`;
   const defs: string[] = [], o: string[] = [];
   let gn = 0;
