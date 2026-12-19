@@ -1,16 +1,16 @@
 // Three.js view: pixel-art terrain columns, animated sprite-sheet billboards, props, highlights, picking, camera.
-// The whole scene renders into a low-res buffer (1 buffer pixel = 1 sprite pixel = 1/32 world unit) upscaled by an integer factor
-// with nearest-neighbour, so sprites, tile textures and edges share one pixel grid.
+// The whole scene renders into a low-res buffer (1 buffer pixel = 1 sprite pixel = 1/24 world unit, about one tile texel) upscaled
+// by an integer factor with nearest-neighbour, so sprites, tile textures and edges share one pixel grid.
 import * as THREE from 'three';
 import { ALLY_SPAWN, ENEMY_SPAWN, Grid, Unit, alive, hashStr, neighbours, pathDist, pickNearest, rng, statusTags } from '../core/game';
-import { ANIM, Anim, FH, FRAMES, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, propSprite, unitSheet } from './art';
+import { ANIM, Anim, FH, FOOT_X, FRAMES, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, propSprite, unitSheet } from './art';
 import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
 
 const STEP = 0.5; // world height per terrain level
 const FOG = 0x2a2119;
-const PX = 1 / 32; // world units per pixel
-const SPRITE_H = FH * PX, DEPTH_BIAS = 0.9, WALK = 4.5; // tiles per second
+const PX = 1 / 24; // world units per pixel: a 26 px figure stands ~1.1 tiles tall
+const SPRITE_H = FH * PX, HEAD = 1.15, DEPTH_BIAS = 0.6, WALK = 4.5; // HEAD: world units from the feet to just above the head; WALK: tiles per second
 const FRAME_T = { idle: 0.55, walk: 0.13, attack: [0.16, 0.2, 0.16], hit: 0.32 };
 
 /** Overlay styles: unlit, fog-free, opacity-pulsed fills plus an opaque frame so they read on every terrain shade. */
@@ -53,20 +53,20 @@ function atlas(imgs: Ix[], cols: number) {
 
 function badgeTexture(text: string) {
   const c = document.createElement('canvas');
-  c.width = 64; c.height = 16; // drawn at its on-screen pixel size (2 x 0.5 world units)
+  c.width = 48; c.height = 10; // 1 texel = 1 buffer pixel (see the badge's scale)
   const g = c.getContext('2d')!;
-  g.font = 'bold 10px Georgia, serif';
-  const w = Math.min(62, Math.ceil(g.measureText(text).width) + 6), x = 32 - (w >> 1);
-  g.fillStyle = MASTER[0]; g.fillRect(x, 1, w, 14);
-  g.fillStyle = MASTER[22]; g.fillRect(x, 1, w, 1); g.fillRect(x, 14, w, 1); g.fillRect(x, 1, 1, 14); g.fillRect(x + w - 1, 1, 1, 14);
+  g.font = 'bold 7px Georgia, serif';
+  const w = Math.min(46, Math.ceil(g.measureText(text).width) + 4), x = 24 - (w >> 1);
+  g.fillStyle = MASTER[0]; g.fillRect(x, 0, w, 10);
+  g.fillStyle = MASTER[22]; g.fillRect(x, 0, w, 1); g.fillRect(x, 9, w, 1); g.fillRect(x, 0, 1, 10); g.fillRect(x + w - 1, 0, 1, 10);
   g.fillStyle = text.includes('PSN') ? '#9fe07a' : text.includes('IMM') ? '#e06cff' : '#ffd84a';
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 32, 8.5);
+  g.fillText(text, 24, 5.5);
   return pixelTex(c);
 }
 
 // at = feet position on the tile; the sprite itself sits DEPTH_BIAS toward the camera along the view axis (invisible in an
-// orthographic view) so the tall billboard's head is not swallowed by a higher tile behind it.
+// orthographic view) so the billboard's head is not swallowed by a higher tile behind it.
 // ponytail: the bias also lets a feet-level sliver poke over a 1-level ledge in front; fine at these heights.
 interface SpriteEntry {
   s: THREE.Sprite; tex: THREE.Texture; sheet: Sheet; unit: Unit; badge: THREE.Sprite; badgeKey: string;
@@ -87,6 +87,9 @@ export class View {
   private overlays: { fill: THREE.Mesh; frame: THREE.Mesh; base: number }[] = [];
   private hoverMark: THREE.Group;
   private selMark: THREE.Group;
+  private selTile: number | null = null;
+  private selArrow: THREE.Sprite;
+  private flip = false; // true when Q/E turned the view so the sides face the other way: every sheet is mirrored
   private sprites = new Map<string, SpriteEntry>();
   private props: { s: THREE.Sprite; tile: number }[] = [];
   private motes!: THREE.Points;
@@ -120,6 +123,18 @@ export class View {
     };
     this.hoverMark = goldMark(0.18);
     this.selMark = goldMark(0.3);
+    // a small bobbing pixel arrow over the selected unit, so a unit half hidden behind another still shows it is the one selected
+    const ac = document.createElement('canvas'), ag = ac.getContext('2d')!;
+    ac.width = 7; ac.height = 5;
+    ['0000000', '0GGGGG0', '.0GGG0.', '..0G0..', '...0...'].forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch !== '.') { ag.fillStyle = MASTER[ch === '0' ? 0 : 22]; ag.fillRect(x, y, 1, 1); }
+    }));
+    this.selArrow = new THREE.Sprite(new THREE.SpriteMaterial({ map: pixelTex(ac), transparent: true, depthTest: false, fog: false }));
+    this.selArrow.scale.set(7 * PX, 5 * PX, 1);
+    this.selArrow.center.set(0.5, 0);
+    this.selArrow.renderOrder = 6;
+    this.selArrow.visible = false;
+    this.scene.add(this.selArrow);
     addEventListener('resize', () => this.resize());
     this.resize();
     // Time-based animation with a clamped delta; nothing advances while the tab is hidden, and the clock resets on return.
@@ -133,12 +148,13 @@ export class View {
     requestAnimationFrame(loop);
   }
 
-  /** Integer upscale n chosen so the view stays ~15 world units tall; the camera then maps exactly 1 buffer pixel to PX. */
+  /** Integer upscale n chosen so the view stays ~11 world units tall (the map fills it); the camera then maps exactly 1 buffer pixel to PX. */
   private resize() {
-    const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio, 2), n = Math.max(1, Math.round((h * dpr * PX) / 15));
-    this.renderer.setPixelRatio(dpr / n);
-    this.renderer.setSize(w, h);
-    const { width: bw, height: bh } = this.renderer.domElement;
+    const dpr = Math.min(devicePixelRatio, 2), n = Math.max(1, Math.round((innerHeight * dpr * PX) / 11));
+    const bw = Math.ceil((innerWidth * dpr) / n), bh = Math.ceil((innerHeight * dpr) / n); // exact n x n blocks: CSS size = buffer x n (a hair past the window; body clips)
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(bw, bh, false);
+    Object.assign(this.renderer.domElement.style, { width: `${(bw * n) / dpr}px`, height: `${(bh * n) / dpr}px` });
     Object.assign(this.camera, { left: (-bw * PX) / 2, right: (bw * PX) / 2, top: (bh * PX) / 2, bottom: (-bh * PX) / 2 });
     this.camera.updateProjectionMatrix();
     if (this.motes) (this.motes.material as THREE.PointsMaterial).size = 2 / this.renderer.getPixelRatio();
@@ -222,13 +238,14 @@ export class View {
     for (const u of units) {
       const sheet = unitSheet(u.cls, hashStr(u.id + u.name), u.team, u.name), tex = pixelTex(sheet.canvas);
       tex.repeat.set(1 / FRAMES, 1);
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
-      s.center.set(0.5, SPRITE_FOOT); // feet on the tile centre
-      s.scale.set((SPRITE_H * FW) / FH, SPRITE_H, 1);
+      // alphaTest: the empty quad must not write depth and cut the tile highlights behind it (the shadow, alpha ~0.35, still draws)
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.3 }));
+      s.center.set(u.team === 'enemy' ? 1 - FOOT_X : FOOT_X, SPRITE_FOOT); // feet on the tile centre
+      s.scale.set(FW * PX, SPRITE_H, 1);
       const at = this.pos(u.x, u.y);
       s.position.copy(at);
       const badge = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, fog: false }));
-      badge.scale.set(2, 0.5, 1);
+      badge.scale.set(48 * PX, 10 * PX, 1);
       badge.center.set(0.5, 0);
       badge.renderOrder = 5; // follows the sprite's head in tick()
       badge.visible = false;
@@ -276,6 +293,7 @@ export class View {
       o.base = st.fill;
     });
     this.place(this.selMark, selected);
+    this.selTile = selected;
   }
 
   hover(i: number | null) { this.place(this.hoverMark, i); }
@@ -285,10 +303,11 @@ export class View {
     if (m.visible) m.position.copy(this.tilePos(i!)).y += 0.03;
   }
 
-  /** Cursor -> tile. Candidates are the first terrain column hit and the tiles of live units whose opaque pixels (current frame) are hit; the tile nearest the camera wins. */
+  /** Cursor -> tile. Candidates are the first terrain column hit and the tiles of live units whose hit mask (current frame, the figure grown by 2 px) is hit; the tile nearest the camera wins. */
   pick(cx: number, cy: number): number | null {
     if (!this.grid) return null;
-    this.raycaster.setFromCamera(new THREE.Vector2((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1), this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.raycaster.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), this.camera);
     const dir = this.camera.getWorldDirection(new THREE.Vector3());
     const depth = (tile: number) => this.tilePos(tile).sub(this.camera.position).dot(dir);
     const cands: { tile: number; depth: number }[] = [];
@@ -298,21 +317,24 @@ export class View {
     for (const h of this.raycaster.intersectObjects(live.map(e => e.s), false)) {
       const e = live.find(e => e.s === h.object)!, tile = e.unit.y * this.grid.w + e.unit.x;
       if (!h.uv) continue;
-      const x = e.frame * FW + Math.min(FW - 1, Math.floor(h.uv.x * FW)), y = Math.min(FH - 1, Math.floor((1 - h.uv.y) * FH));
-      if (e.sheet.alpha[y * FW * FRAMES + x] > 96) cands.push({ tile, depth: depth(tile) }); // only the drawn figure counts, not the quad or its shadow
+      const x = e.frame * FW + Math.min(FW - 1, Math.floor((this.flip ? 1 - h.uv.x : h.uv.x) * FW)), y = Math.min(FH - 1, Math.floor((1 - h.uv.y) * FH));
+      if (e.sheet.hit[y * FW * FRAMES + x]) cands.push({ tile, depth: depth(tile) }); // the figure plus a 2 px margin, not the empty quad
     }
     return pickNearest(cands);
   }
 
   rotate(dir: number) { this.yawTarget += (dir * Math.PI) / 2; }
+  /** Called once when a Q/E turn has settled (main re-picks the tile under the cursor). */
+  onTurned?: () => void;
   shake(t = 0.25) { this.shakeT = Math.max(this.shakeT, t); }
 
   /** Screen position of a unit's head, for DOM popups. */
   screenOf(u: Unit) {
     const p = (this.sprites.get(u.id)?.s.position ?? this.pos(u.x, u.y)).clone();
-    p.addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion), 1.65);
+    p.addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion), HEAD);
     p.project(this.camera);
-    return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
   }
 
   private animate(e: SpriteEntry, dt: number) {
@@ -339,8 +361,10 @@ export class View {
 
   private tick(dt: number) {
     this.time += dt;
+    const turning = this.yaw !== this.yawTarget;
     this.yaw += (this.yawTarget - this.yaw) * (1 - Math.exp(-dt * 10));
     if (Math.abs(this.yawTarget - this.yaw) < 1e-4) this.yaw = this.yawTarget;
+    if (turning && this.yaw === this.yawTarget) queueMicrotask(() => this.onTurned?.()); // after this frame's camera update
     this.shakeT = Math.max(0, this.shakeT - dt);
     const sh = this.shakeT * 0.6;
     this.camera.position.set(Math.sin(this.yaw) * 20 + (Math.random() - 0.5) * sh, 16 + (Math.random() - 0.5) * sh, Math.cos(this.yaw) * 20);
@@ -351,11 +375,16 @@ export class View {
     const toCam = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-DEPTH_BIAS);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
     const occupied = new Set<number>();
+    // the foes start on +x (ENEMY_SPAWN): when Q/E turns +x to screen-left, mirror every sheet so both sides still face each other
+    this.flip = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion).x < 0;
+    let arrowAt: THREE.Vector3 | null = null;
     for (const e of this.sprites.values()) {
       const { s, unit, badge } = e;
       if (alive(unit)) occupied.add(e.tile);
       const f = this.animate(e, dt);
-      if (f !== e.frame) { e.frame = f; e.tex.offset.x = f / FRAMES; }
+      e.frame = f;
+      e.tex.repeat.x = (this.flip ? -1 : 1) / FRAMES; e.tex.offset.x = (f + (this.flip ? 1 : 0)) / FRAMES;
+      s.center.x = (unit.team === 'enemy') !== this.flip ? 1 - FOOT_X : FOOT_X; // the feet stay on the tile centre either way
       s.position.copy(e.at).add(toCam);
       const m = s.material;
       m.opacity = alive(unit) ? 1 : Math.max(0, m.opacity - dt * 1.5);
@@ -369,8 +398,11 @@ export class View {
         badge.material.needsUpdate = true;
       }
       badge.visible = !!key && s.visible;
-      badge.position.copy(s.position).addScaledVector(up, SPRITE_H * (1 - SPRITE_FOOT) - 0.1); // billboards are screen-aligned: offset along the camera's up
+      badge.position.copy(s.position).addScaledVector(up, HEAD); // billboards are screen-aligned: offset along the camera's up
+      if (e.tile === this.selTile && alive(unit)) arrowAt = badge.position.clone().addScaledVector(up, (badge.visible ? 11 : 1) * PX + (Math.sin(this.time * 5) > 0 ? PX : 0));
     }
+    this.selArrow.visible = !!arrowAt;
+    if (arrowAt) this.selArrow.position.copy(arrowAt);
     // a prop on a tile someone stands on (or walks onto) goes translucent so it never hides a unit
     const pBias = toCam.clone().multiplyScalar(0.5);
     for (const p of this.props) {

@@ -356,6 +356,7 @@ cv.addEventListener('mousemove', e => {
   view.hover(i);
   refresh();
 });
+view.onTurned = () => cv.dispatchEvent(new MouseEvent('mousemove', { clientX: mouse.x, clientY: mouse.y })); // re-pick under the still cursor
 cv.addEventListener('mouseleave', () => { hovered = null; view.hover(null); if (s) refresh(); });
 cv.addEventListener('click', e => { if (!s) return; const i = view.pick(e.clientX, e.clientY); if (i !== null) click(i); });
 cv.addEventListener('contextmenu', e => { e.preventDefault(); cancel(); });

@@ -1,12 +1,9 @@
-// Procedural character art, no image assets. A pose-driven vector figure (canvas paths, 3-tone cel ramps snapped to the master
-// palette) is the SOURCE: it is rendered 4x supersampled with a part-id buffer, then run through the pixel pipeline in pixel.ts
-// (block downsample, <=16-colour palette, Bayer dither on soft gradients, cleanup, selective outline, glints) and finished with
-// hand-placed pixel faces. A Look (palette, hair, headwear) is shared with the SVG portraits so a character matches.
+// Procedural character art, no image assets. Field sprites are small chibi pixel figures (~26 px tall, ~3 heads) PAINTED DIRECTLY on
+// a 32x32 integer grid: hand-authored head/torso stamps plus pose-driven Bresenham limbs, weapons, capes and hair, each a material with a
+// [light, base, shade] ramp from the master palette; then <= 10 colours per sheet, orphan cleanup, a 1 px ink silhouette with dark
+// partner contours inside, and hand-placed pixel faces. A Look (palette, hair, headwear) is shared with the SVG portraits.
 import { ClassId, hashStr, rng } from '../core/game';
-import {
-  Down, INK, Ix, MASTER, MASTER_RGB, RGB, WHITE, blit, cleanup, darkPartners, dither, downsample, flipX, glints, hexRgb,
-  limitPalette, nearest, outline, rampOf, remap, softMask,
-} from './pixel';
+import { DARK, INK, Ix, MASTER, MASTER_RGB, RGB, SKIN_F, WHITE, blit, cleanup, despeckle, flipX, hexRgb, limitPalette, nearest, outline, ramp, remap } from './pixel';
 
 export type Team = 'ally' | 'enemy';
 export type Pt = [number, number];
@@ -28,27 +25,27 @@ export interface Look {
   cloth: string; metal: string; trim: string; accent: string; head: Head;
 }
 
-const SKIN = ['#f0cfb8', '#f3dccb', '#e2b89c', '#d2a283', '#b98466'];
-const HAIR = ['#2e2630', '#5a3a2c', '#8e3a2c', '#c9a86a', '#d8cfbd', '#4a4660', '#6e5040'];
+const SKINS = ['#f0cfb8', '#f3dccb', '#e2b89c', '#d2a283', '#b98466'];
+const HAIRS = ['#2e2630', '#5a3a2c', '#8e3a2c', '#c9a86a', '#d8cfbd', '#4a4660', '#6e5040'];
 const EYES = ['#4f7fa8', '#5f8a4a', '#7a5a3a', '#6a6a8a', '#4fa6b8', '#8a6a9a'];
 // per class: ally cloths, enemy cloths, headwear options
 const CLASS_LOOK: Record<ClassId, [string[], string[], Head[]]> = {
   swordsman: [['#3c4f6e', '#4a5a72'], ['#3a2a32', '#4a2630'], ['bare', 'band']],
   knight: [['#455a7a', '#56607a'], ['#6e2430', '#3a2a32'], ['helm']],
-  archer: [['#5f8a4a', '#4f7a5a'], ['#4a3a2a'], ['circlet', 'hood']],
-  mage: [['#7a5cb0', '#5a4a90'], ['#4a2f55'], ['hood', 'circlet']],
-  priest: [['#f2efe8'], ['#d8d0c0'], ['tiara']],
+  archer: [['#5f8a4a', '#4f7a5a'], ['#6e2430', '#5c4078'], ['circlet']], // never hooded: the hood + bow is the Reaver's
+  mage: [['#3f6a86', '#4a5a72'], ['#4a2f55'], ['hood', 'circlet']], // ally teal/steel, foe plum
+  priest: [['#f2efe8'], ['#6e2430'], ['tiara']],
   brute: [['#4a4a52'], ['#3a2f3a', '#4a2f55'], ['horns']],
-  skirmisher: [['#4a5a4a'], ['#6e2430', '#2f2a33'], ['hood']],
-  warlock: [['#4a2f55'], ['#4a2f55', '#3a2440'], ['horns']],
+  skirmisher: [['#4a5a4a'], ['#6e2430'], ['hood']],
+  warlock: [['#2c4660'], ['#4a2f55', '#3a2440'], ['horns']],
   stalker: [['#2d2a33'], ['#2d2a33'], ['bare']],
 };
 /** Fixed looks for the named cast: the same person always looks the same, in sprite and portrait, on either side. */
 const CAST: Record<string, Partial<Look>> = {
-  Wylfred: { fem: false, old: false, beard: false, scar: true, mood: 1, skin: '#f0cfb8', hair: '#8e3a2c', eye: '#5d8fb0', style: 0, cloth: '#3c4f6e', head: 'bare' },
+  Wylfred: { fem: false, old: false, beard: false, scar: true, mood: 1, skin: '#f0cfb8', hair: '#a8b2c2', eye: '#5d8fb0', style: 0, cloth: '#3c4f6e', accent: '#8a6aae', head: 'bare' },
   Ylva: { fem: true, old: false, scar: false, mood: 0.4, skin: '#f3dccb', hair: '#c9a86a', eye: '#5f8a4a', style: 3, cloth: '#5f8a4a', head: 'circlet' },
-  Orm: { fem: false, old: true, beard: true, scar: false, mood: -0.2, skin: '#e2b89c', hair: '#c8c4bc', eye: '#7a6a9a', style: 1, cloth: '#6a50a0', head: 'hood' },
-  Hild: { fem: true, old: false, scar: false, mood: -0.6, skin: '#f3dccb', hair: '#e4dccb', eye: '#5b84b8', style: 1, cloth: '#f2efe8', head: 'tiara' },
+  Orm: { fem: false, old: true, beard: true, scar: false, mood: -0.2, skin: '#e2b89c', hair: '#c8c4bc', eye: '#7a6a9a', style: 1, cloth: '#3f6a86', head: 'hood' },
+  Hild: { fem: true, old: false, scar: false, mood: -0.6, skin: '#f3dccb', hair: '#9eacbc', eye: '#5b84b8', style: 1, cloth: '#f2efe8', head: 'tiara' },
   Bersi: { fem: false, old: false, beard: true, scar: true, mood: 0.8, skin: '#d2a283', hair: '#5a3a2c', eye: '#7a5a3a', style: 0, cloth: '#455a7a', head: 'helm' },
   Svala: { fem: true, old: false, scar: false, mood: 0.6, skin: '#f0cfb8', hair: '#2e2a3a', eye: '#4fa6b8', style: 2, cloth: '#3e4a78', head: 'circlet' },
   Hel: { fem: true, old: false, beard: false, scar: false, mood: 0.7, skin: '#ece6e2', hair: '#16141c', eye: '#7fe8f0', style: 1, cloth: '#1b1a24', metal: '#4a4458', trim: '#8a7fa8', accent: '#6fd6e0' },
@@ -57,595 +54,568 @@ const CAST: Record<string, Partial<Look>> = {
 export function look(name: string, cls: ClassId, team: Team, seed = hashStr(name)): Look {
   const r = rng(seed ^ 0x5bd1e995), [ac, ec, heads] = CLASS_LOOK[cls], ally = team === 'ally';
   const fem = cls === 'warlock' || (cls !== 'brute' && r() < 0.45);
-  return {
+  const L: Look = {
     fem, old: r() < 0.12, beard: !fem && r() < 0.35, scar: r() < 0.25, mood: r() * 1.6 - 0.3,
-    skin: cls === 'brute' ? '#8aa27a' : cls === 'warlock' ? '#e6d8dc' : pick(r, SKIN),
-    hair: pick(r, HAIR), eye: cls === 'brute' ? '#d8ff8a' : cls === 'warlock' ? '#9cff6a' : pick(r, EYES),
+    skin: cls === 'brute' ? '#8aa27a' : cls === 'warlock' ? '#e6d8dc' : pick(r, SKINS),
+    hair: cls === 'warlock' ? pick(r, ['#16141c', '#2e2630', '#4a4660']) : pick(r, HAIRS), eye: cls === 'brute' ? '#d8ff8a' : cls === 'warlock' ? '#9cff6a' : pick(r, EYES),
     style: fem ? pick(r, [1, 2, 3]) : pick(r, [0, 0, 1, 2]),
     cloth: pick(r, ally ? ac : ec), metal: ally ? '#c9d0da' : cls === 'brute' ? '#7a6c64' : '#6e6878', trim: ally ? '#d8b25a' : '#a88a58',
     accent: ally ? '#4fa6b8' : '#b0303c', head: pick(r, heads),
     ...CAST[name],
+    ...(!ally && CAST[name] && name !== 'Hel' ? { cloth: pick(r, ec), accent: '#b0303c', trim: '#a88a58' } : {}), // a cast member on the foe side wears foe colours
   };
+  if (L.fem) L.beard = false; // after the cast merge: the random roll must not put a beard on Hild or Svala
+  return L;
 }
 
-// ---------- frames and poses ----------
+// ---------- the pixel painter: materials on an integer grid ----------
 
-/** Output frame in pixels; U = pixels per design unit; K = supersampling. The design frame is 96 x 96 units, x from X0, ground at y 90. */
-export const FW = 64, FH = 64, FRAMES = 10;
-const U = 2 / 3, K = 4, X0 = -24.5, GROUND = 90;
-export const SPRITE_FOOT = (96 - GROUND) / 96; // sprite anchor (fraction of the frame from the bottom)
+/** A material's [light, base, shade] as master palette indices. */
+type Ramp = readonly [number, number, number];
+// material slots (each sprite or prop fills its own ramps); SHINY ones get a 1 px light rim where nothing is above them
+const INKM = 0, SKIN = 1, HAIR = 2, CLOTH = 3, METAL = 4, ACC = 5, TRIM = 6, WHT = 7, BONE = 8, LEATH = 9, UNDER = 10, GLOW = 11, EYE = 12;
+const SHINY = new Set([HAIR, METAL, TRIM, WHT, CLOTH]); // top-left light: a 1 px rim of the light tone where nothing is above
+const CH: Record<string, number> = { '0': INKM, s: SKIN, h: HAIR, c: CLOTH, m: METAL, a: ACC, t: TRIM, w: WHT, b: BONE, l: LEATH, u: UNDER, g: GLOW };
+
+let W = 32, H = 32, mat = new Int8Array(0), tone = new Int8Array(0), ids = new Int16Array(0), pid = 0;
+const bareIds = new Set<number>();
+let OY = 0; // the painter's y offset: figures are laid out on rows 0-27 (soles) and painted 3 px lower, so horns and raised staffs keep a margin above
+function begin(w: number, h: number, oy = 0) {
+  W = w; H = h; OY = oy; pid = 0; bareIds.clear();
+  mat = new Int8Array(w * h).fill(-1); tone = new Int8Array(w * h); ids = new Int16Array(w * h);
+}
+/** Paint one pixel: material m, tone 0 light / 1 base / 2 shade. */
+function put(x: number, y: number, m: number, t = 1) {
+  x = Math.round(x); y = Math.round(y) + OY;
+  if (x < 0 || y < 0 || x >= W || y >= H) return;
+  const p = y * W + x;
+  mat[p] = m; tone[p] = t; ids[p] = pid;
+}
+/** A new part: later parts sit in front, and a part behind gets a dark contour where it meets one in front. Bare parts (strings, trails, sparks) get no ink at all. */
+const part = (f: () => void, bare = false) => { pid++; if (bare) bareIds.add(pid); f(); };
+/** Bresenham line between rounded endpoints. */
+function seg(a: Pt, b: Pt, m: number, t = 1) {
+  let [x0, y0] = a.map(Math.round), [x1, y1] = b.map(Math.round);
+  const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  for (let e = dx + dy; ;) {
+    put(x0, y0, m, t);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * e;
+    if (e2 >= dy) { e += dy; x0 += sx; }
+    if (e2 <= dx) { e += dx; y0 += sy; }
+  }
+}
+/** 2 px stroke in one tone (base, or shade for far limbs): two parallel lines, side by side (steep) or stacked (shallow). */
+function thick(a: Pt, b: Pt, m: number, dark = false) {
+  const steep = Math.abs(b[1] - a[1]) >= Math.abs(b[0] - a[0]), o: Pt = steep ? [1, 0] : [0, 1], t = dark ? 2 : 1;
+  seg([a[0] + o[0], a[1] + o[1]], [b[0] + o[0], b[1] + o[1]], m, t);
+  seg(a, b, m, t);
+}
+const at = (o: Pt, a: number, d: number): Pt => [o[0] + Math.cos(a) * d, o[1] + Math.sin(a) * d];
+const ray = (o: Pt, a: number, d0: number, d1: number, m: number, t = 1) => seg(at(o, a, d0), at(o, a, d1), m, t);
+/** Hand-authored pixels: '.' = skip, a material letter (upper case = base, lower case = shade), '0' = ink, '*' = metal light (an edge). */
+function stamp(rows: readonly string[], x0: number, y0: number, flip = false) {
+  rows.forEach((r, y) => {
+    for (let i = 0; i < r.length; i++) {
+      const ch = r[i], lc = ch.toLowerCase();
+      if (ch !== '.') put(x0 + (flip ? r.length - 1 - i : i), y0 + y, ch === '*' ? METAL : CH[lc], ch === '*' ? 0 : ch === lc && ch !== '0' ? 2 : 1);
+    }
+  });
+}
+/** Scanline polygon fill; rows of 3+ px get their right 40% in shade. */
+function poly(pts: Pt[], m: number) {
+  const ys = pts.map(p => p[1]);
+  for (let y = Math.floor(Math.min(...ys)); y <= Math.ceil(Math.max(...ys)); y++) {
+    const xs: number[] = [], yc = y + 0.5;
+    pts.forEach((a, i) => { const b = pts[(i + 1) % pts.length]; if ((a[1] <= yc) !== (b[1] <= yc)) xs.push(a[0] + ((yc - a[1]) / (b[1] - a[1])) * (b[0] - a[0])); });
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const l = Math.round(xs[k]), r = Math.round(xs[k + 1]) - 1;
+      for (let x = l; x <= r; x++) put(x, y, m, r - l >= 2 && x > l + (r - l) * 0.6 ? 2 : 1);
+    }
+  }
+}
+/** Materials -> master indices (plus the light rim), part ids, and the bare mask. */
+function resolve(ramps: readonly Ramp[]) {
+  const n = W * H, px = new Int16Array(n).fill(-1), id = new Int32Array(n), bare = new Uint8Array(n);
+  for (let p = 0; p < n; p++) {
+    const m = mat[p];
+    if (m < 0) continue;
+    let t = tone[p];
+    if (t === 1 && SHINY.has(m) && (p < W || mat[p - W] < 0 || (p % W > 0 && mat[p - 1] < 0 && ids[p - W] !== ids[p]))) t = 0;
+    px[p] = ramps[m][t]; id[p] = ids[p]; bare[p] = bareIds.has(ids[p]) ? 1 : 0;
+  }
+  return { img: { w: W, h: H, px } as Ix, id, bare };
+}
+
+// ---------- field sprites: 32 x 32 chibi figures (~26 px tall, ~3 heads), facing right ----------
+
+export const FW = 32, FH = 32, FRAMES = 10;
+const CX = 14; // body centre column: the room in front is for weapons
+/** Sprite anchor: [x, y] fractions of the frame (y from the bottom) where the boot soles meet the tile centre. Foes are mirrored: x -> 1 - x. */
+export const SPRITE_FOOT = 1 / FH, FOOT_X = (CX + 0.5) / FW;
 /** Frame indices per animation, laid out left to right in every sheet (units and the Hel-hound alike). */
 export const ANIM = { idle: [0, 1], walk: [2, 3, 4, 5], attack: [6, 7, 8], hit: [9] } as const;
 export type Anim = keyof typeof ANIM;
 
-/** Figure pose. Upper body: bob/lean/tilt about the hips. Hands are targets for 2-bone IK in upper-body space; feet are ankle targets. */
+/** Figure pose, integer pixels. hand/off are absolute in the frame before lean and bob; feet are [shift, lift] from the stance. */
 export interface Pose {
-  bob: number; lean: number; tilt: number; feet: [Pt, Pt]; // near, far ankle
-  hand: Pt; wpn: number; off: Pt; // near hand + weapon angle (0 = forward, + = clockwise), far hand
-  sway: number; draw: number; fx: number; edge: number; face: 0 | 1 | 2; // cape drift, bowstring pulled, strike effect, axe edge side, calm/shout/pain
+  bob: number; lean: number; nf: Pt; ff: Pt; // body drop (+ down), body shift (+ forward), near / far foot
+  hand: Pt; off: Pt; wpn: number; // near hand, far hand, weapon angle (0 = forward, + = clockwise)
+  sway: number; fx: number; draw: number; face: 0 | 1 | 2; // cape/hair drift, strike effect, bowstring pulled, calm/shout/pain
 }
 const add = (a: Pt, dx: number, dy: number): Pt => [a[0] + dx, a[1] + dy];
+const robedC = (c: ClassId) => c === 'mage' || c === 'priest' || c === 'warlock';
+const rangerC = (c: ClassId) => c === 'archer' || c === 'skirmisher';
 
 /** The 10 poses of a humanoid class: idle x2, walk x4, attack x3 (wind-up, strike, recover), hit x1. */
-export function poses(cls: ClassId, k = 1): Pose[] {
-  const X = (x: number) => 23.5 + (x - 23.5) * k, robed = cls === 'mage' || cls === 'priest' || cls === 'warlock';
-  const ranger = cls === 'archer' || cls === 'skirmisher', big = cls === 'brute';
+export function poses(cls: ClassId): Pose[] {
+  const robed = robedC(cls), ranger = rangerC(cls), big = cls === 'brute', V = -Math.PI / 2;
   const B: Pose = {
-    bob: 0, lean: 0, tilt: 0, feet: [[X(16.6), 82], [X(30.2), 82]],
-    hand: cls === 'knight' ? [12.2, 40] : robed ? [12.9, 44] : big ? [X(13), 41] : ranger ? [X(15.6), 43] : [X(18.4), 42.4],
-    wpn: cls === 'swordsman' ? 0.94 : cls === 'knight' ? -Math.PI / 2 : robed ? -1.558 : big ? -1.527 : 0,
-    off: ranger ? [37, 31] : cls === 'knight' ? [33, 34] : [X(31.2), 41], sway: 0, draw: 0, fx: 0, edge: -1, face: 0,
+    bob: 0, lean: 0, nf: [0, 0], ff: [0, 0],
+    hand: cls === 'swordsman' ? [16, 18] : cls === 'knight' ? [20, 17] : robed ? [18, 20] : ranger ? [15, 18] : [18, 20],
+    off: ranger ? [20, 16] : cls === 'knight' ? [16, 21] : [18, 19],
+    wpn: cls === 'swordsman' ? 0.75 : cls === 'knight' ? V + 0.15 : robed ? -1.3 : big ? -1.2 : 0,
+    sway: 0, fx: 0, draw: 0, face: 0,
   };
   const P = (o: Partial<Pose>): Pose => ({ ...B, ...o });
-  const lunge: [Pt, Pt] = [[X(13), 82], [X(34), 82]];
+  const lunge = { nf: [3, 0] as Pt, ff: [-1, 0] as Pt };
   const atk: Partial<Pose>[] = cls === 'swordsman' ? [
-    { hand: [16, 13], wpn: -2.2, lean: -1.5, bob: 1 },
-    { hand: [35, 31], wpn: 0.42, lean: 4.5, bob: 2.5, tilt: 0.1, feet: lunge, fx: 1 },
-    { hand: [29, 40], wpn: 0.95, lean: 2.5, bob: 1.5, feet: lunge },
+    { hand: [10, 16], wpn: 2.6, lean: -1 }, // wind-up: blade low behind the body (raised, it vanished into the silver hair)
+    { hand: [19, 16], wpn: 0.3, lean: 2, ...lunge, fx: 1 },
+    { hand: [18, 19], wpn: 0.9, lean: 1, ...lunge },
   ] : cls === 'knight' ? [
-    { hand: [13, 32], wpn: -0.1, lean: -2.5, bob: 1, off: [31, 34] },
-    { hand: [31, 30], wpn: -0.04, lean: 4.5, bob: 1.5, feet: lunge, fx: 1, off: [36, 35] },
-    { hand: [22, 35], wpn: -0.7, lean: 2, bob: 1, feet: lunge },
+    { hand: [14, 17], wpn: -0.12, lean: -1, off: [15, 21] },
+    { hand: [15, 17], wpn: -0.04, lean: 1, ...lunge, fx: 1, off: [17, 21] },
+    { hand: [18, 18], wpn: -0.7, lean: 1, ...lunge },
   ] : ranger ? [
-    { hand: [26, 30], draw: 1, off: [39, 30], lean: -1 },
-    { hand: [21, 26], off: [40, 30], fx: 1, lean: -0.5 },
-    { hand: [19, 37], off: [38, 33] },
+    { hand: [15, 16], off: [21, 16], draw: 1, lean: -1 },
+    { hand: [13, 15], off: [21, 16], fx: 1, lean: -1 },
+    { hand: [15, 18], off: [20, 17] },
   ] : robed ? [
-    { hand: [16, 28], wpn: -1.95, lean: -1.5, bob: 0.5 },
-    { hand: [28, 26], wpn: -1.05, lean: 2.5, fx: 1 },
-    { hand: [18, 37], wpn: -1.4, lean: 1 },
+    { hand: [21, 17], wpn: -1.5 }, // staff raised in front of the face, never across it (gem / sun ring stays inside the frame)
+    { hand: [17, 19], wpn: -1.15, lean: 1, fx: 1 },
+    { hand: [19, 19], wpn: -1.2 },
   ] : [ // draugr: overhead axe chop
-    { hand: [19, 13], wpn: -2.55, lean: -2.5, edge: 1 },
-    { hand: [32, 38], wpn: 0.75, lean: 4.5, bob: 3, tilt: 0.12, feet: lunge, fx: 1, edge: 1 },
-    { hand: [25, 41], wpn: 0.3, lean: 2.5, bob: 2, feet: lunge, edge: 1 },
+    { hand: [13, 11], wpn: -2.3, lean: -1 },
+    { hand: [17, 16], wpn: 0.8, lean: 2, bob: 1, ...lunge, fx: 1 },
+    { hand: [18, 16], wpn: 1.1, lean: 1, bob: 1, ...lunge },
   ];
   return [
-    P({}), P({ bob: 1.5, sway: 1.6, hand: add(B.hand, 0, 1), off: add(B.off, 0, 1) }),
-    P({ bob: 1.2, lean: 1, feet: [[X(30), 82], [X(17), 82]], hand: add(B.hand, -1.5, 0), sway: -1.5 }),
-    P({ bob: -0.8, lean: 1, feet: [[X(23), 82], [X(25.5), 77.5]], sway: -2.5 }),
-    P({ bob: 1.2, lean: 1, feet: [[X(17), 82], [X(30), 82]], hand: add(B.hand, 1.5, 0), sway: -1.5 }),
-    P({ bob: -0.8, lean: 1, feet: [[X(25.5), 77.5], [X(23), 82]], sway: -2.5 }),
+    P({}), P({ bob: 1, sway: 1 }),
+    P({ nf: [3, 0], ff: [-3, 0], hand: add(B.hand, -2, 0), off: add(B.off, 1, 0), sway: -1 }), // contact: near foot ahead, near arm back
+    P({ ff: [0, 2], bob: -1, sway: -2 }), // passing: far foot lifted, body up
+    P({ nf: [-3, 0], ff: [3, 0], hand: add(B.hand, 2, 0), off: add(B.off, -1, 0), sway: -1 }),
+    P({ nf: [0, 2], bob: -1, sway: -2 }),
     ...atk.map(o => P({ face: 1, ...o })),
-    P({ lean: -4, bob: 2, tilt: -0.2, hand: add(B.hand, -2, -2), off: add(B.off, -1, -2), wpn: B.wpn - 0.2, face: 2, sway: 2, feet: [[X(15), 82], [X(29), 82]] }),
+    P({ lean: -2, bob: 1, hand: add(B.hand, -1, -1), off: add(B.off, -1, -1), wpn: B.wpn - 0.3, face: 2, sway: 2, nf: [-1, 0], ff: [1, 0] }),
   ];
 }
 
-export interface HoundPose { bob: number; lean: number; swing: number; head: Pt; tilt: number; jaw: number; tail: number }
+export interface HoundPose { bob: number; lean: number; swing: number; head: Pt; jaw: number; tail: number }
 /** Hel-hound: idle x2, trot x4, bite x3, hit x1 (same layout as the humanoids). */
 export function houndPoses(): HoundPose[] {
-  const P = (o: Partial<HoundPose>): HoundPose => ({ bob: 0, lean: 0, swing: 0, head: [0, 0], tilt: 0, jaw: 0, tail: 0, ...o });
+  const P = (o: Partial<HoundPose>): HoundPose => ({ bob: 0, lean: 0, swing: 0, head: [0, 0], jaw: 0, tail: 0, ...o });
   return [
-    P({}), P({ bob: 1.2, tail: 0.12, head: [0, 0.8] }),
-    P({ swing: 0.32 }), P({ bob: -1.2, tail: -0.1 }), P({ swing: -0.32 }), P({ bob: -1.2, tail: -0.1 }),
-    P({ lean: -2.5, head: [-2, -2.5], tilt: -0.2, tail: 0.2 }), P({ lean: 5, head: [7, 2], tilt: 0.18, jaw: 0.75 }), P({ lean: 2.5, head: [3, 1], jaw: 0.3 }),
-    P({ lean: -3, bob: 1, head: [-2, -3], tilt: -0.3, tail: 0.3 }),
+    P({}), P({ bob: 1, tail: 1 }),
+    P({ swing: 2 }), P({ bob: -1, tail: -1 }), P({ swing: -2 }), P({ bob: -1, tail: -1 }),
+    P({ lean: -1, head: [-1, -1], tail: -1 }), P({ lean: 2, head: [2, 1], jaw: 1 }), P({ lean: 1, head: [1, 0] }),
+    P({ lean: -1, bob: 1, head: [-1, -2], tail: -2 }),
   ];
 }
 
-// ---------- canvas drawing kit (colour pass and part-id pass run the same code) ----------
-
-let g: CanvasRenderingContext2D;
-let idPass = false, nextId = 0, faceAt: Pt | null = null;
-type Mat = 'cel' | 'metal' | 'soft' | 'flat';
-const rampMemo = new Map<string, string[]>();
-/** The colour's [light, base, shade] cel tones snapped to the master palette. */
-const ramp = (c: string) => {
-  let r = rampMemo.get(c);
-  if (!r) rampMemo.set(c, (r = rampOf(...(tones(c).map(hexRgb) as [RGB, RGB, RGB])).map(i => MASTER[i])));
-  return r;
+// Head box 12 wide (the figure faces right; the face is the right half), rows from the head's top row hy; hair and helms start at hy - 1.
+// Layout of a standing figure: head rows 2-11 (with the outline 1-11), torso 12-19, hips 20, boots 27-28: ~29 px, head ~0.37 of it.
+const FACE = [
+  '............',
+  '...SSSSSS...',
+  '..SSSSSSSSS.',
+  '..SSSSSSSSSS',
+  '..SSSSSSSSSS',
+  '..SSSSSSSSSS',
+  '...sSSSSSSS.',
+  '....sSSSSS..',
+  '.....ssss...',
+];
+const CAP = [ // spiky anime cap swept back (2 px spike clusters, a tapered back point), fringe ending just above the eyes
+  '.HH..HH.....',
+  '.HHHHHHHHH..',
+  'HHHHHHHHHHH.',
+  '.HHHHHHHHHHH',
+  'HHHHHHhHhHhh',
+  'HHHHh...h...',
+  'HHHh........',
+  'HHh.........',
+  'Hh..........',
+];
+const HELM = [
+  '....MMMM....',
+  '..MMMMMMMM..',
+  '.MMMMMMMMMm.',
+  'MMMMMMMMMMMm',
+  'MMMMTTTTTTTt',
+  'MMMMm.......',
+  'mMMm........',
+  '.mm.........',
+];
+const WING = ['WW......', '.WWW....', '..WWWW..', 'WW..WWW.', '.WWW.WWw', '...WWWw.']; // two swept feathers
+const HOOD = [
+  '....CCCC....',
+  '..CCCCCCCC..',
+  '.CCCCCCCCCC.',
+  'CCCCCCCCCCCc',
+  'CCCCCHHhHHc.',
+  'CCCCc....c..',
+  'CCCc........',
+  'cCCc........',
+  '.ccc........',
+];
+const TORSO: Record<string, string[]> = {
+  light: ['CMMMMmC', 'CMMMMmc', 'CMMMMmc', 'CCMMmcc', '.LLTLl.', '.CCCCc.', '.CCCCc.', '.CcCCc.'],
+  plate: ['MMMMMMm', 'MMMMMmm', 'MMMMMmm', 'MMMMMmm', '.LLTLl.', '.CCCCc.', '.CCCCc.', '.CcCCc.'],
+  leather: ['CLCCCCc', 'CCLCCcc', 'CCCLCcc', 'CCCCLcc', '.LLLLl.', '.CCCCc.', '.CCCCc.', '.CcCcc.'],
+  robe: ['CCCCCCc', 'CCCTCcc', 'CCCTCcc', 'CCCTCcc', '.TTTTt.', '.CCTCc.', '.CCTCc.', 'CCCTCcc'],
+  brute: ['UUUUUUUUUUu', 'MMMMMMMMMmm', 'MMLMMMMMMmm', 'MMMLMMMMmmm', '.MMMLMMMmm.', '.LLLLTLLLl.', '.UUUUUUUUu.', '.UUUUuUUUu.'], // flat plate, one strap
 };
-const snapHex = (c: string) => MASTER[nearest(hexRgb(c), MASTER_RGB)];
+const PAULDRON = ['.MMm', 'MMMm', 'Mmm.'];
+const SPIKES = ['.B.B.', 'MMMMm', 'MMMMm', '.mmm.']; // draugr bone-spiked pauldron
+const SHIELD = ['*MMMMm', '*MTTMm', '*TTTTm', '*MTTMm', '*MTTMm', '.MMMm.', '..mm..']; // 6x7 steel kite shield with a gold cross, held low in front; light rim on the lit (left) edge
+const AXE = ['...**', '..M**', 'MMM**', 'MMm**', '..m**', '...**']; // bearded blade, shaft on the left: a bright 2 px bit ('*' = metal light) on a darker cheek
 
-function shape(pts: Pt[], smooth: boolean) {
-  const p = new Path2D(), n = pts.length, m = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-  if (!smooth) pts.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)));
-  else { p.moveTo(...m(pts[n - 1], pts[0])); pts.forEach((q, i) => p.quadraticCurveTo(q[0], q[1], ...m(q, pts[(i + 1) % n]))); }
-  p.closePath();
-  return p;
-}
-/** Filled part lit from the upper left: hard 3-tone cel, banded metal or soft (smooth, later dithered) cloth. `ink` = gets an outline. */
-function part(pts: Pt[], col: string, mat: Mat = 'cel', smooth = mat === 'soft', ink = 0.5) {
-  const p = shape(pts, smooth);
-  if (idPass) {
-    if (ink) { g.fillStyle = `rgb(${++nextId},0,0)`; g.fill(p); }
-    return;
-  }
-  if (mat === 'flat') { g.fillStyle = snapHex(col); g.fill(p); return; }
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs) + 0.01, y0 = Math.min(...ys);
-  const [hi, mid, sh] = ramp(col), gr = g.createLinearGradient(x0, y0, x1, y0 + (x1 - x0) * 0.3); // near-horizontal: forms read as cylinders lit from the left
-  const stops: [number, string][] = mat === 'metal' ? [[0, hi], [0.3, hi], [0.3, mid], [0.62, mid], [0.62, sh], [1, sh]]
-    : mat === 'soft' ? [[0, hi], [0.4, mid], [1, sh]] : [[0, hi], [0.24, hi], [0.24, mid], [0.6, mid], [0.6, sh], [1, sh]];
-  for (const [o, c] of stops) gr.addColorStop(o, c);
-  g.fillStyle = gr;
-  g.fill(p);
-}
-/** Stroke; with `ink` it is a structural part (shaft, bow) and gets an outline, without it is surface detail (trim). */
-function line(pts: Pt[], col: string, w: number, ink = 0) {
-  if (idPass && !ink) return;
-  g.beginPath();
-  pts.length === 3 ? (g.moveTo(...pts[0]), g.quadraticCurveTo(...pts[1], ...pts[2])) : pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-  g.strokeStyle = idPass ? `rgb(${++nextId},0,0)` : snapHex(col);
-  g.lineWidth = Math.max(w, ink ? 1.6 : 1.25); // >= ~1 output pixel so it survives the downsample
-  g.stroke();
-}
-const limb = (a: Pt, b: Pt, wa: number, wb: number): Pt[] => {
-  const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l;
-  return [[a[0] + nx * wa, a[1] + ny * wa], [b[0] + nx * wb, b[1] + ny * wb], [b[0] - nx * wb, b[1] - ny * wb], [a[0] - nx * wa, a[1] - ny * wa]];
-};
-const ell = (x: number, y: number, rx: number, ry: number, n = 12): Pt[] =>
-  Array.from({ length: n }, (_, i) => [x + rx * Math.cos((i / n) * 2 * Math.PI), y + ry * Math.sin((i / n) * 2 * Math.PI)]);
-const mv = (pts: Pt[], dx: number, dy: number): Pt[] => pts.map(([x, y]) => [x + dx, y + dy]);
-const lerp = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-/** Two-bone IK from a toward target b; of the two joint solutions keep the one `pref` scores higher. Returns [joint, end]. */
-function ik(a: Pt, b: Pt, l1: number, l2: number, pref: (p: Pt) => number): [Pt, Pt] {
-  const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1, dd = Math.max(Math.abs(l1 - l2) + 0.01, Math.min(d, l1 + l2 - 0.01));
-  const ux = dx / d, uy = dy / d, t = Math.acos(Math.max(-1, Math.min(1, (l1 * l1 + dd * dd - l2 * l2) / (2 * l1 * dd))));
-  const [j1, j2] = [t, -t].map(a2 => [a[0] + l1 * (ux * Math.cos(a2) - uy * Math.sin(a2)), a[1] + l1 * (ux * Math.sin(a2) + uy * Math.cos(a2))] as Pt);
-  return [pref(j1) >= pref(j2) ? j1 : j2, [a[0] + ux * dd, a[1] + uy * dd]];
-}
-/** Draw `f` in a frame rotated by `a` about `p` (weapons in hand, legs about the hip). */
-const about = (p: Pt, a: number, f: () => void) => { g.save(); g.translate(p[0], p[1]); g.rotate(a); f(); g.restore(); };
+/** Paints one humanoid frame; returns the head box origin (for the face). */
+function figure(cls: ClassId, L: Look, P: Pose): Pt {
+  const robed = robedC(cls), ranger = rangerC(cls), big = cls === 'brute', plated = cls === 'knight' || big;
+  const bx = CX + P.lean, by = P.bob, hx = bx - 6 + (big ? 1 : 0), hy = 3 + by + (big ? 1 : 0);
+  const sh: Pt = [bx - 2, 13 + by], sh2: Pt = [bx + 2, 13 + by];
+  const hand: Pt = [P.hand[0] + P.lean, P.hand[1] + by], off: Pt = [P.off[0] + P.lean, P.off[1] + by];
+  const hair = L.head !== 'hood' && L.head !== 'helm' && !big;
 
-// ---------- the humanoid figure ----------
-
-/** Sprite tweaks of a Look: steel one ramp step darker (snaps to steel, not parchment), skin a touch warmer (peach, not paper). */
-const spriteLook = (L: Look, cls: ClassId): Look => ({ ...L, metal: mix(L.metal, '#3c4658', 0.3), skin: cls === 'brute' ? L.skin : mix(L.skin, '#c07a58', 0.35) });
-
-function figure(cls: ClassId, L: Look, P: Pose) {
-  const robed = cls === 'mage' || cls === 'priest' || cls === 'warlock', armored = cls === 'swordsman' || cls === 'knight' || cls === 'brute';
-  const big = cls === 'brute', ranger = cls === 'archer' || cls === 'skirmisher', caped = cls === 'swordsman' || cls === 'knight';
-  const k = big ? 1.3 : L.fem ? 0.88 : 1, X = (x: number) => 23.5 + (x - 23.5) * k, W = (pts: Pt[]): Pt[] => pts.map(([x, y]) => [X(x), y]);
-  const hx = big ? 2 : 0, hy = big ? 4 : L.fem ? 1 : 0; // head offset: the draugr hunches forward
-  const under = mix(L.cloth, '#1a1620', 0.55), leather = big ? '#4a3a34' : '#6b4f3a', wood = '#6b4a2b', hair = L.hair;
-  const capeCol = mix(L.accent, L.accent === '#4fa6b8' ? '#1c2434' : '#1a1018', 0.45);
-  const sway = (pts: Pt[], y0 = 20) => pts.map(([x, y]): Pt => [x + P.sway * Math.max(0, (y - y0) / 60) ** 1.4, y]);
-  const body = (f: () => void) => { g.save(); g.translate(P.lean, P.bob); about([23.5, 43], P.tilt, () => { g.translate(-23.5, -43); f(); }); g.restore(); };
-  g.translate(0, GROUND - 86); // geometry below is authored with the ground at y=86
-
-  // ---- back layer: cape, veil, quiver, long hair, far arm
-  body(() => {
-    if (caped || big) {
-      const hem: Pt[] = big ? [[30, 70], [26, 74], [23, 69], [19, 75], [15, 70], [11, 76], [8, 68]] : [[30, 76], [24, 80], [16, 81.5], [9, 84], [3.5, 80]];
-      part(sway(W([[18, 19.5], [29, 19.5], [31, 32], [31.5, 52], ...hem, [8, 64], [12, 44], [15, 28]])), big ? '#3a3036' : capeCol, 'soft', !big);
-      if (!big) part(sway(W([[15, 28], [12, 44], [8, 64], [3.5, 80], [6.4, 80.4], [10.6, 64], [14.2, 44], [16.6, 28]])), mix(L.accent, '#e8e4dc', 0.15), 'flat', true, 0);
-    }
-    if (cls === 'skirmisher') part(sway(W([[18, 19.5], [29, 19.5], [30, 30], [26, 36], [22, 33], [18, 39], [15, 33], [11, 37], [14, 26]])), mix(L.accent, '#1a1018', 0.4), 'soft', false);
-    if (cls === 'archer') part(sway(W([[17.5, 19.5], [29, 19.5], [30, 31], [22, 37], [14, 40], [11, 36], [15, 26]])), mix(L.cloth, '#1c2028', 0.3), 'soft');
-    if (cls === 'warlock') part(sway([[21 + hx, 6], [17, 10], [14, 24], [9, 40], [12, 44], [16, 32], [20, 20]], 6), mix(L.cloth, '#000000', 0.2), 'soft');
-    if (ranger) {
-      part(W([[14.6, 13.5], [18, 12.4], [21, 31], [18, 32]]), leather);
-      for (const x of [15.4, 16.8, 18.2]) part([[X(x), 13], [X(x) - 1, 8.6], [X(x) + 0.6, 9.6], [X(x) + 1, 13]], x === 16.8 ? L.accent : '#e8e0cc', 'flat', false, 0.4);
-    }
-    const hb = L.style === 1 ? [[21, 7], [24.5, 4.4], [28.5, 6], [28, 11], [25, 19], [21.5, 29], [16, 36], [13.4, 33.5], [16.6, 25], [18.4, 16], [19.8, 10]]
-      : L.style === 2 ? [[21, 5.6], [17.4, 6.4], [13.6, 10.6], [10.4, 17], [8, 23], [11.6, 18], [15.2, 13.6], [18.6, 10.6], [21, 9]] : null;
-    if (hb && L.head !== 'hood' && L.head !== 'helm') part(sway(mv(hb as Pt[], hx, hy), 6), hair, 'cel', true);
-    if (robed) part(W([[28.6, 21.4], [31.6, 24], [33.6, 36], [34.6, 42.4], [30.4, 43], [29, 34]]), mix(L.cloth, '#2a2238', 0.25), 'soft');
-    else {
-      const [el, fh] = ik([X(29), 22.5], P.off, 10.4 * k, 10.4, p => p[1] - p[0]);
-      part(limb([X(29), 22.5], el, 2.1 * k, 1.8 * k), under);
-      part(limb(el, fh, 1.9 * k, 1.6 * k), armored ? L.metal : leather, armored ? 'metal' : 'cel');
+  // ---- back layer: cape or cloak, scarf tail, long hair, quiver, veil, far arm
+  if (cls === 'knight' || big || cls === 'skirmisher') part(() => {
+    const top = 13 + by, bot = cls === 'knight' ? 26 : cls === 'skirmisher' ? 22 : 25, m = cls === 'knight' ? ACC : big ? UNDER : CLOTH;
+    for (let y = top; y <= bot; y++) {
+      const t = (y - top) / (bot - top), x0 = Math.round(bx - 3 - (big ? 2 : 0) - t * (big ? 3 : 3) - P.sway * t);
+      for (let x = x0; x <= bx + 1; x++) put(x, y, m, y === bot || (x === x0 + 2 && t > 0.3) ? 2 : 1);
     }
   });
+  if (cls === 'swordsman') part(() => { thick([bx - 3, 13 + by], [bx - 6 - P.sway, 19 + by], ACC, true); put(bx - 6 - P.sway, 20 + by, ACC, 2); }); // scarf tail
+  if (hair && L.style === 1) part(() => {
+    for (let y = hy + 4; y <= 18 + by; y++) for (let x = hx; x <= hx + 3; x++) put(x - Math.round((P.sway * (y - hy - 4)) / 12), y, HAIR, x === hx + 3 ? 2 : 1);
+  });
+  if (hair && L.style === 2) part(() => { thick([hx + 1, hy + 1], [hx - 2 - P.sway, hy + 8], HAIR); put(hx - 2 - P.sway, hy + 9, HAIR, 2); });
+  if (hair && L.style === 3) part(() => {
+    for (let i = 0; i < 5; i++) { const x = hx + 2 - (i & 1) - Math.round((P.sway * i) / 5), y = hy + 7 + i * 2; put(x, y, HAIR); put(x + 1, y, HAIR, 2); put(x, y + 1, HAIR, 2); }
+  });
+  if (ranger) part(() => { thick([bx - 4, 12 + by], [bx - 2, 19 + by], LEATH); put(bx - 5, 11 + by, WHT); put(bx - 4, 10 + by, ACC); put(bx - 3, 11 + by, WHT); });
+  if (cls === 'warlock') part(() => {
+    for (let y = hy + 3; y <= 21 + by; y++) { const t = (y - hy - 3) / 16, x0 = Math.round(hx + 1 - t * 3 - P.sway * t); for (let x = x0; x <= x0 + 2; x++) put(x, y, UNDER, x === x0 ? 1 : 2); }
+  });
+  part(() => { thick(sh2, off, plated ? METAL : CLOTH, true); put(off[0], off[1], plated ? LEATH : SKIN, 2); });
 
-  // ---- legs (2-bone IK to the ankle targets) or the robe
-  if (!robed) {
-    for (const [hipX, foot] of [[X(26), P.feet[1]], [X(20.5), P.feet[0]]] as [number, Pt][]) {
-      const H: Pt = [hipX + P.lean * 0.6, 43 + P.bob], [kn, an] = ik(H, foot, 21.5, 20, p => p[0]);
-      part(limb(H, kn, 2.6 * k, 2.1 * k), under);
-      part(limb(kn, an, 2.3 * k, 1.7 * k), under);
-      part(limb(lerp(kn, an, 0.18), an, 2.1 * k, 1.9 * k), leather); // boot shaft
-      part([[an[0] - 2.2, an[1] - 2], [an[0] + 1.7, an[1] - 0.6], [an[0] + 4.8, an[1] + 2.4], [an[0] + 4.8, an[1] + 4.4], [an[0] - 2.2, an[1] + 4.4]], leather);
-      if (armored) { part(limb(lerp(kn, an, 0.08), an, 2 * k, 1.5 * k), L.metal, 'metal'); part(ell(kn[0], kn[1], 2 * k, 1.7), L.metal, 'metal', true); }
-    }
-  } else { // robe: waist rides the body, hem stays on the ground and trails with the sway
-    const rw = (pts: Pt[]) => pts.map(([x, y]): Pt => { const f = Math.max(0, Math.min(1, (y - 33) / 50)); return [x + P.lean * (1 - f) - P.sway * f * 0.8, y + P.bob * (1 - f)]; });
-    part(rw(W([[18.6, 33], [28.4, 33], [30.4, 48], [34.6, 80], [33, 86.6], [22, 87], [10, 86.6], [7.4, 84], [12, 66], [16, 46]])), L.cloth, 'soft');
-    line(rw(W([[33.6, 84], [30, 86], [21, 86.2], [10.6, 85.6], [8, 83.6]])), L.trim, 0.7);
-    for (const [x0, x1] of [[21, 15], [24.5, 22], [27.5, 30.5]]) line(rw(W([[x0, 38], [(x0 + x1) / 2 + 1, 62], [x1, 85]])), tones(L.cloth)[2], 0.45);
-    if (cls === 'priest') for (const x of [21.6, 25.6]) part(rw(W([[x, 21], [x + 1.8, 21], [x + 2.6, 70], [x + 0.6, 70]])), L.trim, 'cel', false, 0.4);
-  }
-
-  // ---- front layer: hem, torso, head, gear, near arm and weapon
-  body(() => {
-    if (!robed) {
-      if (armored) {
-        const hem: Pt[] = big ? [[31.5, 56], [28, 54], [26, 59], [22, 55], [19, 60], [16, 55]] : [[31.5, 50], [30, 58], [23.5, 60], [16.5, 58]];
-        part(sway(W([[17.6, 34], [29, 34], ...hem, [15.5, 50]]), 40), under, 'soft', false);
-        if (!big) {
-          part(sway(W([[21, 34], [27.5, 34], [28.6, 63], [25, 65.5], [21.5, 63]]), 40), L.cloth, 'cel', false);
-          line(sway(W([[21.6, 36], [22, 62.4], [25, 64.6], [28, 62.4], [27.2, 36]]), 40), L.trim, 0.45);
-        }
-      } else part(W([[17.8, 34], [29, 34], [30.5, 52], [26, 50.6], [23, 54], [19.6, 51.4], [16, 52]]), L.cloth, 'cel');
-    }
-    const chest = W([[17, 21], [29.8, 21], [30.4, 27.5], [28.6, 35], [18.6, 35], [16.8, 28]]);
-    part(chest, armored ? L.metal : robed ? L.cloth : cls === 'archer' ? '#7a5c44' : leather, armored ? 'metal' : robed ? 'soft' : 'cel');
-    if (armored) line([[X(25.6), 22], [X(25.2), 34]], tones(L.metal)[2], 0.5);
-    if (ranger) line(W([[18, 21.4], [29.4, 33]]), '#3a2a22', 0.9);
-    if (big) part(W([[16, 21.5], [18, 17.6], [19.6, 20.2], [21, 16.6], [23, 19.4], [25, 16.4], [26.8, 19.2], [29, 16.8], [30, 20.8], [31.6, 18.8], [31, 23.4], [16, 24]]), '#5a4e48');
-    part(W([[17.8, 33.4], [29, 33.4], [29, 36.4], [17.8, 36.4]]), L.accent, 'cel', false, 0.4);
-    part(sway(W([[18.6, 35], [16.4, 44], [12.6, 50], [14.2, 44], [16.6, 36]]), 30), L.accent, 'soft');
-    if (cls === 'mage' || cls === 'warlock') { // layered shoulder mantle with a trimmed scalloped edge
-      const mt = W([[15.4, 20.6], [30.8, 20.6], [31.8, 26.4], [27.4, 28.6], [23.2, 27], [19, 29.4], [14.4, 27.4]]);
-      part(mt, mix(L.cloth, '#1c1824', 0.35), 'cel', true);
-      line(mt.slice(2), L.trim, 0.45);
-    }
-    part(limb([24.6 + hx, 15 + hy], [24.8 + hx * 0.5, 21], 1.5, 1.7), L.skin);
-    head(L, hx, hy, cls);
-
-    // far-side gear: shield or bow, in the far hand
-    const fh = robed ? P.off : ik([X(29), 22.5], P.off, 10.4 * k, 10.4, p => p[1] - p[0])[1];
-    if (cls === 'knight') {
-      const sh = mv([[-5.6, -10], [3.4, -11], [4.8, -5], [2.5, 6], [-2, 13], [-4.5, 7], [-5.6, -3]], fh[0], fh[1]);
-      part(sh, L.metal, 'metal');
-      part(sh.map(([x, y]) => [fh[0] - 0.4 + (x - fh[0] + 0.4) * 0.74, fh[1] - 1 + (y - fh[1] + 1) * 0.78] as Pt), L.cloth, 'cel', false, 0.4);
-      line(mv([[-2.8, -5], [-0.4, -0.4], [2.2, -5.6]], fh[0], fh[1]), L.accent, 1.2);
-    }
-    // near arm IK; the hand may fall short of the target, gear goes where the hand really is
-    const sh: Pt = [X(17.6), 22.5], [el, hand] = ik(sh, P.hand, 10.5 * k, 10.8, p => p[1] - p[0]);
-    if (ranger) {
-      const a = cls === 'archer', top = add(fh, -1, a ? -25 : -15), bot = add(fh, -1, a ? 27 : 17), nock: Pt = P.draw ? hand : lerp(top, bot, 0.5);
-      line([top, nock], '#e8e0cc', 0.5); line([nock, bot], '#e8e0cc', 0.5);
-      line([top, add(fh, a ? 8 : 6, 1), bot], wood, 1.4, 0.45);
-      if (P.draw) { line([nock, [fh[0] + 8, nock[1]]], wood, 0.8, 0.3); part([[fh[0] + 11, nock[1]], [fh[0] + 7.6, nock[1] - 1.6], [fh[0] + 7.6, nock[1] + 1.6]], L.metal, 'cel', false, 0.3); }
-      if (P.fx) for (const dy of [-1.6, 1.8]) line([[fh[0] + 12, fh[1] + dy], [fh[0] + 30, fh[1] + dy * 0.6]], '#ece2cc', 1);
-      part(ell(fh[0] + 0.4, fh[1], 1.4, 1.5), leather);
-    }
-    const grip = (f: () => void) => about(hand, P.wpn, f);
-    if (cls === 'knight') grip(() => { // spear with a team pennant that hangs below the shaft
-      const s = P.wpn > -0.8 ? 1 : -1;
-      line([[-46, 0], [34, 0]], wood, 1.2, 0.45);
-      part([[42, 0], [36, 1.7], [32.4, 0], [36, -1.7]], L.metal, 'metal');
-      part([[31.4, -0.8 * s], [30.6, -8.6 * s], [28.8, -5.2 * s], [26.2, -9 * s], [26, -0.8 * s]], L.accent, 'soft');
-      if (P.fx) for (const v of [-3.5, 3.5]) line([[14, v], [28, v * 0.7]], '#ece2cc', 1);
+  // ---- legs (2 px, the draugr's 3 px, boots) or the robe with boot tips peeking out
+  if (!robed) for (const [hip, f, far] of [[[bx + (big ? 2 : 1), 20 + by], [CX + (big ? 2 : 1) + P.ff[0], 27 - P.ff[1]], true], [[bx - (big ? 3 : 2), 20 + by], [CX - (big ? 3 : 2) + P.nf[0], 27 - P.nf[1]], false]] as [Pt, Pt, boolean][]) part(() => {
+    thick(hip, [f[0], f[1] - 2], UNDER, far);
+    if (big) seg([hip[0] + 2, hip[1]], [f[0] + 2, f[1] - 2], UNDER, 2);
+    const bm = plated ? METAL : LEATH, t0 = far ? 2 : 1;
+    for (let x = f[0]; x <= f[0] + (big ? 3 : 2); x++) { put(x, f[1], bm, x === f[0] ? t0 : 2); if (x < f[0] + (big ? 3 : 2)) put(x, f[1] - 1, bm, x === f[0] ? t0 : 2); }
+  });
+  else {
+    part(() => { for (const [x, lift] of [[CX + 1 + P.ff[0], P.ff[1]], [CX - 2 + P.nf[0], P.nf[1]]]) { put(x, 27 - lift, LEATH, 2); put(x + 1, 27 - lift, LEATH, 2); } });
+    part(() => {
+      for (let y = 20 + by; y <= 26; y++) {
+        const t = (y - 20 - by) / Math.max(1, 6 - by), s = Math.round(-P.sway * t * 0.5), flare = y > 24 ? Math.sign(P.nf[0]) : 0; // the stepping leg pushes the hem
+        const x0 = bx - 3 - Math.round(t * 2) + s + Math.min(0, flare), x1 = bx + 3 + Math.round(t * 1.5) + s + Math.max(0, flare);
+        for (let x = x0; x <= x1; x++) put(x, y, y === 26 ? TRIM : CLOTH, x >= x1 - 1 || (x === bx + s && y > 21) ? 2 : 1);
+      }
     });
-    if (robed) {
-      const tp = (pts: Pt[]): Pt[] => pts.map(([dx, dy]) => [39 - dy, dx]), r = P.fx ? 1.5 : 1;
-      grip(() => {
-        line([[-42, 0], [39, 0]], cls === 'priest' ? L.trim : cls === 'warlock' ? '#3a2e2a' : wood, 1, 0.45);
-        if (cls === 'priest') {
-          for (const s of [-1, 1]) part(tp([[0, 0], [6.4 * s, -4.4], [5 * s, -1.4], [6 * s, 0], [2.4 * s, 1.6]]), '#f4f2ee', 'cel', false, 0.4);
-          part(tp(ell(0, -0.6, 2.2 * r, 2.2 * r)), L.trim, 'cel', true, 0.45);
-        } else if (cls === 'warlock') {
-          line(tp([[0, 0], [-1.6, -3.6], [-4.6, -2.6], [-4, 1]]), '#3a2e2a', 1, 0.45);
-          part(tp(ell(-3.8, 3.4, 1.6 * r, 1.6 * r)), L.eye, 'cel', true, 0.4);
-        } else {
-          line(tp([[0, 0.4], [-3, -3], [-2.2, -5.4]]), L.trim, 0.6);
-          line(tp([[0, 0.4], [3, -3], [2.2, -5.4]]), L.trim, 0.6);
-          part(tp(ell(0, -2, 1.7 * r, 1.9 * r)), '#8fd8ff', 'cel', true, 0.4);
-        }
-        if (P.fx) { // spell burst: four rays around the orb
-          const c = cls === 'priest' ? '#ffc65e' : cls === 'warlock' ? L.eye : '#8ee4f0', o = tp([[0, -1]])[0];
-          for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; line([[o[0] + Math.cos(a) * 4, o[1] + Math.sin(a) * 4], [o[0] + Math.cos(a) * 8.5, o[1] + Math.sin(a) * 8.5]], c, 1.3); }
-        }
-      });
-      part(limb(sh, el, 2.6, 2.9), L.cloth, 'soft'); // bell sleeve
-      part(limb(el, hand, 2.9, 4.4), L.cloth, 'soft');
-      const d = Math.atan2(hand[1] - el[1], hand[0] - el[0]) + Math.PI / 2;
-      line([[hand[0] + Math.cos(d) * 4.2, hand[1] + Math.sin(d) * 4.2], [hand[0] - Math.cos(d) * 4.2, hand[1] - Math.sin(d) * 4.2]], L.trim, 0.8);
-    } else {
-      part(limb(sh, el, 2.2 * k, 2 * k), armored ? under : L.cloth);
-      part(limb(el, hand, 2.2 * k, 1.8 * k), armored ? L.metal : leather, armored ? 'metal' : 'cel');
-    }
-    if (cls === 'swordsman') {
-      if (P.fx) part(arc(sh, 27, -1.1, 0.55, 1.5), '#fffaf0', 'flat', false, 0); // slash trail
-      grip(() => {
-        part(limb([1.4, 0], [30, 0], 1.1, 0.25), L.metal, 'metal');
-        part(limb([0.3, -2.8], [0.3, 2.8], 0.55, 0.55), L.trim);
-        part(limb([0, 0], [-2.4, 0], 0.6, 0.6), '#3a2a22');
-        part(ell(-3, 0, 0.95, 0.95, 8), L.trim);
-      });
-    }
-    if (big) {
-      if (P.fx) part(arc(sh, 29, -1.0, 0.8, 1.8), '#fffaf0', 'flat', false, 0);
-      const tp = (pts: Pt[]): Pt[] => pts.map(([dx, dy]) => [35 - dy, dx * -P.edge]);
-      grip(() => {
-        line([[-43, 0], [36, 0]], wood, 1.4, 0.45);
-        part(tp([[-0.4, 0.6], [-7.4, -4], [-10.4, 3], [-9.4, 10.5], [-6, 14], [-0.2, 8.6]]), L.metal, 'metal');
-        part(tp([[-0.6, 0], [0.4, -5.6], [1, 0]]), L.metal, 'metal', false, 0.4);
-      });
-    }
-    if (cls === 'skirmisher') part(limb([X(27.6), 36], [X(31), 42.6], 0.55, 0.15), L.metal, 'metal', false, 0.35);
-    part(ell(hand[0], hand[1], 1.5 * k, 1.7, 10), armored ? leather : L.skin, 'cel', true);
-    if (armored) {
-      const pa = W([[12.4, 19.4], [18.6, 17.8], [21.8, 21.4], [20.8, 26], [15.6, 28.4], [9.6, 29.4], [11.4, 24.4]]);
-      part(W([[11.6, 25], [18, 26.4], [17.8, 30], [13, 31.2], [10, 30]]), L.metal, 'metal', true);
-      part(pa, L.metal, 'metal', true);
-      line([pa[4], pa[5]], L.trim, 0.6);
-      if (big) for (const [x, y] of [[13, 19.6], [16.6, 18.4], [20, 19]] as Pt[]) part([[X(x) - 1, y + 0.6], [X(x), y - 3.4], [X(x) + 1, y + 0.4]], '#d8ccb0', 'cel', false, 0.4);
-    }
-  });
-}
-/** Crescent from angle a0 to a1 around c: a swing trail, thickest in the middle. */
-const arc = (c: Pt, r: number, a0: number, a1: number, w: number): Pt[] => {
-  const n = 10, out: Pt[] = [], inn: Pt[] = [];
-  for (let i = 0; i <= n; i++) {
-    const t = i / n, a = a0 + (a1 - a0) * t, th = w * Math.sin(Math.PI * t);
-    out.push([c[0] + Math.cos(a) * (r + th), c[1] + Math.sin(a) * (r + th)]);
-    inn.push([c[0] + Math.cos(a) * (r - th), c[1] + Math.sin(a) * (r - th)]);
   }
-  return [...out, ...inn.reverse()];
-};
 
-/** Head, hair front and headwear, drawn 1.2x about the neck (a pixel-art concession so the face reads); records where the eyes go. */
-function head(L: Look, hx: number, hy: number, cls: ClassId) {
-  const T = (pts: Pt[]) => mv(pts, hx, hy), hair = L.hair;
-  g.save(); g.translate(25 + hx, 17 + hy); g.scale(1.2, 1.2); g.translate(-25 - hx, -17 - hy);
-  if (L.head === 'hood') part(T([[19.6, 17], [19, 8], [21.4, 4], [25.6, 2.6], [29.6, 4.6], [31, 9], [30.4, 13], [26, 17]]), mix(L.cloth, '#1c1820', 0.3), 'cel', true);
-  const face = T([[21.3, 9], [24, 6.6], [27.8, 7.2], [29.1, 10.4], [28.7, 12.2], [29.2, 13.1], [27.7, 15.3], [25.6, 16.7], [23.2, 15.7], [21.6, 13]]);
-  const cap = T([[20.8, 14], [20.1, 8.6], [21.8, 5.5], [25.4, 4.1], [28.9, 5.4], [30.3, 8.6], [29.3, 8.3], [29.4, 10.4], [27.6, 8.5], [26.8, 10.6], [25.5, 8.4], [24, 10.8], [23, 9.2], [22.6, 13.6]]);
-  part(face, L.skin, 'cel', true);
-  part(T(ell(22.4, 11.9, 0.9, 1.4, 8)), L.skin, 'cel', true, 0.4);
-  if (!idPass) { const p = g.getTransform().transformPoint(new DOMPoint(24.4 + hx, 10.7 + hy)); faceAt = [p.x / K, p.y / K]; }
-  if (L.beard) part(T([[22.4, 12.6], [23.4, 16], [25.6, 18.2], [28, 16.6], [29, 13.6], [27.4, 15], [25.4, 15.4], [23.6, 13.2]]), hair, 'cel', true, 0.4);
-  if (L.head !== 'hood' && L.head !== 'helm') {
-    part(cap, hair);
-    if (L.fem) part(T([[21, 9], [22.4, 9.4], [22.4, 15], [21.6, 20.5], [20.3, 15]]), hair, 'cel', true, 0.4);
-    if (L.style === 3) for (let i = 0; i < 6; i++) part(T(ell(21.4 - i * 0.4, 15 + i * 2.5, 1.3, 1.5, 8)), hair, 'cel', true, 0.4);
-  }
-  const band = (col: string, w: number) => line(T([[21.2, 8.6], [25, 7], [29.6, 7.8]]), col, w);
+  // ---- torso, head
+  part(() => stamp(TORSO[big ? 'brute' : robed ? 'robe' : ranger ? 'leather' : cls === 'knight' ? 'plate' : 'light'], bx - (big ? 5 : 3), 12 + by));
+  part(() => stamp(FACE, hx, hy));
+  if (hair) part(() => {
+    stamp(CAP, hx, hy - 1);
+    if (L.fem) for (let y = hy + 4; y <= hy + 7; y++) put(hx + 4, y, HAIR, y > hy + 5 ? 2 : 1); // side lock
+  });
+  if (L.beard && !big) part(() => stamp(['H.....', 'HH..HH', '.HHHH.', '..hh..'], hx + 4, hy + 6));
+  headwear(cls, L, hx, hy, P.sway);
+
+  // ---- far-hand gear in front of the body: shield or bow
+  if (cls === 'knight') part(() => stamp(SHIELD, off[0] - 2, off[1] - 3));
+  if (ranger) bow(off, cls === 'archer', P.draw ? hand : null, P.fx > 0);
+
+  // ---- near arm, pauldron, weapon, fist, scarf wrap
+  part(() => { thick(sh, hand, plated ? METAL : CLOTH); if (big) seg([sh[0], sh[1] + 1], [hand[0], hand[1] + 1], METAL, 2); });
+  if (cls === 'swordsman' || cls === 'knight') part(() => stamp(PAULDRON, bx - 5, 12 + by));
+  if (big) part(() => stamp(SPIKES, bx - 7, 11 + by));
+  weapon(cls, P, hand, sh);
+  part(() => {
+    const m = robed ? SKIN : plated || cls === 'swordsman' ? LEATH : SKIN;
+    put(hand[0], hand[1], m); put(hand[0] + 1, hand[1], m, 2);
+    if (!robed) { put(hand[0], hand[1] + 1, m, 2); put(hand[0] + 1, hand[1] + 1, m, 2); }
+  });
+  if (cls === 'swordsman') part(() => { for (let x = bx - 3; x <= bx + 2; x++) { put(x, 12 + by, ACC, x > bx + 1 ? 2 : 1); put(x, 13 + by, ACC, x > bx ? 2 : 1); } });
+  return [hx, hy];
+}
+
+function headwear(cls: ClassId, L: Look, hx: number, hy: number, sway: number) {
   switch (L.head) {
-    case 'helm': {
-      part(T([[23, 4.6], [17, 1.4], [12, 3.6], [16.6, 4.4], [13, 7], [19, 6.6], [22.4, 8]]), L.accent, 'soft'); // plume
-      part(T([[20.4, 11.5], [20, 7], [22, 4.2], [25.6, 3.2], [29, 4.6], [30.4, 8], [30.2, 10], [28.6, 9], [24, 9.2], [22.6, 11], [22.4, 14.5], [20.8, 14.6]]), L.metal, 'metal');
-      band(L.trim, 0.6);
-      for (const [tx, ty] of [[14.4, 0.6], [13.6, 4.4], [15, 8]] as Pt[]) part(T([[21.2, 7.6], [tx, ty], [tx + 1.6, ty + 0.4], [21.4, 9.4]]), '#f2f0ec', 'cel', false, 0.4);
+    case 'helm':
+      part(() => stamp(HELM, hx, hy - 1));
+      part(() => stamp(WING, hx - 4, hy - 2));
       break;
-    }
     case 'hood':
-      part(T([[19.8, 16], [19.6, 8.4], [21.6, 4.4], [25.6, 3], [29.4, 4.8], [30.8, 9], [29.6, 11.6], [28.4, 8.6], [25.6, 7.6], [23.2, 8.8], [22.6, 13], [23.4, 17.4], [21, 18.6]]), L.cloth, 'cel', true);
+      part(() => {
+        stamp(HOOD, hx, hy - 1);
+        if (cls === 'skirmisher') { put(hx + 3, hy - 2, CLOTH); put(hx + 2, hy - 3, CLOTH); } // pointed reaver hood
+      });
+      if (cls === 'skirmisher') part(() => stamp(['UUUUu', '.UUu.'], hx + 6, hy + 6)); // face mask
       break;
     case 'circlet':
-      band(L.trim, 0.55);
-      part(T(ell(27.4, 7.5, 0.8, 0.8, 6)), L.accent, 'flat', true, 0);
-      if (cls === 'archer') part(T([[21.6, 8.4], [16.6, 0.4], [17.6, 0.2], [22.4, 7.6]]), L.accent, 'cel', false, 0.4);
+      part(() => { seg([hx + 4, hy + 2], [hx + 11, hy + 2], ACC); put(hx + 9, hy + 2, TRIM); }); // accent band: a gold one vanished into blond hair
+      if (cls === 'archer' || L.fem) part(() => seg([hx + 2, hy + 1], [hx - 1, hy - 2], ACC));
       break;
     case 'tiara':
-      band(L.trim, 0.7);
-      for (const [tx, ty] of [[16.4, 3], [16.6, 6.2]] as Pt[]) part(T([[21.4, 8], [tx, ty], [tx + 1.4, ty + 0.2], [21.6, 9.6]]), '#f4f2ee', 'cel', false, 0.35);
-      part(T([[29.4, 7.4], [32.4, 3.4], [31.6, 6], [30, 8.6]]), '#f4f2ee', 'cel', false, 0.35);
+      part(() => { seg([hx + 3, hy + 2], [hx + 11, hy + 2], TRIM); put(hx + 9, hy + 2, ACC); });
+      part(() => { stamp(['W...', 'WW..', '.WWw'], hx - 2, hy); stamp(['..W', '.Ww'], hx + 10, hy + 1); }); // winged tiara: a small swept wing each side
       break;
     case 'band':
-      band(L.accent, 0.8);
-      part(T([[21, 8], [16, 9.6], [12.4, 13], [16.6, 10.6], [21, 9.4]]), L.accent, 'soft');
+      part(() => { seg([hx + 1, hy + 2], [hx + 11, hy + 2], ACC); seg([hx, hy + 2], [hx - 3 - sway, hy + 5], ACC, 2); });
       break;
-    case 'horns': {
-      const bone = cls === 'brute' ? '#d8ccb0' : '#3a2f3a';
-      if (cls === 'brute') part(T([[20.4, 11.5], [20, 7], [22, 4.2], [25.6, 3.2], [29, 4.6], [30.4, 8], [30.2, 10], [22.6, 9.6], [22.4, 14], [20.8, 14.2]]), L.metal, 'metal');
-      else band('#3a2f3a', 0.8);
-      part(T([[21.4, 6.4], [17.6, 4.6], [15, 0.6], [15.8, 4.8], [20.6, 8.6]]), bone, 'cel', true, 0.4);
-      part(T([[28.6, 5.4], [31.6, 2.4], [33.6, -1], [33, 3.6], [29.8, 7.6]]), bone, 'cel', true, 0.4);
-      if (cls === 'warlock') for (const x of [23.6, 26.2]) part(T([[x - 0.8, 7.4], [x, 3], [x + 0.8, 7.2]]), bone, 'flat', false, 0.35);
+    case 'horns':
+      if (cls === 'brute') part(() => stamp(HELM.map(r => r.replace(/T/g, 'M').replace('t', 'm')), hx, hy - 1));
+      part(() => {
+        stamp(['B...', 'B...', 'BB..', '.BBB'], hx - 1, hy - 3); stamp(['...B', '...B', '..BB', 'BBB.'], hx + 8, hy - 3);
+      });
       break;
-    }
   }
-  g.restore();
 }
 
-/** Hel-hound: a lean black wolf stalking head-low, hackles up. Legs swing about the hip in a trot (diagonal pairs). */
-function hound(P: HoundPose) {
-  const fur = '#3a3542', dark = '#24212a';
-  g.translate(-2, GROUND - 86);
-  const leg = (pts: Pt[], col: string, a: number) => about([pts[0][0] + P.lean * 0.5, pts[0][1] + P.bob], a, () => {
-    const q = mv(pts, -pts[0][0], -pts[0][1]);
-    for (let i = 1; i < q.length; i++) part(limb(q[i - 1], q[i], 2.6 - i * 0.55, 2.1 - i * 0.5), col);
-    const [x, y] = q[q.length - 1]; part([[x - 1.2, y - 1.4], [x + 2.6, y - 0.6], [x + 2.8, y + 1.6], [x - 1.4, y + 1.6]], col, 'cel', true, 0.4);
+function bow(o: Pt, long: boolean, nock: Pt | null, loose: boolean) {
+  const n = long ? 7 : 5, top: Pt = [o[0] - 1 + (long ? 0 : 1), o[1] - n], bot: Pt = [top[0], o[1] + n];
+  part(() => { const s = nock ?? top; seg(top, s, WHT, 2); seg(s, bot, WHT, 2); }, true); // string: no ink
+  part(() => {
+    for (let t = -n; t <= n; t++) put(o[0] - 1 + Math.round(1.6 * (1 - (t / n) ** 2)) + (!long && Math.abs(t) === n ? 1 : 0), o[1] + t, LEATH, t > 0 ? 2 : 1);
+    if (nock) { seg(nock, [o[0] + 2, nock[1]], LEATH); put(o[0] + 3, nock[1], METAL); }
   });
-  about([9, 60], P.tail, () => part(mv([[0, -2], [-4, 0], [-6.4, 6], [-5.6, 11], [-3, 6.6], [0.6, 3.6]], P.lean * 0.5, P.bob), dark, 'soft')); // tail, carried low
-  leg([[37, 60], [40, 70], [41.6, 79], [43, 84.6]], dark, P.swing); leg([[16, 60], [20, 70], [16, 77.6], [17.2, 84.6]], dark, -P.swing);
-  g.save(); g.translate(P.lean, P.bob);
-  part([[8, 60], [12, 55], [20, 54], [28, 53], [35, 50], [40, 51], [42.4, 57], [40.4, 64], [34, 67.6], [28, 65], [20, 65.6], [12, 66.4], [8, 64]], fur, 'soft');
-  part(ell(13.4, 61.4, 4.6, 5.2, 10), fur, 'cel', true); // haunch
-  g.restore();
-  leg([[35, 60], [36.6, 70.4], [35.4, 79.6], [37, 84.8]], fur, -P.swing); leg([[13, 62], [17.4, 70.4], [12.6, 77.6], [13.6, 84.8]], fur, P.swing);
-  g.save(); g.translate(P.lean, P.bob);
-  part([[14, 55.6], [16.4, 49.6], [19, 54], [22.4, 47.6], [25, 52.6], [28.6, 45.6], [31, 51], [34.6, 44.4], [36.6, 50], [40, 46.4], [41, 53], [30, 55], [18, 56.6]], dark); // hackles
-  g.translate(P.head[0], P.head[1]);
-  about([38, 52], P.tilt, () => {
-    g.translate(-38, -52);
-    if (P.jaw) about([42, 53.6], P.jaw, () => { g.translate(-42, -53.6); part([[42, 53.4], [48.4, 53.8], [46, 56.4], [42.4, 56]], dark, 'cel', false); for (const x of [44, 46]) part([[x, 53.8], [x + 0.6, 52.6], [x + 1.2, 53.8]], '#f2ead8', 'flat', false, 0); });
-    part([[36.6, 49.6], [40, 46], [44, 46.4], [46.4, 48.8], [49.6, 51], [49.4, 53.2], [45.4, 53.6], [42, 56], [37.6, 55.6]], fur, 'cel', true); // head, long muzzle
-    part([[38.4, 47.4], [35.6, 40.6], [41, 46]], dark, 'cel', false, 0.45);
-    if (!P.jaw) { part([[42.4, 53.8], [49, 53.4], [44.6, 56.4]], '#5a1a1a', 'flat', false, 0.35); for (const x of [43.6, 45.8]) part([[x, 53.7], [x + 0.6, 55.1], [x + 1.2, 53.6]], '#f2ead8', 'flat', false, 0); }
-    else part([[42.4, 53.6], [49, 53.4], [46.4, 55.6]], '#6c2230', 'flat', false, 0);
-    part(ell(49.2, 51.6, 0.8, 0.6, 6), '#141018', 'flat', true, 0);
-    if (!idPass) { const p = g.getTransform().transformPoint(new DOMPoint(42.4, 49)); faceAt = [p.x / K, p.y / K]; }
-  });
-  g.restore();
+  if (loose) part(() => { seg([o[0] + 3, o[1]], [o[0] + 8, o[1]], WHT, 2); put(o[0] + 9, o[1], METAL); }, true);
 }
 
-// ---------- the pixel pipeline (canvas side) ----------
+/** A continuous 1 px swing trail around c (radius r, angles a0 -> a1), no ink. */
+const trail = (c: Pt, r: number, a0: number, a1: number) => part(() => { for (let k = 0; k < 8; k++) seg(at(c, a0 + ((a1 - a0) * k) / 8, r), at(c, a0 + ((a1 - a0) * (k + 1)) / 8, r), METAL, k > 1 && k < 6 ? 0 : 1); }, true);
+/** A 2 px wide straight shaft from d0 to d1 along the weapon angle (one tone, no stair checkers). */
+const shaft = (h: Pt, a: number, d0: number, d1: number, m: number) => { const o: Pt = Math.abs(Math.sin(a)) > 0.7 ? [1, 0] : [0, 1]; ray(add(h, o[0], o[1]), a, d0, d1, m); ray(h, a, d0, d1, m); };
 
-let hi: HTMLCanvasElement | null = null;
-/**
- * Render `n` frames of fw x fh pixels: each frame is drawn twice at K x (colour, then part ids), downsampled, then the whole set
- * shares one palette of at most 16 master colours (`keep` always included) before dithering, cleanup and selective outlines.
- */
-function pixelFrames(fw: number, fh: number, n: number, draw: (f: number) => void, keep: number[], ambient = false) {
-  hi ??= document.createElement('canvas');
-  hi.width = fw * K; hi.height = fh * K;
-  g = hi.getContext('2d', { willReadFrequently: true })!;
-  const downs: Down[] = [], faces: (Pt | null)[] = [];
-  for (let f = 0; f < n; f++) {
-    const bufs: Uint8ClampedArray[] = [];
-    for (const pass of [false, true]) {
-      idPass = pass; nextId = 0; faceAt = null;
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.clearRect(0, 0, hi.width, hi.height);
-      g.setTransform(K * U, 0, 0, K * U, 0, 0);
-      g.lineJoin = 'round'; g.lineCap = 'round';
-      draw(f);
-      if (!pass) {
-        faces.push(faceAt);
-        if (ambient) { // cool violet falloff toward the feet, so the figure sits in the terrain (becomes dither, not a smear)
-          g.setTransform(1, 0, 0, 1, 0, 0);
-          const amb = g.createLinearGradient(0, hi.height * 0.5, 0, hi.height * 0.94);
-          amb.addColorStop(0, 'rgba(26,20,34,0)'); amb.addColorStop(1, 'rgba(26,20,34,.32)');
-          g.globalCompositeOperation = 'source-atop'; g.fillStyle = amb; g.fillRect(0, 0, hi.width, hi.height);
-          g.globalCompositeOperation = 'source-over';
-        }
-      }
-      bufs.push(g.getImageData(0, 0, hi.width, hi.height).data);
-    }
-    downs.push(downsample(bufs[0], bufs[1], hi.width, K, MASTER_RGB));
+function weapon(cls: ClassId, P: Pose, hand: Pt, sh: Pt) {
+  const a = P.wpn, perp = a + Math.PI / 2;
+  if (cls === 'swordsman') {
+    if (P.fx) trail(sh, 11, -0.9, 0.5);
+    part(() => {
+      ray(hand, a, -2, -1, LEATH);
+      shaft(hand, a, 2, 9, METAL);
+      seg(at(at(hand, a, 1), perp, -1.4), at(at(hand, a, 1), perp, 1.4), METAL, 2);
+    });
+  } else if (cls === 'knight') {
+    if (P.fx) part(() => { for (const s of [-3, 3]) ray(at(hand, perp, s), a, 2, 6, WHT, 2); }, true);
+    part(() => shaft(hand, a, -7, 10, METAL)); // steel shaft: a brown one vanished into Bersi's beard and the cape
+    part(() => { // leaf blade, 2 px wide, 4 long, with a team pennant below it
+      shaft(hand, a, 11, 13, METAL); ray(hand, a, 14, 14, METAL, 0);
+      const p = at(hand, a, 9);
+      put(...at(p, perp, 2), ACC); put(...at(p, perp, 3), ACC, 2); put(...at(at(hand, a, 8), perp, 2), ACC, 2);
+    });
+  } else if (robedC(cls)) {
+    const g = at(hand, a, 16);
+    part(() => {
+      shaft(hand, a, -5, 15, cls === 'priest' ? TRIM : cls === 'warlock' ? UNDER : LEATH);
+      if (cls === 'priest') { // sun ring with little wings
+        for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) put(g[0] + dx, g[1] + dy, TRIM, dy > 0 ? 2 : 1);
+        put(g[0] - 2, g[1] - 1, WHT); put(g[0] - 3, g[1] - 2, WHT); put(g[0] + 2, g[1] - 1, WHT); put(g[0] + 3, g[1] - 2, WHT);
+      } else if (cls === 'warlock') { put(...at(g, a, 1), UNDER); put(...at(at(g, a, 1), perp, 1), UNDER); put(...at(at(g, a, 0.5), perp, 2), UNDER, 2); }
+      else { put(g[0] - 1, g[1], TRIM); put(g[0] + 2, g[1], TRIM, 2); }
+    });
+    const c: Pt = cls === 'warlock' ? at(at(g, a, 0.5), perp, 2.6) : cls === 'priest' ? g : at(g, a, 1.5);
+    part(() => {
+      if (cls === 'priest') put(c[0], c[1], GLOW);
+      else { put(c[0], c[1], GLOW); put(c[0] + 1, c[1], GLOW, 2); put(c[0], c[1] + 1, GLOW, 2); put(c[0] + 1, c[1] + 1, GLOW, 2); }
+    });
+    if (P.fx) part(() => { for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) seg([c[0] + dx * 2, c[1] + dy * 2], [c[0] + dx * 3, c[1] + dy * 3], GLOW); }, true);
+  } else if (cls === 'brute') {
+    if (P.fx) trail(sh, 12, -1.5, 0.6);
+    part(() => shaft(hand, a, -3, 10, LEATH));
+    part(() => {
+      const c = at(hand, a, 8), x = Math.round(c[0]), y = Math.round(c[1]);
+      if (Math.abs(Math.sin(a)) > 0.6) { const flip = Math.cos(a) < -0.1; stamp(AXE, flip ? x - 4 : x + 1, y - 3, flip); } // blade beside an upright shaft
+      else stamp(AXE[0].split('').map((_, i) => AXE.map(r => r[i]).join('')), x - 3, y + 1); // transposed: blade below a level shaft
+    });
   }
-  idPass = false;
+}
+
+/** Hel-hound: a lean black wolf stalking head-low, hackles up, ember eyes. Returns where the eye goes. */
+function hound(P: HoundPose): Pt {
+  const lx = P.lean, by = P.bob, hd: Pt = [21 + lx + P.head[0], 13 + by + P.head[1]];
+  // a leg is hip -> joint -> paw: hind legs bend back at the hock, forelegs reach forward (no table-leg posts)
+  const leg = (top: Pt, foot: Pt, far: boolean, hind = false) => {
+    const j: Pt = [(top[0] + foot[0]) / 2 + (hind ? -2 : 1), (top[1] + foot[1]) / 2];
+    thick(top, j, HAIR, far); seg(j, [foot[0], foot[1] - 1], HAIR, far ? 2 : 1); put(foot[0], foot[1], HAIR, 2); put(foot[0] + 1, foot[1], HAIR, 2);
+  };
+  part(() => thick([6 + lx, 18 + by], [2 + lx, 21 + by - P.tail], HAIR)); // tail, carried low
+  part(() => { leg([9 + lx, 20 + by], [9 - P.swing, 27], true, true); leg([19 + lx, 21 + by], [20 + P.swing, 27], true); });
+  part(() => {
+    for (let y = 16; y <= 22; y++) {
+      const hw = Math.round(8.4 * Math.sqrt(Math.max(0, 1 - ((y - 19) / 3.6) ** 2)));
+      for (let x = 13 - hw; x <= 13 + hw; x++) put(x + lx, y + by, HAIR, y >= 21 ? 2 : 1);
+    }
+    for (let x = 11; x <= 19; x += 2) put(x + lx, 15 + by, HAIR, 2); // hackles
+    put(14 + lx, 14 + by, HAIR, 2); put(17 + lx, 14 + by, HAIR, 2);
+  });
+  part(() => { leg([7 + lx, 20 + by], [7 + P.swing, 27], false, true); leg([17 + lx, 21 + by], [17 - P.swing, 27], false); });
+  part(() => {
+    stamp(['..h.....', '.hH.....', 'HHHHH...', 'HHHHHHH.', 'HHHHHHH0'], hd[0] - 1, hd[1]);
+    stamp(P.jaw ? ['..g.gg..', '.hhhh...'] : ['.hhhh...'], hd[0] - 1, hd[1] + 5);
+  });
+  return [hd[0] + 2, hd[1] + 2];
+}
+
+/** The ink is for the silhouette only: an ink pixel with no transparent 4-neighbour (a contour the palette cap snapped to ink) takes `alt`. */
+function inkInside(img: Ix, ink: number, alt: number): Ix {
+  const { w, h } = img, px = img.px.slice(), o = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && img.px[y * w + x] >= 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (img.px[y * w + x] === ink && o(x - 1, y) && o(x + 1, y) && o(x, y - 1) && o(x, y + 1)) px[y * w + x] = alt;
+  return { ...img, px };
+}
+
+/** Hand-placed face: near eye = ink over an iris pixel, far eye = ink, 2 px apart; mood shows on the mouth; shut on the hit frame; glowing for the dead. */
+function face(img: Ix, [hx, hy]: Pt, mood: number, glow: boolean, c: { ink: number; eye: number }): Ix {
+  const px = img.px.slice(), set = (x: number, y: number, v: number) => { const p = y * img.w + x; if (v >= 0 && x >= 0 && y >= 0 && x < img.w && y < img.h && px[p] >= 0) px[p] = v; };
+  const ex = hx + 7, ey = hy + 4;
+  if (mood === 2) { set(ex - 1, ey + 1, c.ink); set(ex, ey + 1, c.ink); set(ex + 3, ey + 1, c.ink); } // hit: shut, glowing eyes too
+  else if (glow) { set(ex, ey, c.eye); set(ex + 3, ey, c.eye); set(ex, ey + 1, c.ink); set(ex + 3, ey + 1, c.ink); }
+  else { set(ex, ey, c.ink); set(ex, ey + 1, c.eye); set(ex + 3, ey, c.ink); set(ex + 3, ey + 1, c.ink); }
+  if (mood) set(hx + 9, hy + 7, c.ink);
+  return { ...img, px };
+}
+
+const rampFor = (c: string): Ramp => ramp(hexRgb(c));
+
+/** Pure: a unit's 10 frames as indexed images over `pal` (<= 10 master colours), facing right (foes mirrored to face left). */
+export function spriteFrames(cls: ClassId, seed: number, team: Team, name = '') {
+  const L0 = look(name, cls, team, seed), L = { ...L0, metal: mix(L0.metal, '#3c4658', 0.3) }, dog = cls === 'stalker', P = poses(cls), HP = houndPoses();
+  const cloth = ramp(hexRgb(L.cloth), i => !SKIN_F.includes(i)), eye = dog || cls === 'brute' ? 34 : nearest(hexRgb(L.eye), MASTER_RGB), glowEyes = cls === 'brute' || cls === 'warlock';
+  const ramps: Ramp[] = [
+    [INK, INK, INK], glowEyes ? rampFor(L.skin) : ramp(hexRgb(L.skin), i => SKIN_F.includes(i)), ramp(hexRgb(dog ? '#3a3542' : L.hair), i => !SKIN_F.includes(i)), cloth, rampFor(L.metal), rampFor(L.accent), rampFor(L.trim),
+    [WHITE, 6, 5], rampFor('#d8ccb0'), rampFor('#6b4f3a'), ramp(MASTER_RGB[cloth[2]]),
+    dog ? [34, 33, 33] : rampFor(cls === 'warlock' ? L.eye : cls === 'priest' ? '#ffc65e' : '#8ee4f0'), [eye, eye, eye],
+  ];
+  const raw = Array.from({ length: FRAMES }, (_, f) => {
+    begin(FW, FH, 3);
+    const [hx, hy] = dog ? hound(HP[f]) : figure(cls, L, P[f]);
+    return { ...resolve(ramps), head: [hx, hy + 3] as Pt };
+  });
+  // outline in master space: silhouette = ink, internal contours = the next darker tone of the back part's own family (no hue jumps)
+  const lined = raw.map(r => cleanup(outline(cleanup(r.img), r.id, DARK, INK, r.bare)));
   const counts = MASTER.map(() => 0);
-  for (const d of downs) for (const v of d.img.px) if (v >= 0) counts[v]++;
-  const kept = limitPalette(counts, 16, keep), pal = kept.map(i => MASTER_RGB[i]), ink = kept.indexOf(INK), dark = darkPartners(pal, ink);
-  const imgs = downs.map(d => {
-    const img = remap(d.img, MASTER_RGB, kept), soft = softMask({ ...d, img });
-    return outline(dither(cleanup(img, soft), d.mean, soft, pal), d.id, dark, ink);
+  for (const img of lined) for (const v of img.px) if (v >= 0) counts[v]++;
+  // reserved: ink, skin, eyes, cloth, plus the class's signature materials (so a wing never falls back to skin, a scarf never vanishes)
+  const sig: Record<ClassId, number[]> = { swordsman: [HAIR, ACC, METAL], knight: [METAL, WHT, ACC, TRIM], archer: [HAIR, LEATH, ACC], mage: [GLOW, TRIM, HAIR], priest: [HAIR, TRIM, WHT],
+    brute: [METAL, BONE, -1], skirmisher: [LEATH, UNDER], warlock: [HAIR, GLOW, BONE], stalker: [] };
+  const kept = limitPalette(counts, 10, dog ? [INK, eye, 33] : [INK, ramps[SKIN][1], ramps[SKIN][2], eye, cloth[1], ...sig[cls].map(m => (m < 0 ? ramps[METAL][0] : ramps[m][1]))]); // -1: the light steel edge
+  const pal = kept.map(i => MASTER_RGB[i]), ink = kept.indexOf(INK), eyeI = kept.indexOf(eye);
+  const noInk = kept.filter(i => i !== INK), innerI = kept.indexOf(noInk[nearest(MASTER_RGB[1], noInk.map(i => MASTER_RGB[i]))]); // kept stand-in for violet-grey 1
+  const frames = lined.map((l, f) => {
+    let img = cleanup(despeckle(inkInside(cleanup(remap(l, kept)), ink, innerI), kept));
+    if (dog) { const p = raw[f].head[1] * FW + raw[f].head[0], px = img.px.slice(); px[p] = kept.indexOf(33); px[p + 1] = eyeI; img = { ...img, px }; }
+    else img = face(img, raw[f].head, P[f].face, glowEyes, { ink, eye: eyeI });
+    return team === 'enemy' ? flipX(img) : img;
   });
-  return { imgs, pal, kept, dark, faces };
+  return { frames, kept, pal };
 }
 
-/** A unit's sprite sheet: FRAMES frames of FW x FH in a row (see ANIM), plus its alpha for per-frame picking. */
-export interface Sheet { canvas: HTMLCanvasElement; alpha: Uint8Array; pal: RGB[] }
+/** A unit's sprite sheet: FRAMES frames of FW x FH in a row (see ANIM), plus a hit mask for picking (the figure grown by 2 px). */
+export interface Sheet { canvas: HTMLCanvasElement; hit: Uint8Array; pal: RGB[] }
 const sheets = new Map<string, Sheet>();
 
-/** Pixel-art sheet for a unit, facing right (foes mirrored to face left). Cached per (cls, seed, team, name). */
+/** Canvas sheet for a unit, cached per (cls, seed, team, name). */
 export function unitSheet(cls: ClassId, seed: number, team: Team, name = ''): Sheet {
-  const key = `${cls}|${seed}|${team}|${name}`, hit = sheets.get(key);
-  if (hit) return hit;
-  const L = spriteLook(look(name, cls, team, seed), cls), hound_ = cls === 'stalker', P = poses(cls, cls === 'brute' ? 1.3 : L.fem ? 0.88 : 1), HP = houndPoses();
-  const eye = hound_ ? 33 : nearest(hexRgb(L.eye), MASTER_RGB);
-  const { imgs, pal, kept, dark, faces } = pixelFrames(FW, FH, FRAMES, f => {
-    g.translate(-X0, 0);
-    if (hound_) hound(HP[f]); else figure(cls, L, P[f]);
-  }, [INK, WHITE, eye, ...(hound_ ? [34] : [nearest(hexRgb(L.skin), MASTER_RGB)])], true);
-  const idx = (m: number) => kept.indexOf(m), ink = idx(INK), white = idx(WHITE), eyeI = idx(eye);
-  const skin = idx(nearest(hexRgb(L.skin), MASTER_RGB)), shade = skin >= 0 ? dark[skin] : ink;
-  const metalHi = idx(rampOf(...(tones(L.metal).map(hexRgb) as [RGB, RGB, RGB]))[0]);
-  const c = document.createElement('canvas');
-  c.width = FW * FRAMES; c.height = FH;
-  const out = new ImageData(c.width, c.height);
-  imgs.forEach((im, f) => {
-    let img = cls === 'priest' || cls === 'mage' || cls === 'warlock' || metalHi < 0 ? im : glints(im, metalHi, white);
-    const at2 = faces[f];
-    if (at2) img = hound_ ? houndEye(img, at2, eyeI, idx(34)) : pixelFace(img, at2, L, cls, P[f].face, { ink, eye: eyeI, white, shade });
-    if (team === 'enemy') img = flipX(img);
-    blit(img, pal, out.data, c.width, f * FW);
-    // contact shadow: translucent ink under the feet (alpha below the pick threshold)
-    for (let y = 58; y < 63; y++) for (let x = 20; x < 45; x++) {
-      const dx = (x + 0.5 - (23.5 - X0) * U) / 10, dy = (y + 0.5 - GROUND * U - 0.5) / 2, o = (y * c.width + f * FW + x) * 4;
-      if (dx * dx + dy * dy <= 1 && out.data[o + 3] === 0) { out.data.set(pal[ink], o); out.data[o + 3] = 88; }
+  const key = `${cls}|${seed}|${team}|${name}`, cached = sheets.get(key);
+  if (cached) return cached;
+  const { frames, pal, kept } = spriteFrames(cls, seed, team, name), SW = FW * FRAMES, out = new ImageData(SW, FH), hit = new Uint8Array(SW * FH);
+  const cx = (team === 'enemy' ? 1 - FOOT_X : FOOT_X) * FW, ink = pal[kept.indexOf(INK)];
+  frames.forEach((img, f) => {
+    blit(img, pal, out.data, SW, f * FW);
+    for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) {
+      let on = 0;
+      for (let j = -2; j <= 2 && !on; j++) for (let i = -2; i <= 2; i++) { const X = x + i, Y = y + j; if (X >= 0 && Y >= 0 && X < FW && Y < FH && img.px[Y * FW + X] >= 0) { on = 1; break; } }
+      hit[y * SW + f * FW + x] = on;
+      const o = (y * SW + f * FW + x) * 4, dx = (x + 0.5 - cx) / 7, dy = (y + 0.5 - 31) / 1.6; // contact shadow under the soles, translucent
+      if (dx * dx + dy * dy <= 1 && out.data[o + 3] === 0) { out.data.set(ink, o); out.data[o + 3] = 90; }
     }
   });
+  const c = document.createElement('canvas');
+  c.width = SW; c.height = FH;
   c.getContext('2d')!.putImageData(out, 0, 0);
-  const alpha = new Uint8Array(c.width * c.height);
-  for (let i = 0; i < alpha.length; i++) alpha[i] = out.data[i * 4 + 3];
-  const sheet = { canvas: c, alpha, pal };
+  const sheet = { canvas: c, hit, pal };
   sheets.set(key, sheet);
   return sheet;
 }
 
-/** Hand-placed face at sprite scale: near eye 2 px (lash over iris + catch-light), far eye 1 px at the cheek edge, brow tick by mood, tiny mouth. */
-function pixelFace(img: Ix, at: Pt, L: Look, cls: ClassId, mood: 0 | 1 | 2, c: { ink: number; eye: number; white: number; shade: number }): Ix {
-  const px = img.px.slice(), ex = Math.round(at[0]), ey = Math.round(at[1]);
-  const set = (x: number, y: number, v: number) => { const p = y * img.w + x; if (v >= 0 && x >= 0 && y >= 0 && x < img.w && y < img.h && px[p] >= 0) px[p] = v; };
-  if (cls === 'brute' || cls === 'warlock') { set(ex, ey + 1, c.eye); set(ex + 1, ey + 1, c.eye); set(ex + 3, ey + 1, c.eye); set(ex + 2, ey + 3, c.ink); }
-  else if (mood === 2) { set(ex, ey + 1, c.ink); set(ex + 1, ey + 1, c.ink); set(ex + 3, ey + 1, c.ink); set(ex + 2, ey + 3, c.ink); } // eyes squeezed shut
-  else {
-    set(ex, ey, c.ink); set(ex + 1, ey, c.ink); set(ex, ey + 1, c.eye); set(ex + 1, ey + 1, c.white);
-    set(ex + 3, ey, c.ink); set(ex + 3, ey + 1, c.eye);
-    if (L.fem) set(ex - 1, ey, c.ink); // lash flick
-    set(ex + 2, ey + 3, mood === 1 ? c.ink : c.shade);
-    if (mood === 1) set(ex + 2, ey + 4, c.shade);
-  }
-  if (mood !== 2 && Math.abs(L.mood) > 0.35) set(L.mood > 0 ? ex + 1 : ex, ey - 1, c.shade); // stern brows dip toward the nose, sad ones droop outward
-  return { ...img, px };
-}
-function houndEye(img: Ix, at: Pt, ember: number, flame: number): Ix {
-  const px = img.px.slice(), x = Math.round(at[0]), y = Math.round(at[1]), p = y * img.w + x;
-  if (px[p] >= 0) px[p] = flame;
-  if (px[p + 1] >= 0) px[p + 1] = ember;
-  return { ...img, px };
-}
-
-// ---------- props ----------
+// ---------- props (same painter, master colours) ----------
 
 export type PropKind = 'tree' | 'beam' | 'reeds' | 'runestone' | 'banner';
 export const STAGE_PROPS: PropKind[][] = [['tree', 'beam'], ['tree', 'reeds'], ['runestone', 'banner']];
-const PROP_SIZE: Record<PropKind, [number, number]> = { tree: [48, 72], beam: [40, 40], reeds: [24, 28], runestone: [24, 36], banner: [24, 60] };
-const props = new Map<string, HTMLCanvasElement>();
+const PROP_SIZE: Record<PropKind, [number, number]> = { tree: [26, 40], beam: [24, 24], reeds: [14, 16], runestone: [14, 22], banner: [16, 36] };
 
-/** Pixel-art billboard prop, same pipeline as the units. The canvas's bottom-centre pixel row (2 px up) is where it stands. */
+/** Pure: an indexed prop image (master indices). Its bottom-centre pixel row, 2 px up, is where it stands. */
+export function propPixels(kind: PropKind, seed: number, stage: number): Ix {
+  const [w, h] = PROP_SIZE[kind], r = rng(seed), j = (a: number) => (r() - 0.5) * a, g = h - 3, mx = w / 2;
+  // slots reused as prop materials: 1 bark/stone/pole, 2 ember (shiny), 3 cloth/rope/reed, 4 stone (shiny), 5 frost, 6 rune/gold, 7 pole (shiny)
+  const ramps: Ramp[] = [[INK, INK, INK], rampFor(stage === 0 ? '#3a2820' : '#463b44'), [34, 33, 33], kind === 'reeds' ? [32, 31, 30] : kind === 'banner' ? rampFor('#5c4078') : rampFor('#b88c58'),
+    rampFor('#66748a'), [7, 6, 5], kind === 'banner' ? rampFor('#e6c46a') : [35, 35, 35], rampFor('#3c4658'), rampFor('#5e402c'), [31, 30, 29]];
+  begin(w, h);
+  if (kind === 'tree') {
+    const lean = j(3);
+    part(() => {
+      poly([[mx - 3, g + 1], [mx - 2, g - 8], [mx - 1 + lean, g - 22], [mx + 1 + lean, g - 22], [mx + 2, g - 8], [mx + 3, g + 1]], 1);
+      seg([mx - 5, g + 1], [mx - 3, g - 1], 1, 2); seg([mx + 5, g + 1], [mx + 3, g - 1], 1, 2);
+      const branch = (o: Pt, ang: number, len: number, depth: number) => {
+        const e = at(o, ang, len);
+        (depth > 1 ? thick : seg)(o, e, 1);
+        if (depth) for (const s of [-1, 1]) if (r() < 0.8) branch(at(o, ang, len * (0.55 + r() * 0.35)), ang + s * (0.5 + r() * 0.3), len * 0.6, depth - 1);
+      };
+      branch([mx + lean, g - 21], -Math.PI / 2 + j(0.3), 12, 3);
+      branch([mx - 1, g - 15], -2.4, 8, 1);
+      branch([mx + 1, g - 12], -0.7, 9, 1);
+    });
+    if (stage === 0) part(() => { for (let i = 0; i < 3; i++) put(mx + Math.round(j(3)), g - 2 - Math.floor(r() * 16), 2, i % 2 ? 2 : 0); });
+    if (stage === 1) part(() => { const x = mx + 7; seg([x, g - 26], [x, g - 18], 3); for (const [dx, dy] of [[0, 0], [-1, 1], [1, 1], [0, 2]]) put(x + dx, g - 17 + dy, 3, dy > 1 ? 2 : 1); });
+  } else if (kind === 'beam') {
+    const h1 = 17 + Math.round(j(4)), h2 = 10 + Math.round(j(4));
+    part(() => { poly([[3, g + 1], [3, g - h1], [6, g - h1 - 1], [6, g + 1]], 1); poly([[17, g + 1], [17, g - h2], [20, g - h2 + 1], [20, g + 1]], 1); });
+    part(() => { thick([4, g - h1 + 4], [21, g - 1], 1); thick([5, g - h1 + 4], [21, g - 2], 1); });
+    part(() => { for (let i = 0; i < 4; i++) { const t = 0.2 + i * 0.2; put(Math.round(4 + 17 * t), Math.round(g - h1 + 3 + (h1 - 4) * t), 2, i % 2 ? 2 : 0); } });
+  } else if (kind === 'reeds') {
+    part(() => { for (let i = 0; i < 5; i++) { const x = 2 + i * 2.4 + j(1), hh = 7 + Math.floor(r() * 6); seg([x, g + 1], [x + j(4), g + 1 - hh], i % 2 ? 9 : 3, i % 3 ? 1 : 0); } });
+    part(() => { for (let i = 0; i < 2; i++) { const x = 4 + i * 5 + Math.round(j(2)), y = g - 9 + Math.floor(r() * 3); put(x, y, 8); put(x, y + 1, 8, 2); } });
+  } else if (kind === 'runestone') {
+    part(() => poly([[1, g + 1], [1, g - 9], [3, g - 16], [8, g - 18], [12, g - 13], [13, g - 4], [13, g + 1]], 4));
+    part(() => { seg([3, g - 15], [8, g - 17], 5, 1); seg([8, g - 17], [11, g - 13], 5, 2); put(4, g - 16, 5, 0); });
+    part(() => { seg([6, g - 13], [6, g - 2], 6); seg([6, g - 12], [9, g - 9], 6); seg([6, g - 8], [9, g - 5], 6); }, false);
+  } else {
+    part(() => { seg([2, g + 1], [2, 1], 7); seg([2, 2], [13, 2], 7, 2); });
+    part(() => poly([[3, 3], [13, 3], [13, 20], [11, 23], [9, 19], [7, 24], [5, 20], [3, 22]], 3));
+    part(() => { for (const [dx, dy] of [[1, 0], [2, 0], [0, 1], [3, 1], [0, 2], [3, 2], [1, 3], [2, 3]]) put(6 + dx, 8 + dy, 6, dy > 2 ? 2 : 1); });
+  }
+  const { img, id, bare } = resolve(ramps);
+  return outline(img, id, DARK, INK, bare);
+}
+
+const props = new Map<string, HTMLCanvasElement>();
+/** Canvas for a prop, cached. */
 export function propSprite(kind: PropKind, seed: number, stage: number): HTMLCanvasElement {
-  const key = `${kind}|${seed}|${stage}`, hit = props.get(key);
-  if (hit) return hit;
-  const [fw, fh] = PROP_SIZE[kind], r = rng(seed);
-  const { imgs, pal } = pixelFrames(fw, fh, 1, () => {
-    g.translate(fw / U / 2, fh / U - 3); // origin: ground centre, y up is negative
-    drawProp(kind, r, stage);
-  }, [INK, ...(stage === 0 ? [33] : stage === 2 ? [35] : [])]);
-  const c = document.createElement('canvas');
-  c.width = fw; c.height = fh;
-  const out = new ImageData(fw, fh);
-  blit(imgs[0], pal, out.data, fw);
+  const key = `${kind}|${seed}|${stage}`, cached = props.get(key);
+  if (cached) return cached;
+  const img = propPixels(kind, seed, stage), c = document.createElement('canvas'), out = new ImageData(img.w, img.h);
+  c.width = img.w; c.height = img.h;
+  blit(img, MASTER_RGB, out.data, img.w);
   c.getContext('2d')!.putImageData(out, 0, 0);
   props.set(key, c);
   return c;
-}
-
-function drawProp(kind: PropKind, r: () => number, stage: number) {
-  const j = (a: number) => (r() - 0.5) * a;
-  if (kind === 'tree') { // dead tree: charred with embers (steading) or a gallows tree with a rope (fen)
-    const bark = stage === 0 ? '#3a2820' : '#463b44', lean = j(6);
-    const branch = (a: Pt, ang: number, len: number, w: number, depth: number) => {
-      const b: Pt = [a[0] + Math.cos(ang) * len, a[1] + Math.sin(ang) * len];
-      part(limb(a, b, w, w * 0.45), bark);
-      if (depth) for (const s of [-1, 1]) if (r() < 0.85) branch(lerp(a, b, 0.55 + r() * 0.4), ang + s * (0.45 + r() * 0.35), len * (0.55 + r() * 0.2), w * 0.55, depth - 1);
-    };
-    part([[-5, 0], [-3, -10], [-2.4 + lean * 0.3, -40], [2.4 + lean * 0.3, -40], [3, -10], [6, 0]], bark);
-    for (const [x, y, w] of [[-7, 0, 2], [7, 0, 2]]) part(limb([x * 0.4, y - 2], [x, y], w, 0.6), bark); // roots
-    branch([lean * 0.3, -38], -Math.PI / 2 + j(0.3), 30, 2.4, 3);
-    branch([-1, -30], -2.3, 18, 1.8, 2);
-    branch([1, -26], -0.7, 20, 1.8, 2);
-    if (stage === 0) for (let i = 0; i < 4; i++) { const y = -4 - r() * 30; line([[-1.5 + j(2), y], [1 + j(2), y - 2]], i % 2 ? '#e0642a' : '#ffc65e', 1.2); }
-    if (stage === 1) { line([[14, -50], [14, -34]], '#b88c58', 1.2, 0.3); part(ell(14, -31.5, 2.2, 2.8, 10), '#b88c58', 'cel', false, 0.4); part(ell(14, -31.5, 1, 1.6, 8), '#16121c', 'flat', false, 0); line([[3, -52], [16, -50.5]], bark, 1.8, 0.4); }
-  } else if (kind === 'beam') { // remains of a burnt longhouse frame: two charred posts, a fallen crossbeam, live embers
-    const h1 = 36 + j(6), h2 = 20 + j(6);
-    part([[-13, 0], [-12.6, -h1], [-9.4, -h1 - 1.6], [-8.6, 0]], '#3a2820');
-    part([[8.6, 0], [8.8, -h2], [10, -h2 + 2], [11.4, -h2 - 1], [12.6, 0]], '#2c2433');
-    part(limb([-13.5, -h1 + 7], [14, -3], 2.6, 2.2), '#3a2820');
-    for (let i = 0; i < 5; i++) { const t = 0.15 + i * 0.17, x = -13.5 + 27.5 * t, y = -h1 + 7 + (h1 - 10) * t; line([[x - 1, y + j(1)], [x + 1.4, y - 0.6]], i % 2 ? '#e0642a' : '#ffc65e', 1.2); }
-    line([[-11.6, -h1 + 12], [-10.4, -h1 + 15]], '#e0642a', 1.2);
-  } else if (kind === 'reeds') {
-    for (let i = 0; i < 7; i++) {
-      const x = -9 + i * 3 + j(2), h = 18 + r() * 16, bend = j(8);
-      part([[x - 0.9, 0], [x + bend, -h], [x + 0.9, 0]], ['#435630', '#6a8248', '#a0b46a'][i % 3], 'flat', false); // flat greens: a cel ramp on blades this thin turns violet
-      if (i % 3 === 1) part(ell(x + bend * 0.85, -h * 0.82, 1.3, 3.4, 8), '#5e402c', 'cel', true, 0.4); // cattail
-    }
-  } else if (kind === 'runestone') {
-    part([[-11, 0], [-12, -22], [-8, -40], [3, -44], [10, -36], [12, -14], [11, 0]], '#66748a');
-    part([[-8, -40], [3, -44], [10, -36], [4, -38], [-3, -36]], '#ece2cc', 'cel', false, 0); // frost cap
-    for (const [a, b] of [[[-2, -32], [-2, -8]], [[-2, -30], [5, -24]], [[-2, -22], [5, -16]], [[4, -12], [-4, -6]]] as [Pt, Pt][]) line([a, b], '#8ee4f0', 1.3);
-  } else { // banner: iron pole, tattered cloth in the hall's plum with a gold Hel sigil
-    line([[0, 0], [0, -84]], '#3c4658', 1.8, 0.4);
-    line([[-1, -80], [16, -80]], '#3c4658', 1.4, 0.4);
-    part([[1, -79], [15, -79], [15, -40], [12, -34], [10, -42], [7, -32], [4, -40], [1, -36]], '#5c4078', 'soft');
-    part(ell(8, -64, 3.4, 3.4, 10), '#e6c46a', 'cel', false, 0.4);
-    part(ell(8, -64, 1.6, 1.6, 8), '#5c4078', 'flat', false, 0);
-  }
 }
