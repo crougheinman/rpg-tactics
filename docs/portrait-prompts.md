@@ -1,6 +1,6 @@
 # Portrait prompts (Gemini "Nano Banana")
 
-The 11 dialogue portraits in `public/portraits/` were generated with Gemini's image model (Nano Banana) from the prompts below, on 2026-12-20, then resized to 384x384 JPEG. Colours (hair, eyes, cloth) match each character's `CAST` look in `src/render/art.ts` so the pixel sprite and the portrait agree.
+The 11 dialogue portraits in `public/portraits/` were generated with Gemini's image model (Nano Banana) from the prompts below, on 2026-12-20, then resized to 384x384 JPEG and, on 2026-12-21, cut out to transparent WebP with `scripts/cutout-portraits.py` (the prompts still ask for a dark backdrop, which the script removes). Colours (hair, eyes, cloth) match each character's `CAST` look in `src/render/art.ts` so the pixel sprite and the portrait agree.
 
 Tips that worked: generate Wylfred first and keep the rest in the same chat ("same art style, line weight and shading as the previous image"); upload the best result as a reference if a face drifts.
 

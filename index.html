@@ -50,11 +50,22 @@
   #crush { margin-top: 8px; font-weight: bold; letter-spacing: .15em; }
   #crush.ready { border-color: var(--gold); color: var(--gold); animation: pulse .5s infinite alternate; }
   @keyframes pulse { to { background-color: #6b5420; } }
-  #dialogue { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); width: min(760px, 94vw); display: flex; gap: 14px; min-height: 130px; cursor: pointer; }
-  #dialogue .portrait { width: 110px; height: 110px; flex: none; border: 1px solid var(--line); }
+  /* Conversation, DS style: text box across the top, the speaker's cut-out bust large in the bottom-right corner. */
+  #dialogue { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); width: min(880px, calc(100% - 24px)); min-height: 104px; padding: 10px 40px 12px 16px;
+    font-size: 18px; line-height: 1.4; cursor: pointer; background: rgba(28, 20, 12, .9); }
+  #dialogue .name { color: var(--gold); font-weight: bold; letter-spacing: .08em; margin-bottom: 2px; }
+  #dialogue .more { position: absolute; right: 14px; bottom: 8px; color: var(--ink); font-size: 16px; animation: nod .7s ease-in-out infinite alternate; }
+  @keyframes nod { to { transform: translateY(4px); } }
+  /* Two bust slots. Every bust is painted facing right, so the first speaker stands left; the reply stands right, mirrored to face back. The listener is dimmed. */
+  .spk { --s: min(66vh, 44vw, 460px); position: absolute; bottom: 0; width: var(--s); height: var(--s); pointer-events: none;
+    opacity: 0; transform: translateY(14px); transition: opacity .25s ease-out, transform .25s ease-out, filter .25s ease-out; }
+  #spkL { left: max(0px, env(safe-area-inset-left)); } #spkR { right: max(0px, env(safe-area-inset-right)); }
+  #spkR :is(img, svg) { transform: scaleX(-1); }
+  body.talking .spk { opacity: 1; transform: none; }
+  body.talking .spk:not(.on) { opacity: .9; filter: brightness(.45) saturate(.6); transform: translateY(8px); }
+  .spk svg { display: block; width: 100%; height: 100%; }
   img.painted { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; image-rendering: auto; }
-  #dialogue .name { color: var(--gold); font-weight: bold; letter-spacing: .08em; }
-  #dialogue .more { position: absolute; right: 10px; bottom: 6px; color: var(--dim); font-size: 11px; }
+  .spk img.painted { object-fit: contain; object-position: 50% 100%; filter: drop-shadow(0 0 3px rgba(0, 0, 0, .8)); }
   #screen { position: absolute; inset: 0; display: flex; overflow-y: auto; touch-action: pan-y;
     background: radial-gradient(#2a1f15ee, #0b0806f8); text-align: center; }
   #screen .inner { max-width: 620px; padding: 24px; margin: auto; } /* margin:auto centres yet scrolls from the top when it overflows */
@@ -74,9 +85,9 @@
   [hidden] { display: none !important; }
   .touch { display: none; }
 
-  /* Conversation: the HUD, battle panel and popups step back and the map dims; only the dialogue box stays lit. */
+  /* Conversation: the HUD, battle panel and popups step back and the map dims; only the dialogue box and the busts stay lit. */
   #hud, #battle, #floats { transition: opacity .25s ease-out, visibility .25s; }
-  #dim { position: absolute; inset: 0; background: rgba(10, 7, 4, .7); opacity: 0; pointer-events: none; transition: opacity .3s ease-out; }
+  #dim { position: absolute; inset: 0; background: rgba(10, 7, 4, .5); opacity: 0; pointer-events: none; transition: opacity .3s ease-out; }
   body.talking #dim { opacity: 1; pointer-events: auto; cursor: pointer; }
   body.talking :is(#hud, #battle, #floats) { opacity: 0; visibility: hidden; }
 
@@ -103,7 +114,7 @@
     #battle .units { flex-wrap: wrap; }
     #battle .ub { flex: 1 1 96px; max-width: 160px; min-height: 56px; }
     #crush { width: 100%; min-height: 48px; }
-    #dialogue { bottom: max(12px, env(safe-area-inset-bottom)); font-size: 15px; max-height: calc(100% - 24px); overflow-y: auto; touch-action: pan-y; }
+    #dialogue { top: max(12px, env(safe-area-inset-top)); font-size: 16px; max-height: 45%; overflow-y: auto; touch-action: pan-y; }
     #screen .inner { padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
     #screen .btns button { min-width: min(180px, 100%); min-height: 48px; }
   }
@@ -121,8 +132,7 @@
     #log { pointer-events: none; max-height: none; padding: 6px 10px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
     #log:empty { display: none; }
     #actions button { padding: 4px 6px; }
-    #dialogue { gap: 10px; min-height: 0; padding: 8px 10px 18px; }
-    #dialogue .portrait { width: 72px; height: 72px; }
+    #dialogue { min-height: 0; padding: 8px 32px 10px 12px; font-size: 15px; }
   }
   @media (max-width: 640px) and (orientation: portrait) {
     #hud { grid-template-rows: auto auto 1fr auto auto; }
@@ -147,7 +157,7 @@
     #battle .units { grid-column: 2; grid-row: 1 / 4; margin-top: 0; gap: 6px; }
     #battle .ub { flex-basis: 64px; min-height: 48px; padding: 4px; }
     #crush { grid-column: 2; grid-row: 4; margin-top: 6px; min-height: 44px; }
-    #dialogue .portrait { width: 60px; height: 60px; }
+    .spk { --s: min(78vh, 34vw); }
   }
 </style>
 </head>
@@ -173,7 +183,8 @@
 <div id="battle" class="box" hidden></div>
 <div id="banner"></div>
 <div id="dim"></div>
-<div id="dialogue" class="box" hidden><div class="portrait"></div><div><div class="name"></div><div class="text"></div></div><span class="more"><span class="key">click / space</span><span class="touch">tap</span> &#9656;</span></div>
+<div id="spkL" class="spk" hidden></div><div id="spkR" class="spk" hidden></div>
+<div id="dialogue" class="box" hidden><div class="name"></div><div class="text"></div><span class="more" aria-hidden="true">&#9660;</span></div>
 <div id="floats"></div>
 <div id="flash"></div>
 <div id="screen"></div>

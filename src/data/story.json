@@ -4,34 +4,34 @@
       "title": "I. The Burning Steading",
       "intro": [
         { "who": "", "text": "Nine winters past, the Valkyrie Gondul rode the storm above Wylfred's steading and bore his father away to the halls of the slain. His mother wasted. His sister starved. Wylfred did not forget." },
-        { "who": "Hel", "text": "Little mortal, thou reekest of grudge. Sweet. Take this plume of my raven, and when thou art weary of fair fighting, give a soul unto me." },
-        { "who": "Wylfred", "text": "I want no gift of thine, Queen of the Cold Hall. I want only the Valkyrie's blood upon the snow." },
-        { "who": "Hel", "text": "Then spill blood enough to feed me, and we shall both be sated. Fall short, and my hounds shall follow thee." },
-        { "who": "Ylva", "text": "Draugr upon the ridge, Wylfred. The dead walk where thy father's hall once stood." }
+        { "who": "Hel", "text": "Little mortal, thou reekest of grudge. Sweet. Take this plume of my raven, and when thou art weary of fair fighting, give a soul unto me.", "mood": "grin" },
+        { "who": "Wylfred", "text": "I want no gift of thine, Queen of the Cold Hall. I want only the Valkyrie's blood upon the snow.", "mood": "angry" },
+        { "who": "Hel", "text": "Then spill blood enough to feed me, and we shall both be sated. Fall short, and my hounds shall follow thee.", "mood": "grin" },
+        { "who": "Ylva", "text": "Draugr upon the ridge, Wylfred. The dead walk where thy father's hall once stood.", "mood": "pained" }
       ],
       "outro": [
-        { "who": "Orm", "text": "The barrow-dead lie still again. Yet I mislike the smell of that feather in thy belt, lad." },
-        { "who": "Wylfred", "text": "Keep thy counsel, old man. It is mine to bear." }
+        { "who": "Orm", "text": "The barrow-dead lie still again. Yet I mislike the smell of that feather in thy belt, lad.", "mood": "angry" },
+        { "who": "Wylfred", "text": "Keep thy counsel, old man. It is mine to bear.", "mood": "pained" }
       ]
     },
     {
       "title": "II. Fen of the Hanged",
       "intro": [
         { "who": "Hild", "text": "Here the jarl hanged his debtors, and the fen keeps them still. Walk soft." },
-        { "who": "Hel", "text": "So many sins unspent, so many throats unopened. Hasten, Wylfred. My hall is hungry." },
-        { "who": "Wylfred", "text": "Forward. Whoever bars the road to the Valkyrie bars it with his life." }
+        { "who": "Hel", "text": "So many sins unspent, so many throats unopened. Hasten, Wylfred. My hall is hungry.", "mood": "grin" },
+        { "who": "Wylfred", "text": "Forward. Whoever bars the road to the Valkyrie bars it with his life.", "mood": "grin" }
       ],
       "outro": [
-        { "who": "Ylva", "text": "Thou didst not look back once, Wylfred. Not at the dead, not at us." },
-        { "who": "Wylfred", "text": "Looking back is what killed my mother." }
+        { "who": "Ylva", "text": "Thou didst not look back once, Wylfred. Not at the dead, not at us.", "mood": "pained" },
+        { "who": "Wylfred", "text": "Looking back is what killed my mother.", "mood": "pained" }
       ]
     },
     {
       "title": "III. Gate of Gjallar",
       "intro": [
         { "who": "", "text": "The bridge to the hall of the slain is roofed in gold and floored with ice. Upon it waits one who once marched beside you." },
-        { "who": "Hel", "text": "Behold, the one thou didst not choose. They have chosen thee as foe. How the threads tangle." },
-        { "who": "Wylfred", "text": "Then let the thread be cut." }
+        { "who": "Hel", "text": "Behold, the one thou didst not choose. They have chosen thee as foe. How the threads tangle.", "mood": "grin" },
+        { "who": "Wylfred", "text": "Then let the thread be cut.", "mood": "angry" }
       ],
       "outro": [
         { "who": "", "text": "The gate stands open. Beyond it, in the hush of falling ash, a winged shape lowers her spear." }

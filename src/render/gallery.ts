@@ -69,7 +69,7 @@ export function gallery() {
   const face = (name: string, cls: ClassId, team: Team) => {
     const label = `${name || CLASSES[cls].name}${team === 'enemy' ? ' (foe)' : ''}`, slug = paintedSlug(name, cls);
     return `<div>${fig(sizes(() => svgPortrait(name, cls, team)), `${label}: procedural SVG`)}${slug
-      ? fig(sizes(() => portrait(name, cls, team)), `painted: portraits/${slug}.jpg`)
+      ? fig(sizes(() => portrait(name, cls, team)), `painted: portraits/${slug}.webp`)
       : fig('<div style="width:220px;height:80px;color:#a8987c;font-size:12px;padding-top:30px">no painted portrait: the game shows the SVG</div>', '')}</div>`;
   };
   const strip: [ClassId, Team, string][] = [...NAMED.slice(0, 5).map(([n, c, t]) => [c, t, n] as [ClassId, Team, string]), ...FOES.map(c => [c, 'enemy', ''] as [ClassId, Team, string])];

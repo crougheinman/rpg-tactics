@@ -7,7 +7,7 @@ export const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
 
 const CAST: Record<string, ClassId> = { Wylfred: 'swordsman', Ylva: 'archer', Orm: 'mage', Hild: 'priest', Bersi: 'knight', Svala: 'mage' };
-const face = (name: string, cls?: ClassId, team?: Unit['team'], seed?: number) => portrait(name, cls ?? CAST[name], team, seed);
+const face = (name: string, cls?: ClassId, team?: Unit['team'], seed?: number, mood?: string) => portrait(name, cls ?? CAST[name], team, seed, mood);
 
 const pips = (n: number, max: number) => Array.from({ length: max }, (_, i) => `<span class="pip${i < n ? ' on' : ''}"></span>`).join('');
 const bar = (v: number, max: number, cls = '') => `<div class="bar ${cls}"><i style="transform:scaleX(${Math.max(0, Math.min(1, v / max))})"></i></div>`;
@@ -104,19 +104,26 @@ const advance = () => new Promise<void>(res => {
 });
 
 /** While talking, body.talking hides the HUD/battle/popups and dims the map (CSS) so only the dialogue box stays lit. */
-export async function dialogue(lines: { who: string; text: string }[]) {
-  const d = $('dialogue');
+export async function dialogue(lines: { who: string; text: string; mood?: string }[]) {
+  const d = $('dialogue'), spk = { L: $('spkL'), R: $('spkR') }, sides = ['L', 'R'] as const;
+  let last: 'L' | 'R' = 'R'; // the first speaker lands on the left
   d.hidden = false;
   document.body.classList.add('talking');
   for (const l of lines) {
-    const p = d.querySelector('.portrait') as HTMLElement;
-    p.hidden = !l.who;
-    p.innerHTML = l.who ? face(l.who) : '';
+    let side = sides.find(s => spk[s].dataset.who === l.who);
+    if (l.who && !side) side = last === 'L' ? 'R' : 'L'; // a new voice answers from the opposite side
+    if (side && l.who) { // (re)draw only when the face changes: same speaker, same mood keeps the image
+      const key = `${l.who}|${l.mood ?? ''}`;
+      if (spk[side].dataset.face !== key) { spk[side].dataset.who = l.who; spk[side].dataset.face = key; spk[side].innerHTML = face(l.who, undefined, undefined, undefined, l.mood); }
+    }
+    if (side) last = side;
+    for (const s of sides) { spk[s].hidden = !l.who || !spk[s].dataset.who; spk[s].classList.toggle('on', s === side); }
     (d.querySelector('.name') as HTMLElement).textContent = l.who;
     (d.querySelector('.text') as HTMLElement).innerHTML = l.who ? esc(l.text) : `<i>${esc(l.text)}</i>`;
     await advance();
   }
-  d.hidden = true;
+  d.hidden = spk.L.hidden = spk.R.hidden = true;
+  for (const s of sides) { delete spk[s].dataset.who; delete spk[s].dataset.face; spk[s].innerHTML = ''; }
   document.body.classList.remove('talking');
 }
 

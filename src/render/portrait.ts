@@ -17,12 +17,24 @@ export const PAINTED = new Map(Object.entries({
   wylfred: 'wylfred', ylva: 'ylva', orm: 'orm', hild: 'hild', bersi: 'bersi', svala: 'svala', hel: 'hel', gondul: 'gondul',
   brute: 'draugr', warlock: 'seidr-witch', skirmisher: 'reaver-archer',
 }));
+/** Mood variants of a painted bust: `<slug>-<mood>.webp` (same crop and size as the neutral one). A line asks for one with `mood`; unknown combos fall back to neutral. */
+export const MOODS = new Set([
+  'wylfred-angry', 'wylfred-grin', 'wylfred-pained', 'wylfred-smile',
+  'ylva-angry', 'ylva-pained', 'ylva-smile',
+  'orm-angry', 'orm-pained', 'orm-smile',
+  'hild-pained', 'hild-smile',
+  'bersi-angry', 'bersi-grin',
+  'svala-angry', 'svala-grin', 'svala-pained',
+  'gondul-angry',
+  'hel-angry', 'hel-grin',
+]);
 export const paintedSlug = (name: string, cls?: ClassId) => PAINTED.get(name.toLowerCase()) ?? (cls && PAINTED.get(cls));
 
 /** Portrait for a character: the painted bust when there is one, else the procedural SVG (named cast and Hel fixed, everyone else varied by `seed`). */
-export function portrait(name: string, cls: ClassId = 'swordsman', team: Team = 'ally', seed = hashStr(name)): string {
-  const slug = paintedSlug(name, cls);
-  if (slug) return `<img class="painted" src="${import.meta.env.BASE_URL}portraits/${slug}.jpg" alt="${name}" draggable="false" decoding="async">`;
+export function portrait(name: string, cls: ClassId = 'swordsman', team: Team = 'ally', seed = hashStr(name), mood = ''): string {
+  let slug = paintedSlug(name, cls);
+  if (slug && MOODS.has(`${slug}-${mood}`)) slug += `-${mood}`;
+  if (slug) return `<img class="painted" src="${import.meta.env.BASE_URL}portraits/${slug}.webp" alt="${name}" draggable="false" decoding="async">`;
   return svgPortrait(name, cls, team, seed);
 }
 
