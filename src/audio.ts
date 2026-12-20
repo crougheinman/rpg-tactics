@@ -9,7 +9,7 @@ const midi = (n: number) => 440 * 2 ** ((n - 69) / 12);
 
 /** Must be called from a user gesture. */
 export function initAudio() {
-  if (ctx) return;
+  if (ctx) { if (ctx.state !== 'running') void ctx.resume(); return; } // mobile browsers suspend audio when the app is backgrounded
   ctx = new AudioContext();
   void ctx.resume(); // created inside the gesture handler, so this is allowed
   master = ctx.createGain();

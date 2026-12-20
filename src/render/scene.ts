@@ -6,6 +6,7 @@ import { ALLY_SPAWN, ENEMY_SPAWN, Grid, Unit, alive, hashStr, neighbours, pathDi
 import { ANIM, Anim, FH, FOOT_X, FRAMES, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, propSprite, unitSheet } from './art';
 import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
+import { nearestWithin, viewScale } from './fit';
 
 const STEP = 0.5; // world height per terrain level
 const FOG = 0x2a2119;
@@ -89,6 +90,9 @@ export class View {
   private selMark: THREE.Group;
   private selTile: number | null = null;
   private selArrow: THREE.Sprite;
+  private pan = new THREE.Vector2(); // touch drag: screen-plane camera offset in world units
+  private cssPerPx = 1; // CSS pixels per buffer pixel (n / devicePixelRatio)
+  private sized = '';
   private flip = false; // true when Q/E turned the view so the sides face the other way: every sheet is mirrored
   private sprites = new Map<string, SpriteEntry>();
   private props: { s: THREE.Sprite; tile: number }[] = [];
@@ -135,7 +139,9 @@ export class View {
     this.selArrow.renderOrder = 6;
     this.selArrow.visible = false;
     this.scene.add(this.selArrow);
+    // window resize covers rotation and most URL-bar changes; the visual viewport catches the rest on mobile browsers
     addEventListener('resize', () => this.resize());
+    visualViewport?.addEventListener('resize', () => this.resize());
     this.resize();
     // Time-based animation with a clamped delta; nothing advances while the tab is hidden, and the clock resets on return.
     let last = performance.now();
@@ -148,9 +154,13 @@ export class View {
     requestAnimationFrame(loop);
   }
 
-  /** Integer upscale n chosen so the view stays ~11 world units tall (the map fills it); the camera then maps exactly 1 buffer pixel to PX. */
+  /** Integer upscale n (see viewScale: the largest that shows the whole map; 3 on a 1280x800 desktop); the camera then maps exactly 1 buffer
+   *  pixel to PX. The real devicePixelRatio keeps n device pixels per buffer pixel, so pixels stay crisp at any DPR. */
   private resize() {
-    const dpr = Math.min(devicePixelRatio, 2), n = Math.max(1, Math.round((innerHeight * dpr * PX) / 11));
+    const dpr = devicePixelRatio || 1, n = viewScale(innerWidth, innerHeight, dpr, 1 / PX), key = `${innerWidth}x${innerHeight}@${dpr}`;
+    if (key === this.sized) return;
+    this.sized = key;
+    this.cssPerPx = n / dpr;
     const bw = Math.ceil((innerWidth * dpr) / n), bh = Math.ceil((innerHeight * dpr) / n); // exact n x n blocks: CSS size = buffer x n (a hair past the window; body clips)
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(bw, bh, false);
@@ -158,6 +168,13 @@ export class View {
     Object.assign(this.camera, { left: (-bw * PX) / 2, right: (bw * PX) / 2, top: (bh * PX) / 2, bottom: (-bh * PX) / 2 });
     this.camera.updateProjectionMatrix();
     if (this.motes) (this.motes.material as THREE.PointsMaterial).size = 2 / this.renderer.getPixelRatio();
+    queueMicrotask(() => this.onViewChange?.());
+  }
+
+  /** Touch drag: slide the camera in the screen plane, a few tiles at most each way. */
+  panBy(dx: number, dy: number) {
+    const k = PX / this.cssPerPx;
+    this.pan.set(Math.max(-5, Math.min(5, this.pan.x - dx * k)), Math.max(-3.5, Math.min(3.5, this.pan.y + dy * k)));
   }
 
   private pos(x: number, y: number) {
@@ -170,6 +187,7 @@ export class View {
     this.sprites.clear();
     this.tiles = []; this.overlays = []; this.props = [];
     this.grid = grid;
+    this.pan.set(0, 0);
     const r = rng(seed), outline = new THREE.MeshBasicMaterial({ color: 0x120c08, side: THREE.BackSide });
     const fillGeo = new THREE.PlaneGeometry(0.9, 0.9), ringGeo = frameGeo(0.46, 0.38), n = grid.w * grid.h;
     // textures: one atlas of tile tops and one of side strips, built once per stage
@@ -303,8 +321,9 @@ export class View {
     if (m.visible) m.position.copy(this.tilePos(i!)).y += 0.03;
   }
 
-  /** Cursor -> tile. Candidates are the first terrain column hit and the tiles of live units whose hit mask (current frame, the figure grown by 2 px) is hit; the tile nearest the camera wins. */
-  pick(cx: number, cy: number): number | null {
+  /** Cursor -> tile. Candidates are the first terrain column hit and the tiles of live units whose hit mask (current frame, the figure grown by 2 px) is hit; the tile nearest the camera wins.
+   *  touch: a finger is wider than a sprite, so when that lands on an empty tile, the unit whose body centre is nearest within a finger radius wins instead. */
+  pick(cx: number, cy: number, touch = false): number | null {
     if (!this.grid) return null;
     const r = this.renderer.domElement.getBoundingClientRect();
     this.raycaster.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), this.camera);
@@ -320,18 +339,25 @@ export class View {
       const x = e.frame * FW + Math.min(FW - 1, Math.floor((this.flip ? 1 - h.uv.x : h.uv.x) * FW)), y = Math.min(FH - 1, Math.floor((1 - h.uv.y) * FH));
       if (e.sheet.hit[y * FW * FRAMES + x]) cands.push({ tile, depth: depth(tile) }); // the figure plus a 2 px margin, not the empty quad
     }
-    return pickNearest(cands);
+    const t = pickNearest(cands);
+    if (!touch || (t !== null && live.some(e => e.unit.y * this.grid.w + e.unit.x === t))) return t;
+    // ponytail: radius 16-24 CSS px around the body centre; a tap on the near half of a tile beside a unit can go to the unit
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const bodies = live.map(e => ({ tile: e.unit.y * this.grid.w + e.unit.x, ...this.toScreen(e.s.position.clone().addScaledVector(up, 13 * PX)) }));
+    return nearestWithin(cx, cy, bodies, Math.min(24, Math.max(16, 16 * this.cssPerPx))) ?? t;
   }
 
   rotate(dir: number) { this.yawTarget += (dir * Math.PI) / 2; }
-  /** Called once when a Q/E turn has settled (main re-picks the tile under the cursor). */
-  onTurned?: () => void;
+  /** Called once when a Q/E turn has settled and after a resize (main re-picks the tile under the cursor). */
+  onViewChange?: () => void;
   shake(t = 0.25) { this.shakeT = Math.max(this.shakeT, t); }
 
   /** Screen position of a unit's head, for DOM popups. */
   screenOf(u: Unit) {
     const p = (this.sprites.get(u.id)?.s.position ?? this.pos(u.x, u.y)).clone();
-    p.addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion), HEAD);
+    return this.toScreen(p.addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion), HEAD));
+  }
+  private toScreen(p: THREE.Vector3) {
     p.project(this.camera);
     const r = this.renderer.domElement.getBoundingClientRect();
     return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
@@ -364,11 +390,12 @@ export class View {
     const turning = this.yaw !== this.yawTarget;
     this.yaw += (this.yawTarget - this.yaw) * (1 - Math.exp(-dt * 10));
     if (Math.abs(this.yawTarget - this.yaw) < 1e-4) this.yaw = this.yawTarget;
-    if (turning && this.yaw === this.yawTarget) queueMicrotask(() => this.onTurned?.()); // after this frame's camera update
+    if (turning && this.yaw === this.yawTarget) queueMicrotask(() => this.onViewChange?.()); // after this frame's camera update
     this.shakeT = Math.max(0, this.shakeT - dt);
     const sh = this.shakeT * 0.6;
     this.camera.position.set(Math.sin(this.yaw) * 20 + (Math.random() - 0.5) * sh, 16 + (Math.random() - 0.5) * sh, Math.cos(this.yaw) * 20);
     this.camera.lookAt(0, 1, 0);
+    this.camera.translateX(this.pan.x).translateY(this.pan.y);
     const pulse = 0.75 + 0.25 * Math.sin(this.time * 4);
     for (const o of this.overlays) if (o.fill.visible) (o.fill.material as THREE.MeshBasicMaterial).opacity = o.base * pulse;
     (this.hoverMark.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.7 + 0.3 * pulse;

@@ -22,16 +22,19 @@ export function hud(s: Stage, plumeUses: number) {
 
 const badges = (u: Unit) => statusTags(u).map(t => `<span class="badge ${t.slice(0, 3).toLowerCase()}">${t}</span>`).join('');
 
-/** Small tooltip that follows the cursor (moved with transform, not layout props). */
-export function tip(html: string | null, x = 0, y = 0) {
+/** Small tooltip that follows the cursor (moved with transform, not layout props). finger: (x, y) is the tapped unit's head, so clear the
+ *  finger: sit below its feet, or over its head near the bottom edge. */
+export function tip(html: string | null, x = 0, y = 0, finger = false) {
   const t = $('tip');
   t.hidden = !html;
   if (!html) return;
   t.innerHTML = html;
-  placeTip(x, y);
+  placeTip(x, y, finger);
 }
-export const placeTip = (x: number, y: number) => {
-  $('tip').style.transform = `translate(${Math.min(x + 16, innerWidth - 250)}px, ${Math.min(y + 16, innerHeight - 130)}px)`;
+export const placeTip = (x: number, y: number, finger = false) => {
+  const t = $('tip'), h = finger ? t.offsetHeight : 0, below = y + 44;
+  const top = !finger ? Math.min(y + 16, innerHeight - 130) : below + h <= innerHeight - 8 ? below : Math.max(8, y - h - 12);
+  t.style.transform = `translate(${Math.max(4, Math.min(x + 16, innerWidth - 250))}px, ${top}px)`;
 };
 
 export const tipHtml = (u: Unit, height: number, preview?: string) =>
@@ -90,19 +93,21 @@ export function float(p: { x: number; y: number }, text: string, cls = '') {
   setTimeout(() => d.remove(), 950);
 }
 
-/** Wait for click / Space / Enter. */
+/** Wait for click / tap (on the box or the dimmed screen around it) / Space / Enter. */
 const advance = () => new Promise<void>(res => {
   const done = (e: Event) => {
     if (e instanceof KeyboardEvent && !['Space', 'Enter'].includes(e.code)) return;
-    removeEventListener('keydown', done); $('dialogue').removeEventListener('click', done);
+    removeEventListener('keydown', done); $('dialogue').removeEventListener('click', done); $('dim').removeEventListener('click', done);
     res();
   };
-  setTimeout(() => { addEventListener('keydown', done); $('dialogue').addEventListener('click', done); }, 150);
+  setTimeout(() => { addEventListener('keydown', done); $('dialogue').addEventListener('click', done); $('dim').addEventListener('click', done); }, 150);
 });
 
+/** While talking, body.talking hides the HUD/battle/popups and dims the map (CSS) so only the dialogue box stays lit. */
 export async function dialogue(lines: { who: string; text: string }[]) {
   const d = $('dialogue');
   d.hidden = false;
+  document.body.classList.add('talking');
   for (const l of lines) {
     const p = d.querySelector('.portrait') as HTMLElement;
     p.hidden = !l.who;
@@ -112,6 +117,7 @@ export async function dialogue(lines: { who: string; text: string }[]) {
     await advance();
   }
   d.hidden = true;
+  document.body.classList.remove('talking');
 }
 
 /** Full-screen card with buttons; resolves with the chosen value. */
@@ -137,9 +143,16 @@ export function openBattle(bp: BattlePhase, onPress: (id: string) => void, onCru
   b.innerHTML = `<div><b id="bTarget"></b></div><div class="bar timer"><i id="bTime"></i></div>
     <div class="chain" id="bChain"></div><div>Soul Crush ${bar(bp.gauge, GAUGE_MAX, 'crush')}</div>
     <div class="units">${bp.allies.map((a, i) => `<button class="ub" data-id="${a.id}"><kbd>${i + 1}</kbd> ${esc(a.name)}<br/><span></span></button>`).join('')}</div>
-    <button id="crush" disabled>SOUL CRUSH (Space)</button>`;
-  b.querySelectorAll<HTMLButtonElement>('.ub').forEach(el => (el.onclick = () => onPress(el.dataset.id!)));
-  ($('crush') as HTMLButtonElement).onclick = onCrush;
+    <button id="crush" disabled>SOUL CRUSH<span class="key"> (Space)</span></button>`;
+  b.querySelectorAll<HTMLButtonElement>('.ub').forEach(el => press(el, () => onPress(el.dataset.id!)));
+  press($('crush') as HTMLButtonElement, onCrush);
+}
+
+/** Timed buttons: a finger or pen fires on touch-down (no wait for the lift); the click that follows it is swallowed. A mouse still fires on click. */
+function press(el: HTMLButtonElement, fn: () => void) {
+  let downAt = -1e9;
+  el.onpointerdown = e => { if (e.pointerType !== 'mouse' && !el.disabled) { downAt = performance.now(); fn(); } };
+  el.onclick = () => { if (performance.now() - downAt > 700) fn(); };
 }
 
 export function renderBattle(bp: BattlePhase, t: number) {

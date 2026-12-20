@@ -2,13 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Plume of the Cold Hall</title>
 <style>
   :root { --ink: #e9dcc3; --dim: #a8987c; --gold: #d8b25a; --blood: #a8322a; --bg: rgba(22, 16, 11, .86); --line: #6a5438; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #1a130d; color: var(--ink);
-    font: 14px/1.4 Georgia, "Palatino Linotype", "Book Antiqua", serif; user-select: none; }
+    font: 14px/1.4 Georgia, "Palatino Linotype", "Book Antiqua", serif; user-select: none; -webkit-user-select: none;
+    touch-action: none; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+  body { position: fixed; inset: 0; } /* tracks the dynamic viewport (mobile URL bar), no page scroll or pull-to-refresh */
   canvas { display: block; }
   .box { background: var(--bg); border: 1px solid var(--line); box-shadow: 0 0 0 1px #000, 0 6px 20px #000a; padding: 10px 12px; }
   button { font: inherit; color: var(--ink); background: linear-gradient(#4a3826, #2c2117); border: 1px solid var(--line);
@@ -34,7 +36,7 @@
   #actions { left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; }
   #log { left: 12px; bottom: 12px; width: 330px; font-size: 12px; color: var(--dim); max-height: 140px; overflow: hidden; }
   #help { right: 12px; bottom: 12px; font-size: 11px; color: var(--dim); text-align: right; }
-  #banner { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: 42px; letter-spacing: .2em;
+  #banner { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: clamp(24px, 7vw, 42px); letter-spacing: .2em;
     color: var(--gold); text-shadow: 0 2px 0 #000, 0 0 30px #000; pointer-events: none; opacity: 0; }
   #banner.show { animation: banner 1.6s ease-out; }
   @keyframes banner { 0% { opacity: 0; transform: scale(1.3); } 20%, 70% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
@@ -53,10 +55,10 @@
   img.painted { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; image-rendering: auto; }
   #dialogue .name { color: var(--gold); font-weight: bold; letter-spacing: .08em; }
   #dialogue .more { position: absolute; right: 10px; bottom: 6px; color: var(--dim); font-size: 11px; }
-  #screen { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  #screen { position: absolute; inset: 0; display: flex; overflow-y: auto; touch-action: pan-y;
     background: radial-gradient(#2a1f15ee, #0b0806f8); text-align: center; }
-  #screen .inner { max-width: 620px; padding: 24px; }
-  #screen h1 { font-size: 44px; letter-spacing: .15em; color: var(--gold); margin: 0 0 8px; font-weight: normal; }
+  #screen .inner { max-width: 620px; padding: 24px; margin: auto; } /* margin:auto centres yet scrolls from the top when it overflows */
+  #screen h1 { font-size: clamp(26px, 8vw, 44px); letter-spacing: .15em; color: var(--gold); margin: 0 0 8px; font-weight: normal; }
   #screen h2 { color: var(--gold); font-weight: normal; letter-spacing: .1em; }
   #screen p { color: var(--ink); white-space: pre-line; }
   #screen .btns { display: flex; gap: 12px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
@@ -70,6 +72,83 @@
   #flash.go { animation: flash .6s ease-out; }
   @keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
   [hidden] { display: none !important; }
+  .touch { display: none; }
+
+  /* Conversation: the HUD, battle panel and popups step back and the map dims; only the dialogue box stays lit. */
+  #hud, #battle, #floats { transition: opacity .25s ease-out, visibility .25s; }
+  #dim { position: absolute; inset: 0; background: rgba(10, 7, 4, .7); opacity: 0; pointer-events: none; transition: opacity .3s ease-out; }
+  body.talking #dim { opacity: 1; pointer-events: auto; cursor: pointer; }
+  body.talking :is(#hud, #battle, #floats) { opacity: 0; visibility: hidden; }
+
+  /* Touch screens and windows under 1100 px (where the centred desktop bar would run into the log): bottom-right action grid,
+     44 px targets, notch-safe edges. Key hints go under 900 px; on-screen hotkeys (turn, mute, back) replace the help under 760 px. */
+  @media (pointer: coarse), (max-width: 760px) {
+    .touch { display: revert; }
+    #help { display: none; }
+  }
+  @media (pointer: coarse), (max-width: 900px) {
+    .key, #battle kbd { display: none; }
+  }
+  @media (pointer: coarse), (max-width: 1100px) {
+    #help { right: max(12px, env(safe-area-inset-right)); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 52px); }
+    body:has(#battle:not([hidden])) :is(#actions, #log, #tip) { visibility: hidden; } /* the battle sheet sits over the bottom bar */
+    button { min-height: 44px; min-width: 44px; touch-action: manipulation; }
+    #top { left: max(12px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); }
+    #panel { right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); }
+    #panel .info, #tip, #log { font-size: 14px; }
+    #log { left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); width: min(330px, 40vw); max-height: calc(5 * 1.4em + 20px); }
+    #actions { left: auto; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); transform: none;
+      display: grid; grid-template-columns: repeat(4, auto); gap: 6px; }
+    #battle { bottom: max(8px, env(safe-area-inset-bottom)); width: min(620px, calc(100% - 16px)); }
+    #battle .units { flex-wrap: wrap; }
+    #battle .ub { flex: 1 1 96px; max-width: 160px; min-height: 56px; }
+    #crush { width: 100%; min-height: 48px; }
+    #dialogue { bottom: max(12px, env(safe-area-inset-bottom)); font-size: 15px; max-height: calc(100% - 24px); overflow-y: auto; touch-action: pan-y; }
+    #screen .inner { padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+    #screen .btns button { min-width: min(180px, 100%); min-height: 48px; }
+  }
+
+  /* Phones: the HUD becomes a grid over the map (pointer-events pass through its empty middle to the canvas). */
+  @media (max-width: 640px) and (orientation: portrait), (max-height: 500px) and (orientation: landscape) {
+    #hud { position: fixed; inset: 0; display: grid; gap: 8px; pointer-events: none;
+      padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+    #hud > * { position: static; width: auto; pointer-events: auto; transform: none; }
+    .key, #help { display: none; }
+    #hud > #tip { position: absolute; pointer-events: none; width: min(230px, calc(100% - 16px)); }
+    #top { padding: 6px 10px; }
+    #panel { padding: 6px 10px; }
+    #panel .portrait { width: 56px; height: 56px; }
+    #log { pointer-events: none; max-height: none; padding: 6px 10px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
+    #log:empty { display: none; }
+    #actions button { padding: 4px 6px; }
+    #dialogue { gap: 10px; min-height: 0; padding: 8px 10px 18px; }
+    #dialogue .portrait { width: 72px; height: 72px; }
+  }
+  @media (max-width: 640px) and (orientation: portrait) {
+    #hud { grid-template-rows: auto auto 1fr auto auto; }
+    #top { grid-row: 1; } #panel { grid-row: 2; } #log { grid-row: 4; } #actions { grid-row: 5; grid-template-columns: repeat(4, 1fr); }
+  }
+  @media (max-width: 640px) and (orientation: portrait) and (max-height: 700px) {
+    #top small { display: none; }
+    #log { -webkit-line-clamp: 2; line-clamp: 2; }
+    #panel .portrait { width: 48px; height: 48px; }
+  }
+  @media (max-height: 500px) and (orientation: landscape) {
+    /* corners only: the map diamond leaves them free. Actions: 4 x 2 short labels bottom-right. */
+    #hud { grid-template-columns: minmax(0, 200px) 1fr minmax(0, 230px); grid-template-rows: auto 1fr auto; align-items: end; }
+    #top { grid-area: 1 / 1; align-self: start; } #panel { grid-area: 1 / 3; align-self: start; } #log { grid-area: 3 / 1; }
+    #actions { grid-area: 3 / 2 / 4 / 4; justify-self: end; grid-template-columns: repeat(4, auto); }
+    .long { display: none; }
+    #panel .portrait { width: 48px; height: 48px; }
+    /* battle sheet in two columns (target, timer, chain, gauge | unit buttons, Soul Crush) so the map stays visible above it */
+    #battle { padding: 6px 10px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); column-gap: 10px; align-items: center; }
+    #battle > :nth-child(-n+4) { grid-column: 1; }
+    #battle .chain { font-size: 22px; height: 26px; }
+    #battle .units { grid-column: 2; grid-row: 1 / 4; margin-top: 0; gap: 6px; }
+    #battle .ub { flex-basis: 64px; min-height: 48px; padding: 4px; }
+    #crush { grid-column: 2; grid-row: 4; margin-top: 6px; min-height: 44px; }
+    #dialogue .portrait { width: 60px; height: 60px; }
+  }
 </style>
 </head>
 <body>
@@ -79,17 +158,22 @@
   <div id="panel" class="box" hidden><div class="portrait"></div><div class="info"></div></div>
   <div id="log" class="box"></div>
   <div id="actions">
-    <button id="btnWait">Wait (W)</button>
-    <button id="btnVenom">Venom Arrow (V)</button>
-    <button id="btnPlume">Destiny Plume (P)</button>
-    <button id="btnEnd">End Turn (Enter)</button>
+    <button id="btnRotL" class="touch" aria-label="Rotate view left">&#8634; Turn</button>
+    <button id="btnRotR" class="touch" aria-label="Rotate view right">Turn &#8635;</button>
+    <button id="btnMute" class="touch" aria-pressed="false">Mute</button>
+    <button id="btnCancel" class="touch">Back</button>
+    <button id="btnWait">Wait<span class="key"> (W)</span></button>
+    <button id="btnVenom">Venom<span class="long"> Arrow</span><span class="key"> (V)</span></button>
+    <button id="btnPlume"><span class="long">Destiny </span>Plume<span class="key"> (P)</span></button>
+    <button id="btnEnd">End<span class="long"> Turn</span><span class="key"> (Enter)</span></button>
   </div>
   <div id="help">Click unit &rarr; tile to move &rarr; enemy to attack<br/>High ground: &plusmn;15% damage, archers +1 range from 2 up<br/>Q/E rotate &middot; Esc cancel &middot; M mute</div>
   <div id="tip" class="box" hidden></div>
 </div>
 <div id="battle" class="box" hidden></div>
 <div id="banner"></div>
-<div id="dialogue" class="box" hidden><div class="portrait"></div><div><div class="name"></div><div class="text"></div></div><span class="more">click / space &#9656;</span></div>
+<div id="dim"></div>
+<div id="dialogue" class="box" hidden><div class="portrait"></div><div><div class="name"></div><div class="text"></div></div><span class="more"><span class="key">click / space</span><span class="touch">tap</span> &#9656;</span></div>
 <div id="floats"></div>
 <div id="flash"></div>
 <div id="screen"></div>
