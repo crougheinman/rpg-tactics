@@ -11,7 +11,8 @@
       ],
       "outro": [
         { "who": "Orm", "text": "The barrow-dead lie still again. Yet I mislike the smell of that feather in thy belt, lad.", "mood": "angry" },
-        { "who": "Wylfred", "text": "Keep thy counsel, old man. It is mine to bear.", "mood": "pained" }
+        { "who": "Wylfred", "text": "Keep thy counsel, old man. It is mine to bear.", "mood": "pained" },
+        { "who": "Orm", "text": "Aye, bear it. But a fire burns longer when more hands feed it, lad.", "mood": "smile" }
       ]
     },
     {
@@ -19,11 +20,14 @@
       "intro": [
         { "who": "Hild", "text": "Here the jarl hanged his debtors, and the fen keeps them still. Walk soft." },
         { "who": "Hel", "text": "So many sins unspent, so many throats unopened. Hasten, Wylfred. My hall is hungry.", "mood": "grin" },
-        { "who": "Wylfred", "text": "Forward. Whoever bars the road to the Valkyrie bars it with his life.", "mood": "grin" }
+        { "who": "Wylfred", "text": "Forward. Whoever bars the road to the Valkyrie bars it with his life.", "mood": "grin" },
+        { "who": "Ylva", "text": "Spoken like thy father's son. Lead on, Wylfred; we are at thy back.", "mood": "smile" }
       ],
       "outro": [
         { "who": "Ylva", "text": "Thou didst not look back once, Wylfred. Not at the dead, not at us.", "mood": "pained" },
-        { "who": "Wylfred", "text": "Looking back is what killed my mother.", "mood": "pained" }
+        { "who": "Wylfred", "text": "Looking back is what killed my mother.", "mood": "pained" },
+        { "who": "Hild", "text": "Then we shall look back for thee. Someone ought to.", "mood": "smile" },
+        { "who": "Wylfred", "text": "...Then keep close, and tell me what thou seest.", "mood": "smile" }
       ]
     },
     {
