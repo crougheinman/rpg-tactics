@@ -10,11 +10,12 @@ describe('painted portraits', () => {
 
   it('cast on either team and foe classes get the image; everyone else keeps the SVG', () => {
     for (const [name, cls, team] of [['Wylfred', 'swordsman', 'ally'], ['hel', undefined, undefined], ['Svala', 'mage', 'enemy'], ['Bersi', 'knight', 'enemy'],
-      ['Gondul', 'knight', 'enemy'], ['Draugr', 'brute', 'enemy'], ['Seidr Witch', 'warlock', 'enemy']] as const)
+      ['Gondul', 'knight', 'enemy'], ['Draugr', 'brute', 'enemy'], ['Seidr Witch', 'warlock', 'enemy'], ['Reaver Archer', 'skirmisher', 'enemy']] as const)
       expect(portrait(name, cls, team)).toMatch(/^<img [^>]*src="\/portraits\/[a-z-]+\.jpg"/);
     expect(portrait('Draugr', 'brute', 'enemy')).toContain('draugr.jpg');
     expect(portrait('Seidr Witch', 'warlock', 'enemy')).toContain('seidr-witch.jpg');
-    for (const [name, cls] of [['Reaver Archer', 'skirmisher'], ['Hel-Hound', 'stalker'], ['Swordsman', 'swordsman']] as const)
+    expect(portrait('Reaver Archer', 'skirmisher', 'enemy')).toContain('reaver-archer.jpg');
+    for (const [name, cls] of [['Hel-Hound', 'stalker'], ['Swordsman', 'swordsman']] as const)
       expect(portrait(name, cls, 'enemy')).toMatch(/^<svg/);
   });
 });

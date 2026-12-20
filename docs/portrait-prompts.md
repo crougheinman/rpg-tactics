@@ -1,6 +1,6 @@
 # Portrait prompts (Gemini "Nano Banana")
 
-The 10 dialogue portraits in `public/portraits/` were generated with Gemini's image model (Nano Banana) from the prompts below, on 2026-12-20, then resized to 384x384 JPEG. Colours (hair, eyes, cloth) match each character's `CAST` look in `src/render/art.ts` so the pixel sprite and the portrait agree. Reaver Archer (prompt 10) was not generated yet: that foe still uses the procedural SVG portrait.
+The 11 dialogue portraits in `public/portraits/` were generated with Gemini's image model (Nano Banana) from the prompts below, on 2026-12-20, then resized to 384x384 JPEG. Colours (hair, eyes, cloth) match each character's `CAST` look in `src/render/art.ts` so the pixel sprite and the portrait agree.
 
 Tips that worked: generate Wylfred first and keep the rest in the same chat ("same art style, line weight and shading as the previous image"); upload the best result as a reference if a face drifts.
 
@@ -25,5 +25,5 @@ High-fantasy JRPG character portrait, 2000s-era anime illustration, medieval Nor
 ## Generic enemies
 
 9. **Draugr**: `[STYLE] A draugr, undead Norse warrior of the barrows, gaunt grey-green rotting skin, hollow cheeks, pale glowing blue eyes, tattered dark cloth, a rusted horned iron helm with chipped edges, a rough bone-and-iron collar, frost on the metal. Menacing, silent, hollow expression.`
-10. **Reaver Archer** (not generated yet): `[STYLE] A reaver archer, ruthless raider, lean hard face half-covered by a torn crimson cloth mask, deep crimson hood, narrow dark eyes, tanned skin with a fresh scar, dark leather armor with iron studs and a tooth-and-bone necklace, a bowstring across the chest. Cold, cruel expression.`
+10. **Reaver Archer**: `[STYLE] A reaver archer, ruthless raider, lean hard face half-covered by a torn crimson cloth mask, deep crimson hood, narrow dark eyes, tanned skin with a fresh scar, dark leather armor with iron studs and a tooth-and-bone necklace, a bowstring across the chest. Cold, cruel expression.`
 11. **Seidr Witch**: `[STYLE] A seidr witch, sinister sorceress of the fens, pale skin, glowing toxic-green eyes, long dark plum hair tangled with bone beads, a curved horned headdress of black iron and bone, deep plum robes with dark green trim, faint green poison vapour curling near her lips. Wicked, hungry smile.`

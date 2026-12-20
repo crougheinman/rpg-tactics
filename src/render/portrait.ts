@@ -15,7 +15,7 @@ const EYE = 'M-5 .5Q0-4 5-1.2Q4.4 3.8 0 4Q-3.4 3.8-5 .5Z';
  *  Keys: lower-case cast names (either team keeps its own face), then foe classes for unnamed units. */
 export const PAINTED = new Map(Object.entries({
   wylfred: 'wylfred', ylva: 'ylva', orm: 'orm', hild: 'hild', bersi: 'bersi', svala: 'svala', hel: 'hel', gondul: 'gondul',
-  brute: 'draugr', warlock: 'seidr-witch',
+  brute: 'draugr', warlock: 'seidr-witch', skirmisher: 'reaver-archer',
 }));
 export const paintedSlug = (name: string, cls?: ClassId) => PAINTED.get(name.toLowerCase()) ?? (cls && PAINTED.get(cls));
 
