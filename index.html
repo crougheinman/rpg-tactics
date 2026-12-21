@@ -83,10 +83,12 @@
   #flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
   #flash.go { animation: flash 1s steps(30); }
   @keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
-  /* Stage-1 tips: a quiet strip under the top bar; clicks pass through everywhere except its own button */
-  #coach { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); width: min(440px, calc(100vw - 620px)); min-width: 260px; display: flex; gap: 10px; align-items: flex-start;
+  /* Training lessons: a quiet strip under the top bar; clicks pass through everywhere except its own button */
+  #coach { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); width: min(520px, calc(100vw - 620px)); min-width: 300px; display: flex; flex-direction: column; gap: 6px;
     font-size: 13px; line-height: 1.4; border-color: var(--gold); pointer-events: none; z-index: 3; }
-  #coach button { pointer-events: auto; flex: none; font-size: 11px; padding: 3px 8px; min-height: 0; }
+  #coach .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  #coach .n { color: var(--dim); }
+  #coach button { pointer-events: auto; font-size: 11px; padding: 3px 8px; min-height: 0; margin-left: 6px; }
   body.talking #coach { display: none; }
   body:has(#battle:not([hidden])) #coach { display: none; }
   [hidden] { display: none !important; }
@@ -188,7 +190,7 @@
   <div id="help">Click unit &rarr; tile to move &rarr; enemy to attack<br/>High ground: &plusmn;15% damage, archers +1 range from 2 up<br/>Q/E rotate &middot; Esc cancel &middot; M mute</div>
   <div id="tip" class="box" hidden></div>
 </div>
-<div id="coach" class="box" hidden><span class="t"></span><button id="coachSkip">Skip tips</button></div>
+<div id="coach" class="box" hidden><div class="t"></div><div class="row"><small class="n"></small><span><button id="coachNext">Next</button><button id="coachSkip">Skip training</button></span></div></div>
 <div id="battle" class="box" hidden></div>
 <div id="banner"></div>
 <div id="dim"></div>

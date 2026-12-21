@@ -67,12 +67,14 @@ export function log(msg: string) {
   while (l.children.length > 7) l.lastChild!.remove();
 }
 
-/** The stage-1 tip strip; null hides it. */
-export function coach(text: string | null, onSkip?: () => void) {
+/** The training lesson strip; null hides it. */
+export function coach(text: string | null, step = '', onNext?: () => void, onSkip?: () => void) {
   const c = $('coach');
   c.hidden = !text;
   if (!text) return;
   (c.querySelector('.t') as HTMLElement).textContent = text;
+  (c.querySelector('.n') as HTMLElement).textContent = `Lesson ${step}`;
+  ($('coachNext') as HTMLButtonElement).onclick = () => onNext?.();
   ($('coachSkip') as HTMLButtonElement).onclick = () => onSkip?.();
 }
 

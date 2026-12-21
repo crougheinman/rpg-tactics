@@ -2,7 +2,7 @@
 import { initAudio, setMood, sfx, toggleMute } from './audio';
 import { BattlePhase, Hit } from './core/battle';
 import * as G from './core/game';
-import { TIPS, Tutorial } from './core/tutorial';
+import { BATTLE_PAGES, Ev, Training, markTrainingDone, pick, trainingDone } from './core/tutorial';
 import story from './data/story.json';
 import { IMPACT_MS, Mark, View } from './render/scene';
 import * as UI from './ui/ui';
@@ -11,7 +11,6 @@ const SAVE = 'plume-tactics-save';
 const view = new View(UI.$('view'));
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const frame = () => new Promise(r => requestAnimationFrame(r));
-const tut = new Tutorial(localStorage);
 const load = (): G.Campaign | null => JSON.parse(localStorage.getItem(SAVE) ?? 'null');
 
 // Visible-time clock: a hidden tab contributes nothing and one frame never counts for more than 100 ms.
@@ -32,6 +31,8 @@ let hovered: number | null = null, mouse = { x: 0, y: 0 };
 let touch = matchMedia('(pointer: coarse)').matches; // last pointer was a finger: no hover, taps inspect first
 let battleKeys: ((e: KeyboardEvent) => void) | null = null;
 let stageDone: ((r: 'win' | 'lose') => void) | null = null;
+let train: Training | null = null; // set while the training grounds are running
+let trainSkipped = false;
 
 const W = () => s.grid.w;
 const unitAt = (i: number) => s.units.find(u => G.alive(u) && G.idx(s.grid, u.x, u.y) === i);
@@ -50,9 +51,14 @@ function preview(a: G.Unit, t: G.Unit) {
 }
 
 function coach() {
-  const foe = !!sel && !sel.acted && s.units.some(u => u.team === 'enemy' && G.alive(u) && G.inRange(s.grid, sel!, u));
-  const t = mode === 'idle' ? tut.tip({ stage: c.stage, sel: !!sel, moved: !!sel?.moved, acted: !!sel?.acted, foeInRange: foe }) : null;
-  UI.coach(t && (touch ? TIPS[t].touch : TIPS[t].pc), () => { tut.skip(); coach(); });
+  const l = train && mode === 'idle' ? train.current : null;
+  UI.coach(l && pick(l.text, touch), train?.step, () => { train?.next(); coach(); }, skipTraining);
+}
+/** A game event for the training lessons (no-op outside training). */
+const ev = (e: Ev) => { if (train?.event(e)) coach(); };
+function skipTraining() {
+  trainSkipped = true;
+  if (stageDone) { const done = stageDone; stageDone = null; mode = 'busy'; done('win'); }
 }
 
 function refresh() {
@@ -60,6 +66,7 @@ function refresh() {
   UI.hud(s, c.plumeUses);
   coach();
   const h = hovered !== null ? unitAt(hovered) : undefined;
+  if (h?.team === 'enemy' && !sel) ev('inspect');
   UI.unitPanel(h ?? sel);
   const m = new Map<number, Mark>();
   if (sel) {
@@ -118,6 +125,7 @@ function click(i: number) {
         setTimeout(() => { UI.float(view.screenOf(u), `${dmg}`); sfx('hit'); view.shake(0.12); }, IMPACT_MS); // when the blow lands
         UI.log(`${sel.name} looses a Venom Arrow at ${u.name} for ${dmg}${u.poison ? '; poison takes hold' : ''}.`);
         if (!G.alive(u)) { sfx('death'); UI.log(`${u.name} is slain.`); }
+        ev('venom');
         return afterAction();
       }
     }
@@ -131,15 +139,16 @@ function click(i: number) {
       view.strike(sel.id);
       setTimeout(() => { UI.float(view.screenOf(u), `+${amt}`, 'heal'); sfx('heal'); }, IMPACT_MS);
       UI.log(`${sel.name} mends ${u.name} for ${amt}.`);
+      ev('heal');
       return afterAction();
     }
   }
-  if (u?.team === 'ally' && !u.acted) { sel = u; origin = null; sfx('click'); return refresh(); }
+  if (u?.team === 'ally' && !u.acted) { sel = u; origin = null; sfx('click'); ev('select'); return refresh(); }
   if (sel && !sel.moved && !u && G.moveRange(s.grid, s.units, sel).has(i)) {
     origin = { x: sel.x, y: sel.y };
     sel.x = i % W(); sel.y = Math.floor(i / W());
     sel.moved = true;
-    view.sync(); sfx('click');
+    view.sync(); sfx('click'); ev('move');
     return refresh();
   }
   sel = null;
@@ -174,7 +183,7 @@ async function plume() {
     [{ label: 'Do it', value: 'y' }, { label: 'Not yet', value: 'n' }]);
   mode = 'idle';
   if (ok !== 'y' || !G.usePlume(c, s, u)) return refresh();
-  sfx('plume'); UI.flash('#b04aff'); UI.banner('DESTINY PLUME');
+  sfx('plume'); UI.flash('#b04aff'); UI.banner('DESTINY PLUME'); ev('plume');
   UI.log(`${u.name} is bound by the plume. Their fate is sealed.`);
   refresh();
 }
@@ -184,7 +193,10 @@ async function battle(leader: G.Unit, target: G.Unit) {
   aim = null;
   UI.tip(null);
   refresh();
-  if (tut.battle(c.stage)) await UI.dialogue([{ who: '', text: touch ? TIPS.battle.touch : TIPS.battle.pc }]);
+  if (train) {
+    if (!train.battleSeen) { train.battleSeen = true; await UI.dialogue(BATTLE_PAGES.map(text => ({ who: '', text: pick(text, touch) }))); }
+    ev('battle');
+  }
   const bp = new BattlePhase(s, target, leader), team = bp.allies;
   let t = 0; // visible seconds since the phase opened; pauses while the tab is hidden
   visibleDt();
@@ -206,7 +218,7 @@ async function battle(leader: G.Unit, target: G.Unit) {
     if (h && G.CLASSES[u.cls].skill === 'spell' && ap) UI.log(`${u.name} burns ${ap} AP on a spell.`);
     onHit(h);
   };
-  const crush = () => onHit(bp.soulCrush(t));
+  const crush = () => { const h = bp.soulCrush(t); onHit(h); if (h) ev('crush'); };
   battleKeys = e => {
     const n = Number(e.key);
     if (n >= 1 && n <= team.length) press(team[n - 1].id);
@@ -234,6 +246,7 @@ async function battle(leader: G.Unit, target: G.Unit) {
 async function endTurn() {
   if (mode !== 'idle') return;
   mode = 'busy'; sel = null; origin = null; aim = null;
+  ev('endturn');
   logTicks(G.beginEnemyPhase(s));
   refresh();
   UI.banner('ENEMY PHASE');
@@ -323,6 +336,51 @@ async function campaign() {
   }
 }
 
+/** The training grounds: a scripted fight on its own map with a throwaway band (the real campaign and save are never touched). */
+async function training() {
+  const real = c;
+  c = G.newCampaign();
+  trainSkipped = false;
+  for (;;) {
+    s = G.createTraining();
+    train = new Training(s);
+    sel = null; aim = null; hovered = null; mode = 'busy';
+    view.build(s.grid, s.units, G.TRAINING_SEED, 0);
+    setMood(0);
+    UI.$('hud').hidden = false;
+    UI.$('log').innerHTML = '';
+    refresh();
+    UI.banner('TRAINING GROUNDS');
+    await sleep(1200);
+    await UI.dialogue([
+      { who: '', text: 'Before the real war, a quiet yard. Four sparring partners, three weak foes, and every rule you will need.' },
+      { who: '', text: 'Follow the lesson strip at the top. It waits for you: nothing here is timed except the battle phase, and nobody is lost for good.' },
+    ]);
+    const result = new Promise<'win' | 'lose'>(r => (stageDone = r));
+    UI.banner('ALLY PHASE');
+    mode = 'idle';
+    refresh();
+    const r = await result;
+    if (r === 'lose') {
+      await sleep(900);
+      await UI.screen('<h2>The yard is lost</h2><p>Wylfred or the whole band fell. No harm done: nothing here counts.</p>', [{ label: 'Try again', value: '' }]);
+      continue;
+    }
+    break;
+  }
+  train = null;
+  UI.coach(null);
+  if (!trainSkipped) {
+    UI.banner('TRAINING COMPLETE');
+    await sleep(1200);
+    await UI.screen(`<h2>Training complete</h2><p>You know the whole loop: look, move, strike together, heal, poison, crush, and the price of the plume.</p>
+      <small>The war begins now. Replay this from the title screen any time.</small>`, [{ label: 'Begin the war', value: '' }]);
+  }
+  markTrainingDone(localStorage);
+  UI.$('hud').hidden = true;
+  c = real;
+}
+
 /** Dev-only jump: #stage=3&plume=2&faction=b starts that stage with that many plume uses (relics assumed earned). */
 function devCampaign(): G.Campaign | null {
   if (!import.meta.env.DEV || !location.hash) return null;
@@ -339,14 +397,27 @@ async function title() {
   await UI.screen('<h1>PLUME OF THE COLD HALL</h1><p>A tactical saga of grudges, sin, and the price of vengeance.</p>', [{ label: `${touch ? 'Tap' : 'Click'} to begin`, value: '' }]);
   initAudio(); // first user gesture: only now may sound start
   sfx('click');
+  if (import.meta.env.DEV && location.hash === '#training') { c = G.newCampaign(); await training(); c = G.newCampaign(); return void campaign(); }
   const dev = devCampaign();
   if (dev) { c = dev; return void campaign(); }
   const saved = load();
-  const pick = await UI.screen('<h1>PLUME OF THE COLD HALL</h1>', [
-    { label: 'New Game', value: 'new' },
-    ...(saved ? [{ label: 'Continue', value: 'cont', sub: `Stage ${saved.stage + 1} · plume used ${saved.plumeUses}×` }] : []),
-  ]);
-  c = pick === 'cont' && saved ? saved : G.newCampaign();
+  let choice: string;
+  for (;;) {
+    choice = await UI.screen('<h1>PLUME OF THE COLD HALL</h1>', [
+      { label: 'New Game', value: 'new' },
+      ...(saved ? [{ label: 'Continue', value: 'cont', sub: `Stage ${saved.stage + 1} · plume used ${saved.plumeUses}×` }] : []),
+      { label: 'Training Grounds', value: 'train', sub: 'learn every combat rule' },
+    ]);
+    if (choice === 'train') { await training(); continue; }
+    if (choice === 'new' && !trainingDone(localStorage)) {
+      const t = await UI.screen('<h2>New to the cold hall?</h2><p>The training grounds teach every combat rule in about ten minutes. Nothing there touches your saga.</p>',
+        [{ label: 'Begin training', value: 'train', sub: 'recommended' }, { label: 'Skip: I know how to play', value: 'skip' }]);
+      if (t === 'train') await training();
+      markTrainingDone(localStorage); // asked once; the title button replays it
+    }
+    break;
+  }
+  c = choice === 'cont' && saved ? saved : G.newCampaign();
   void campaign();
 }
 
