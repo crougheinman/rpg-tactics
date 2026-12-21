@@ -12,7 +12,8 @@ const STEP = 0.5; // world height per terrain level
 const FOG = 0x2a2119;
 const PX = 1 / 24; // world units per pixel: a 26 px figure stands ~1.1 tiles tall
 const SPRITE_H = FH * PX, HEAD = 1.15, DEPTH_BIAS = 0.6, WALK = 4.5; // HEAD: world units from the feet to just above the head; WALK: tiles per second
-const FRAME_T = { idle: 0.55, walk: 0.13, attack: [0.16, 0.2, 0.16], hit: 0.32 };
+const IDLE_FPS = 30; // idle plays at 30 frames per second (ANIM.idle has 30 frames: a 1 s loop)
+const FRAME_T = { idle: 1 / IDLE_FPS, walk: 0.13, attack: [0.16, 0.2, 0.16], hit: 0.32 };
 
 /** Overlay styles: unlit, fog-free, opacity-pulsed fills plus an opaque frame so they read on every terrain shade. */
 export type Mark = 'move' | 'range' | 'target' | 'heal' | 'threat';
@@ -382,7 +383,7 @@ export class View {
     if (e.anim === 'attack' && e.t < w0 + w1 + FRAME_T.attack[2]) return ANIM.attack[e.t < w0 ? 0 : e.t < w0 + w1 ? 1 : 2];
     if (e.anim === 'hit' && e.t < FRAME_T.hit) return ANIM.hit[0];
     e.anim = 'idle';
-    return ANIM.idle[Math.floor((this.time + e.phase) / FRAME_T.idle) % 2];
+    return ANIM.idle[Math.floor((this.time + e.phase) / FRAME_T.idle) % ANIM.idle.length];
   }
 
   private tick(dt: number) {

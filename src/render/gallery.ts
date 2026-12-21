@@ -85,8 +85,9 @@ export function gallery() {
     + h('Portraits: panel 72 / dialogue 110 / 2x, procedural SVG then painted') + [['Hel', 'swordsman', 'enemy'] as [string, ClassId, Team], ['Gondul', 'knight', 'enemy'] as [string, ClassId, Team], ...NAMED,
       ...FOES.map(c => ['', c, 'enemy'] as [string, ClassId, Team]), ['', 'swordsman', 'ally'] as [string, ClassId, Team]].map(([n, c, t]) => face(n, c, t)).join('');
   document.body.appendChild(el);
-  // live animation loops: idle -> walk -> attack -> hit, ~6 fps, reusing the cached sheets
-  const seq = [0, 0, 1, 1, 0, 0, 1, 1, 2, 3, 4, 5, 2, 3, 4, 5, 6, 7, 7, 8, 9, 9];
+  // live animation loops: idle (30 fps) -> walk -> attack -> hit, reusing the cached sheets
+  const rep = (a: number[], n: number) => a.flatMap(f => Array<number>(n).fill(f));
+  const seq: number[] = [...ANIM.idle, ...ANIM.idle, ...rep(ANIM.walk, 4), ...rep(ANIM.walk, 4), ...rep(ANIM.attack, 5), ...rep(ANIM.hit, 10)]; // 30 ticks per second: idle 30 frames at 30 fps, the rest at their game speed
   let t = 0;
   setInterval(() => {
     t++;
@@ -96,7 +97,7 @@ export function gallery() {
       x.clearRect(0, 0, cv.width, cv.height);
       x.drawImage(s.canvas, seq[t % seq.length] * FW, 0, FW, FH, 0, 0, FW * 3, FH * 3);
     }
-  }, 160);
+  }, 1000 / 30);
 }
 const frame0 = (cls: ClassId, seed: number, team: Team) => {
   const c = document.createElement('canvas');

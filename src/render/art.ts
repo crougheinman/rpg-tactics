@@ -150,25 +150,33 @@ function resolve(ramps: readonly Ramp[]) {
 
 // ---------- field sprites: 32 x 32 chibi figures (~26 px tall, ~3 heads), facing right ----------
 
-export const FW = 32, FH = 32, FRAMES = 10;
+export const FW = 32, FH = 32, IDLE = 30, FRAMES = IDLE + 8;
 const CX = 14; // body centre column: the room in front is for weapons
 /** Sprite anchor: [x, y] fractions of the frame (y from the bottom) where the boot soles meet the tile centre. Foes are mirrored: x -> 1 - x. */
 export const SPRITE_FOOT = 1 / FH, FOOT_X = (CX + 0.5) / FW;
 /** Frame indices per animation, laid out left to right in every sheet (units and the Hel-hound alike). */
-export const ANIM = { idle: [0, 1], walk: [2, 3, 4, 5], attack: [6, 7, 8], hit: [9] } as const;
+export const ANIM = { idle: Array.from({ length: IDLE }, (_, i) => i), walk: [0, 1, 2, 3].map(i => IDLE + i), attack: [4, 5, 6].map(i => IDLE + i), hit: [IDLE + 7] };
 export type Anim = keyof typeof ANIM;
 
 /** Figure pose, integer pixels. hand/off are absolute in the frame before lean and bob; feet are [shift, lift] from the stance. */
 export interface Pose {
   bob: number; lean: number; nf: Pt; ff: Pt; // body drop (+ down), body shift (+ forward), near / far foot
   hand: Pt; off: Pt; wpn: number; // near hand, far hand, weapon angle (0 = forward, + = clockwise)
-  sway: number; fx: number; draw: number; face: 0 | 1 | 2; // cape/hair drift, strike effect, bowstring pulled, calm/shout/pain
+  sway: number; fx: number; draw: number; face: 0 | 1 | 2 | 3; // cape/hair drift, strike effect, bowstring pulled, calm/shout/pain/blink
+  hd: number; // extra head drop (>= 0, the head sinks into the shoulders, never floats above them): lets the head lag the torso in the idle breath
 }
 const add = (a: Pt, dx: number, dy: number): Pt => [a[0] + dx, a[1] + dy];
+/** One breath over IDLE frames, every part one step behind the one before it (torso, head, hands, cape/hair, weapon tip), so the 1 px moves
+ * (each part snaps to the pixel grid at a different moment) overlap into one soft wave. Frames 16-18 are the blink. */
+const smooth = (p: number, lag: number) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (p - lag));
+const BREATH = Array.from({ length: IDLE }, (_, i) => {
+  const p = i / IDLE, torso = Math.round(smooth(p, 0));
+  return { torso, head: Math.round(smooth(p, 0.07)), hand: Math.round(smooth(p, 0.13)) - torso, sway: Math.round(2 * smooth(p, 0.22)), wpn: 0.05 * Math.sin(2 * Math.PI * (p - 0.15)), blink: i >= 16 && i <= 18 };
+});
 const robedC = (c: ClassId) => c === 'mage' || c === 'priest' || c === 'warlock';
 const rangerC = (c: ClassId) => c === 'archer' || c === 'skirmisher';
 
-/** The 10 poses of a humanoid class: idle x2, walk x4, attack x3 (wind-up, strike, recover), hit x1. */
+/** The 38 poses of a humanoid class: idle x30 (a breath: torso, head, hands, cape and weapon each move one step apart, plus a blink), walk x4, attack x3 (wind-up, strike, recover), hit x1. */
 export function poses(cls: ClassId): Pose[] {
   const robed = robedC(cls), ranger = rangerC(cls), big = cls === 'brute', V = -Math.PI / 2;
   const B: Pose = {
@@ -176,7 +184,7 @@ export function poses(cls: ClassId): Pose[] {
     hand: cls === 'swordsman' ? [16, 18] : cls === 'knight' ? [20, 17] : robed ? [18, 20] : ranger ? [15, 18] : [18, 20],
     off: ranger ? [20, 16] : cls === 'knight' ? [16, 21] : [18, 19],
     wpn: cls === 'swordsman' ? 0.75 : cls === 'knight' ? V + 0.15 : robed ? -1.3 : big ? -1.2 : 0,
-    sway: 0, fx: 0, draw: 0, face: 0,
+    sway: 0, fx: 0, draw: 0, face: 0, hd: 0,
   };
   const P = (o: Partial<Pose>): Pose => ({ ...B, ...o });
   const lunge = { nf: [3, 0] as Pt, ff: [-1, 0] as Pt };
@@ -202,7 +210,7 @@ export function poses(cls: ClassId): Pose[] {
     { hand: [18, 16], wpn: 1.1, lean: 1, bob: 1, ...lunge },
   ];
   return [
-    P({}), P({ bob: 1, sway: 1 }),
+    ...BREATH.map((b, i) => P({ bob: b.torso, hd: b.head, hand: add(B.hand, 0, b.hand), off: add(B.off, 0, b.hand), sway: b.sway, wpn: B.wpn + b.wpn, face: b.blink ? 3 : 0 })),
     P({ nf: [3, 0], ff: [-3, 0], hand: add(B.hand, -2, 0), off: add(B.off, 1, 0), sway: -1 }), // contact: near foot ahead, near arm back
     P({ ff: [0, 2], bob: -1, sway: -2 }), // passing: far foot lifted, body up
     P({ nf: [-3, 0], ff: [3, 0], hand: add(B.hand, 2, 0), off: add(B.off, -1, 0), sway: -1 }),
@@ -213,11 +221,11 @@ export function poses(cls: ClassId): Pose[] {
 }
 
 export interface HoundPose { bob: number; lean: number; swing: number; head: Pt; jaw: number; tail: number }
-/** Hel-hound: idle x2, trot x4, bite x3, hit x1 (same layout as the humanoids). */
+/** Hel-hound: idle x30 (breathing, a tail wag), trot x4, bite x3, hit x1 (same layout as the humanoids). */
 export function houndPoses(): HoundPose[] {
   const P = (o: Partial<HoundPose>): HoundPose => ({ bob: 0, lean: 0, swing: 0, head: [0, 0], jaw: 0, tail: 0, ...o });
   return [
-    P({}), P({ bob: 1, tail: 1 }),
+    ...BREATH.map((b, i) => P({ bob: b.torso, head: [0, b.head], tail: Math.round(1.2 * Math.sin((4 * Math.PI * i) / IDLE)) })),
     P({ swing: 2 }), P({ bob: -1, tail: -1 }), P({ swing: -2 }), P({ bob: -1, tail: -1 }),
     P({ lean: -1, head: [-1, -1], tail: -1 }), P({ lean: 2, head: [2, 1], jaw: 1 }), P({ lean: 1, head: [1, 0] }),
     P({ lean: -1, bob: 1, head: [-1, -2], tail: -2 }),
@@ -285,7 +293,7 @@ const AXE = ['...**', '..M**', 'MMM**', 'MMm**', '..m**', '...**']; // bearded b
 /** Paints one humanoid frame; returns the head box origin (for the face). */
 function figure(cls: ClassId, L: Look, P: Pose): Pt {
   const robed = robedC(cls), ranger = rangerC(cls), big = cls === 'brute', plated = cls === 'knight' || big;
-  const bx = CX + P.lean, by = P.bob, hx = bx - 6 + (big ? 1 : 0), hy = 3 + by + (big ? 1 : 0);
+  const bx = CX + P.lean, by = P.bob, hx = bx - 6 + (big ? 1 : 0), hy = 3 + by + P.hd + (big ? 1 : 0);
   const sh: Pt = [bx - 2, 13 + by], sh2: Pt = [bx + 2, 13 + by];
   const hand: Pt = [P.hand[0] + P.lean, P.hand[1] + by], off: Pt = [P.off[0] + P.lean, P.off[1] + by];
   const hair = L.head !== 'hood' && L.head !== 'helm' && !big;
@@ -487,16 +495,16 @@ function inkInside(img: Ix, ink: number, alt: number): Ix {
 function face(img: Ix, [hx, hy]: Pt, mood: number, glow: boolean, c: { ink: number; eye: number }): Ix {
   const px = img.px.slice(), set = (x: number, y: number, v: number) => { const p = y * img.w + x; if (v >= 0 && x >= 0 && y >= 0 && x < img.w && y < img.h && px[p] >= 0) px[p] = v; };
   const ex = hx + 7, ey = hy + 4;
-  if (mood === 2) { set(ex - 1, ey + 1, c.ink); set(ex, ey + 1, c.ink); set(ex + 3, ey + 1, c.ink); } // hit: shut, glowing eyes too
+  if (mood >= 2) { set(ex - 1, ey + 1, c.ink); set(ex, ey + 1, c.ink); set(ex + 3, ey + 1, c.ink); } // hit (2) or blink (3): shut, glowing eyes too
   else if (glow) { set(ex, ey, c.eye); set(ex + 3, ey, c.eye); set(ex, ey + 1, c.ink); set(ex + 3, ey + 1, c.ink); }
   else { set(ex, ey, c.ink); set(ex, ey + 1, c.eye); set(ex + 3, ey, c.ink); set(ex + 3, ey + 1, c.ink); }
-  if (mood) set(hx + 9, hy + 7, c.ink);
+  if (mood && mood < 3) set(hx + 9, hy + 7, c.ink); // the mouth mark: shout and pain, not a blink
   return { ...img, px };
 }
 
 const rampFor = (c: string): Ramp => ramp(hexRgb(c));
 
-/** Pure: a unit's 10 frames as indexed images over `pal` (<= 10 master colours), facing right (foes mirrored to face left). */
+/** Pure: a unit's 38 frames as indexed images over `pal` (<= 10 master colours), facing right (foes mirrored to face left). */
 export function spriteFrames(cls: ClassId, seed: number, team: Team, name = '') {
   const L0 = look(name, cls, team, seed), L = { ...L0, metal: mix(L0.metal, '#3c4658', 0.3) }, dog = cls === 'stalker', P = poses(cls), HP = houndPoses();
   const cloth = ramp(hexRgb(L.cloth), i => !SKIN_F.includes(i)), eye = dog || cls === 'brute' ? 34 : nearest(hexRgb(L.eye), MASTER_RGB), glowEyes = cls === 'brute' || cls === 'warlock';
@@ -505,13 +513,18 @@ export function spriteFrames(cls: ClassId, seed: number, team: Team, name = '') 
     [WHITE, 6, 5], rampFor('#d8ccb0'), rampFor('#6b4f3a'), ramp(MASTER_RGB[cloth[2]]),
     dog ? [34, 33, 33] : rampFor(cls === 'warlock' ? L.eye : cls === 'priest' ? '#ffc65e' : '#8ee4f0'), [eye, eye, eye],
   ];
+  const seen = new Map<string, ReturnType<typeof resolve> & { head: Pt }>(); // the 30 idle poses repeat a lot at 1 px steps: paint each distinct pose once
   const raw = Array.from({ length: FRAMES }, (_, f) => {
+    const key = JSON.stringify(dog ? HP[f] : P[f]), hit = seen.get(key);
+    if (hit) return hit;
     begin(FW, FH, 3);
     const [hx, hy] = dog ? hound(HP[f]) : figure(cls, L, P[f]);
-    return { ...resolve(ramps), head: [hx, hy + 3] as Pt };
+    const r = { ...resolve(ramps), head: [hx, hy + 3] as Pt };
+    seen.set(key, r);
+    return r;
   });
   // outline in master space: silhouette = ink, internal contours = the next darker tone of the back part's own family (no hue jumps)
-  const lined = raw.map(r => cleanup(outline(cleanup(r.img), r.id, DARK, INK, r.bare)));
+  const lc = new Map<typeof raw[number], Ix>(), lined = raw.map(r => lc.get(r) ?? (lc.set(r, cleanup(outline(cleanup(r.img), r.id, DARK, INK, r.bare))), lc.get(r)!));
   const counts = MASTER.map(() => 0);
   for (const img of lined) for (const v of img.px) if (v >= 0) counts[v]++;
   // reserved: ink, skin, eyes, cloth, plus the class's signature materials (so a wing never falls back to skin, a scarf never vanishes)
@@ -520,11 +533,16 @@ export function spriteFrames(cls: ClassId, seed: number, team: Team, name = '') 
   const kept = limitPalette(counts, 10, dog ? [INK, eye, 33] : [INK, ramps[SKIN][1], ramps[SKIN][2], eye, cloth[1], ...sig[cls].map(m => (m < 0 ? ramps[METAL][0] : ramps[m][1]))]); // -1: the light steel edge
   const pal = kept.map(i => MASTER_RGB[i]), ink = kept.indexOf(INK), eyeI = kept.indexOf(eye);
   const noInk = kept.filter(i => i !== INK), innerI = kept.indexOf(noInk[nearest(MASTER_RGB[1], noInk.map(i => MASTER_RGB[i]))]); // kept stand-in for violet-grey 1
+  const done = new Map<string, Ix>(); // identical pose + face: one finished frame
   const frames = lined.map((l, f) => {
+    const dk = `${raw.indexOf(raw[f])}|${P[f]?.face}`, prev = done.get(dk);
+    if (prev) return prev;
     let img = cleanup(despeckle(inkInside(cleanup(remap(l, kept)), ink, innerI), kept));
     if (dog) { const p = raw[f].head[1] * FW + raw[f].head[0], px = img.px.slice(); px[p] = kept.indexOf(33); px[p + 1] = eyeI; img = { ...img, px }; }
     else img = face(img, raw[f].head, P[f].face, glowEyes, { ink, eye: eyeI });
-    return team === 'enemy' ? flipX(img) : img;
+    const fin = team === 'enemy' ? flipX(img) : img;
+    done.set(dk, fin);
+    return fin;
   });
   return { frames, kept, pal };
 }
