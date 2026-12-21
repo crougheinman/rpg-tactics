@@ -135,6 +135,32 @@ function poly(pts: Pt[], m: number) {
     }
   }
 }
+/** Turns everything painted so far by angle a (radians, + = clockwise on screen) about the point `o` (pixel corners), then shifts it by `t`.
+ * Nearest-pixel resampling of materials, tones and part ids (exact for quarter turns), done before resolve so the outline and the light rim
+ * are computed on the turned figure. */
+function tilt(a: number, o: Pt, t: Pt, src = { m: mat.slice(), tn: tone.slice(), d: ids.slice() }) {
+  const c = Math.cos(a), s = Math.sin(a), { m, tn, d } = src;
+  mat.fill(-1);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const dx = x + 0.5 - o[0] - t[0], dy = y + 0.5 - o[1] - t[1], sx = Math.floor(o[0] + c * dx + s * dy), sy = Math.floor(o[1] - s * dx + c * dy);
+    if (sx < 0 || sy < 0 || sx >= W || sy >= H) continue;
+    const p = y * W + x, q = sy * W + sx;
+    mat[p] = m[q]; tone[p] = tn[q]; ids[p] = d[q];
+  }
+  return src;
+}
+/** Extent [left, right, bottom] of the painted pixels in `m` once moved by `xf` (unclipped: parts turned out of the frame count too). */
+function extent(m: Int8Array, xf: (p: Pt) => Pt) {
+  let x0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let p = 0; p < m.length; p++) if (m[p] >= 0) { const [x, y] = xf([p % W, (p / W) | 0]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  return [x0, x1, y1];
+}
+/** Where pixel p lands under tilt(a, o, t). */
+const tilted = (a: number, o: Pt, t: Pt) => (p: Pt): Pt => {
+  const c = Math.cos(a), s = Math.sin(a), dx = p[0] + 0.5 - o[0], dy = p[1] + 0.5 - o[1];
+  return [Math.floor(o[0] + c * dx - s * dy + t[0]), Math.floor(o[1] + s * dx + c * dy + t[1])];
+};
+
 /** Materials -> master indices (plus the light rim), part ids, and the bare mask. */
 function resolve(ramps: readonly Ramp[]) {
   const n = W * H, px = new Int16Array(n).fill(-1), id = new Int32Array(n), bare = new Uint8Array(n);
@@ -150,13 +176,18 @@ function resolve(ramps: readonly Ramp[]) {
 
 // ---------- field sprites: 32 x 32 chibi figures (~26 px tall, ~3 heads), facing right ----------
 
-export const FW = 32, FH = 32, IDLE = 30, FRAMES = IDLE + 8;
+export const FW = 32, FH = 32, ANIM_LEN = 30, IDLE = ANIM_LEN;
+/** Sheet rows, top to bottom: every animation is ANIM_LEN frames played at 30 fps (1 s). */
+export const ANIM_ROWS = ['idle', 'walk', 'attack', 'hit', 'death', 'ko'] as const;
+export type Anim = typeof ANIM_ROWS[number];
+export const FRAMES = ANIM_LEN * ANIM_ROWS.length;
 const CX = 14; // body centre column: the room in front is for weapons
 /** Sprite anchor: [x, y] fractions of the frame (y from the bottom) where the boot soles meet the tile centre. Foes are mirrored: x -> 1 - x. */
 export const SPRITE_FOOT = 1 / FH, FOOT_X = (CX + 0.5) / FW;
-/** Frame indices per animation, laid out left to right in every sheet (units and the Hel-hound alike). */
-export const ANIM = { idle: Array.from({ length: IDLE }, (_, i) => i), walk: [0, 1, 2, 3].map(i => IDLE + i), attack: [4, 5, 6].map(i => IDLE + i), hit: [IDLE + 7] };
-export type Anim = keyof typeof ANIM;
+/** Frame indices per animation (units and the Hel-hound alike): frame f sits at column f % ANIM_LEN, row floor(f / ANIM_LEN) of the sheet. */
+export const ANIM = Object.fromEntries(ANIM_ROWS.map((k, r) => [k, Array.from({ length: ANIM_LEN }, (_, i) => r * ANIM_LEN + i)])) as Record<Anim, number[]>;
+/** The column of ANIM.attack where the blow lands (the victim's hit / death starts here). */
+export const ATTACK_IMPACT = 12;
 
 /** Figure pose, integer pixels. hand/off are absolute in the frame before lean and bob; feet are [shift, lift] from the stance. */
 export interface Pose {
@@ -164,19 +195,50 @@ export interface Pose {
   hand: Pt; off: Pt; wpn: number; // near hand, far hand, weapon angle (0 = forward, + = clockwise)
   sway: number; fx: number; draw: number; face: 0 | 1 | 2 | 3; // cape/hair drift, strike effect, bowstring pulled, calm/shout/pain/blink
   hd: number; // extra head drop (>= 0, the head sinks into the shoulders, never floats above them): lets the head lag the torso in the idle breath
+  kneel: number; // knees pushed forward (px): bent legs for a body dropped by `bob`
+  rot: number; fy: number; // the fall: 0 upright -> 1 lying on the back (a quarter turn about the soles, landing centred on the tile); fy: lift after it (px, - up)
 }
 const add = (a: Pt, dx: number, dy: number): Pt => [a[0] + dx, a[1] + dy];
-/** One breath over IDLE frames, every part one step behind the one before it (torso, head, hands, cape/hair, weapon tip), so the 1 px moves
+const R = Math.round, RP = (p: Pt): Pt => [R(p[0]), R(p[1])];
+/** Whole pixels (each part snaps on its own frame, so slow moves stagger into a wave) and 0.01 rad weapon angles (identical poses paint once). */
+const snap = (p: Pose): Pose => ({
+  bob: R(p.bob), lean: R(p.lean), nf: RP(p.nf), ff: RP(p.ff), hand: RP(p.hand), off: RP(p.off), wpn: R(p.wpn * 100) / 100,
+  sway: R(p.sway), fx: p.fx, draw: p.draw, face: p.face, hd: Math.max(0, R(p.hd)), kneel: R(p.kneel), rot: R(p.rot * 1000) / 1000, fy: R(p.fy),
+});
+/** One breath over ANIM_LEN frames, every part one step behind the one before it (torso, head, hands, cape/hair, weapon tip), so the 1 px moves
  * (each part snaps to the pixel grid at a different moment) overlap into one soft wave. Frames 16-18 are the blink. */
 const smooth = (p: number, lag: number) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (p - lag));
-const BREATH = Array.from({ length: IDLE }, (_, i) => {
-  const p = i / IDLE, torso = Math.round(smooth(p, 0));
-  return { torso, head: Math.round(smooth(p, 0.07)), hand: Math.round(smooth(p, 0.13)) - torso, sway: Math.round(2 * smooth(p, 0.22)), wpn: 0.05 * Math.sin(2 * Math.PI * (p - 0.15)), blink: i >= 16 && i <= 18 };
+const BREATH = Array.from({ length: ANIM_LEN }, (_, i) => {
+  const p = i / ANIM_LEN, torso = R(smooth(p, 0));
+  return { torso, head: R(smooth(p, 0.07)), hand: R(smooth(p, 0.13)) - torso, sway: R(2 * smooth(p, 0.22)), wpn: 0.05 * Math.sin(2 * Math.PI * (p - 0.15)), blink: i >= 16 && i <= 18 };
 });
 const robedC = (c: ClassId) => c === 'mage' || c === 'priest' || c === 'warlock';
 const rangerC = (c: ClassId) => c === 'archer' || c === 'skirmisher';
 
-/** The 38 poses of a humanoid class: idle x30 (a breath: torso, head, hands, cape and weapon each move one step apart, plus a blink), walk x4, attack x3 (wind-up, strike, recover), hit x1. */
+type Ease = (t: number) => number;
+const EIO: Ease = t => t * t * (3 - 2 * t), EIN: Ease = t => t * t, EOUT: Ease = t => 1 - (1 - t) * (1 - t), ELIN: Ease = t => t;
+/** [frame, overrides of the base pose, easing into this key from the one before (default ease in-out)] */
+type Key<T> = [number, Partial<T>, Ease?];
+/** A keyframed curve over the frames: numbers and points interpolate, `steps` fields (effects, face) switch when their key is reached. */
+function track<T extends object>(base: T, keys: Key<T>[], steps: string[]): (f: number) => T {
+  const ks = keys.map(([f, o, e]) => [f, { ...base, ...o }, e ?? EIO] as const);
+  return f => {
+    f = Math.max(ks[0][0], Math.min(ks[ks.length - 1][0], f));
+    let i = 0;
+    while (i < ks.length - 2 && ks[i + 1][0] <= f) i++;
+    const [f0, a] = ks[i], [f1, b, e] = ks[i + 1], t = e(Math.min(1, (f - f0) / (f1 - f0))), out: Record<string, unknown> = { ...a };
+    for (const k of Object.keys(a)) {
+      const x = (a as Record<string, unknown>)[k], y = (b as Record<string, unknown>)[k];
+      out[k] = steps.includes(k) ? (t >= 1 ? y : x) : typeof x === 'number' ? x + ((y as number) - x) * t : Array.isArray(x) ? x.map((v, j) => v + ((y as number[])[j] - v) * t) : x;
+    }
+    return out as T;
+  };
+}
+const frames30 = <T,>(f: (i: number) => T) => Array.from({ length: ANIM_LEN }, (_, i) => f(i));
+
+/** The 180 poses of a humanoid class, ANIM_LEN per animation (see ANIM_ROWS): idle (a breath, a blink), walk (two steps, looping), attack (wind-up,
+ * the blow on ATTACK_IMPACT, follow-through, back to idle frame 0), hit (recoil, stagger, back to idle frame 0), death (recoil, knees, a fall onto the
+ * back, settle) and ko (lying, a slow shallow breath; its frame 0 is death's last). */
 export function poses(cls: ClassId): Pose[] {
   const robed = robedC(cls), ranger = rangerC(cls), big = cls === 'brute', V = -Math.PI / 2;
   const B: Pose = {
@@ -184,52 +246,98 @@ export function poses(cls: ClassId): Pose[] {
     hand: cls === 'swordsman' ? [16, 18] : cls === 'knight' ? [20, 17] : robed ? [18, 20] : ranger ? [15, 18] : [18, 20],
     off: ranger ? [20, 16] : cls === 'knight' ? [16, 21] : [18, 19],
     wpn: cls === 'swordsman' ? 0.75 : cls === 'knight' ? V + 0.15 : robed ? -1.3 : big ? -1.2 : 0,
-    sway: 0, fx: 0, draw: 0, face: 0, hd: 0,
+    sway: 0, fx: 0, draw: 0, face: 0, hd: 0, kneel: 0, rot: 0, fy: 0,
   };
-  const P = (o: Partial<Pose>): Pose => ({ ...B, ...o });
-  const lunge = { nf: [3, 0] as Pt, ff: [-1, 0] as Pt };
-  const atk: Partial<Pose>[] = cls === 'swordsman' ? [
-    { hand: [10, 16], wpn: 2.6, lean: -1 }, // wind-up: blade low behind the body (raised, it vanished into the silver hair)
-    { hand: [19, 16], wpn: 0.3, lean: 2, ...lunge, fx: 1 },
-    { hand: [18, 19], wpn: 0.9, lean: 1, ...lunge },
-  ] : cls === 'knight' ? [
-    { hand: [14, 17], wpn: -0.12, lean: -1, off: [15, 21] },
-    { hand: [15, 17], wpn: -0.04, lean: 1, ...lunge, fx: 1, off: [17, 21] },
-    { hand: [18, 18], wpn: -0.7, lean: 1, ...lunge },
-  ] : ranger ? [
-    { hand: [15, 16], off: [21, 16], draw: 1, lean: -1 },
-    { hand: [13, 15], off: [21, 16], fx: 1, lean: -1 },
-    { hand: [15, 18], off: [20, 17] },
-  ] : robed ? [
-    { hand: [21, 17], wpn: -1.5 }, // staff raised in front of the face, never across it (gem / sun ring stays inside the frame)
-    { hand: [17, 19], wpn: -1.15, lean: 1, fx: 1 },
-    { hand: [19, 19], wpn: -1.2 },
-  ] : [ // draugr: overhead axe chop
-    { hand: [13, 11], wpn: -2.3, lean: -1 },
-    { hand: [17, 16], wpn: 0.8, lean: 2, bob: 1, ...lunge, fx: 1 },
-    { hand: [18, 16], wpn: 1.1, lean: 1, bob: 1, ...lunge },
-  ];
-  return [
-    ...BREATH.map((b, i) => P({ bob: b.torso, hd: b.head, hand: add(B.hand, 0, b.hand), off: add(B.off, 0, b.hand), sway: b.sway, wpn: B.wpn + b.wpn, face: b.blink ? 3 : 0 })),
-    P({ nf: [3, 0], ff: [-3, 0], hand: add(B.hand, -2, 0), off: add(B.off, 1, 0), sway: -1 }), // contact: near foot ahead, near arm back
-    P({ ff: [0, 2], bob: -1, sway: -2 }), // passing: far foot lifted, body up
-    P({ nf: [-3, 0], ff: [3, 0], hand: add(B.hand, 2, 0), off: add(B.off, -1, 0), sway: -1 }),
-    P({ nf: [0, 2], bob: -1, sway: -2 }),
-    ...atk.map(o => P({ face: 1, ...o })),
-    P({ lean: -2, bob: 1, hand: add(B.hand, -1, -1), off: add(B.off, -1, -1), wpn: B.wpn - 0.3, face: 2, sway: 2, nf: [-1, 0], ff: [1, 0] }),
-  ];
+  const P = (o: Partial<Pose>): Pose => snap({ ...B, ...o });
+  const idle = BREATH.map(b => P({ bob: b.torso, hd: b.head, hand: add(B.hand, 0, b.hand), off: add(B.off, 0, b.hand), sway: b.sway, wpn: B.wpn + b.wpn, face: b.blink ? 3 : 0 }));
+  const I0 = idle[0], STEPS = ['fx', 'draw', 'face'];
+  /** Samples a keyed curve; the cape/hair (sway) trails `lag` frames behind the body. */
+  const play = (keys: Key<Pose>[], lag = 2) => { const s = track(I0, keys, STEPS); return frames30(i => snap({ ...s(i), sway: s(i - lag).sway })); };
+
+  // walk: two steps per loop. A planted foot slides back at the body's speed, the other swings forward on an arc (3 px stride, 2 px lift);
+  // the body is lowest just after each contact, the head a beat behind it, the arms counter-swing, the cape and hair sway a beat late.
+  const foot = (u: number): Pt => { u -= Math.floor(u); if (u < 0.5) return [3 - 12 * u, 0]; const v = 2 * u - 1; return [-3 + 6 * EIO(v), 2 * Math.sin(Math.PI * v)]; };
+  const tor = (u: number) => 0.55 * Math.cos(4 * Math.PI * (u - 0.05)) - 0.45;
+  const walk = frames30(i => {
+    const u = i / ANIM_LEN, sw = Math.cos(2 * Math.PI * (u - 0.04)), bob = R(tor(u));
+    return P({ nf: foot(u), ff: foot(u + 0.5), bob, hd: R(tor(u - 0.05)) - bob, hand: add(B.hand, -2 * sw, -0.6 * Math.abs(sw)), off: add(B.off, sw, 0),
+      sway: 1 + 0.9 * Math.sin(4 * Math.PI * (u - 0.12)), wpn: B.wpn + (robed ? 0.08 : 0.05) * sw });
+  });
+
+  // attack: ease into the class's wind-up (0-8), an anticipation squash (9-10), the swing smear (11), the blow on ATTACK_IMPACT (12),
+  // follow-through with the effect (13-14), then settle and step back into idle frame 0 (by 26-27, held to 29)
+  const lunge = { nf: [3, 0] as Pt, ff: [-1, 0] as Pt }, back = { nf: [1, 1] as Pt, ff: [0, 0] as Pt };
+  const hold = (k: Partial<Pose>, f: number, o: Partial<Pose> = {}): Key<Pose> => [f, { ...k, ...o }];
+  const atk: Key<Pose>[] = (() => {
+    if (cls === 'swordsman') { // low-guard slash: blade drawn back low behind the body, then a rising cut that ends forward
+      const hit: Partial<Pose> = { hand: [19, 16], wpn: 0.3, lean: 2, ...lunge, fx: 1, face: 1 }, f14: Partial<Pose> = { hand: [18, 18], wpn: 0.9, lean: 2, bob: 1, ...lunge, fx: 1, face: 1 };
+      return [[0, {}], [3, { hand: [14, 18], wpn: 1.3, face: 1 }], [8, { hand: [10, 16], wpn: 2.6, lean: -1, face: 1 }], [10, { hand: [10, 17], wpn: 2.75, lean: -1, bob: 1, nf: [1, 0], face: 1 }],
+        [11, { hand: [16, 14], wpn: -0.5, lean: 1, nf: [2, 1], fx: 1, face: 1 }, ELIN], [12, hit, ELIN], [13, { ...hit, hand: [19, 17], wpn: 0.55 }], [14, f14], hold(f14, 15, { fx: 0 }),
+        [19, { hand: [18, 18], wpn: 0.95, lean: 1, bob: 1, ...lunge, face: 1 }], [23, { hand: [17, 18], wpn: 0.9, ...back }], [26, {}], [29, {}]];
+    }
+    if (cls === 'knight') { // spear thrust: lower the spear, coil back behind the shield, drive forward with the white flash
+      const hit: Partial<Pose> = { hand: [15, 17], wpn: -0.04, lean: 1, ...lunge, off: [17, 21], fx: 1, face: 1 };
+      return [[0, {}], [4, { hand: [18, 17], wpn: -0.9, face: 1 }], [8, { hand: [14, 17], wpn: -0.12, lean: -1, off: [15, 21], face: 1 }],
+        [10, { hand: [13, 17], wpn: -0.14, lean: -2, bob: 1, off: [14, 21], nf: [1, 0], face: 1 }], [11, { hand: [14, 17], wpn: -0.08, off: [16, 21], nf: [2, 1], fx: 1, face: 1 }, ELIN],
+        [12, hit, ELIN], hold(hit, 14), hold(hit, 15, { fx: 0 }), [18, { hand: [15, 18], wpn: -0.3, lean: 1, ...lunge, off: [17, 21], face: 1 }],
+        [23, { hand: [18, 18], wpn: -0.9, ...back }], [26, {}], [29, {}]];
+    }
+    if (ranger) { // raise the bow, nock, a slow heavy draw, hold, loose: the hand flies back, the arrow streaks out; lower the bow
+      const drawn: Partial<Pose> = { off: [21, 16], hand: [14, 16], draw: 1, lean: -1, face: 1 }, loose: Partial<Pose> = { off: [21, 16], hand: [13, 15], fx: 1, lean: -1, face: 1 };
+      return [[0, {}], [4, { off: [21, 16], hand: [17, 17], face: 1 }], [6, { off: [21, 16], hand: [19, 16], draw: 1, face: 1 }], [10, drawn], hold(drawn, 11, { hand: [13, 16] }),
+        [12, loose, ELIN], [14, loose], [15, { ...loose, fx: 0 }], [19, { off: [21, 17], hand: [13, 16], face: 1 }], [26, {}], [29, {}]];
+    }
+    if (robed) { // staff raised high (on tiptoe), then thrust forward: the burst at the head
+      const hit: Partial<Pose> = { hand: [17, 19], wpn: -1.15, lean: 1, fx: 1, face: 1 };
+      return [[0, {}], [4, { hand: [19, 19], wpn: -1.4, face: 1 }], [8, { hand: [20, 17], wpn: -1.5, face: 1 }], [10, { hand: [21, 17], wpn: -1.55, bob: -1, face: 1 }],
+        [11, { hand: [19, 18], wpn: -1.3, lean: 1, fx: 1, face: 1 }, ELIN], [12, hit, ELIN], hold(hit, 14), hold(hit, 15, { fx: 0 }), [20, { hand: [18, 19], wpn: -1.2, lean: 1, face: 1 }], [26, {}], [29, {}]];
+    }
+    // draugr (and the hound's unused humanoid set): the axe hauled up overhead, then chopped down through a wide trail
+    const hit: Partial<Pose> = { hand: [17, 16], wpn: 0.8, lean: 2, bob: 1, ...lunge, fx: 1, face: 1 };
+    return [[0, {}], [4, { hand: [17, 17], wpn: -1.6, face: 1 }], [8, { hand: [13, 11], wpn: -2.3, lean: -1, face: 1 }], [10, { hand: [12, 10], wpn: -2.45, lean: -1, nf: [1, 0], face: 1 }],
+      [11, { hand: [16, 12], wpn: -0.6, lean: 1, nf: [2, 1], fx: 1, face: 1 }, ELIN], [12, hit, ELIN], [13, { ...hit, hand: [18, 17], wpn: 1.0 }], [14, { ...hit, hand: [18, 16], wpn: 1.1, lean: 1 }],
+      [15, { ...hit, hand: [18, 16], wpn: 1.1, lean: 1, fx: 0 }], [19, { hand: [18, 16], wpn: 1.15, lean: 1, bob: 1, ...lunge, face: 1 }], [23, { hand: [18, 17], wpn: -0.5, ...back }], [27, {}], [29, {}]];
+  })();
+
+  // hit: full recoil on frame 0, deepest on 2-5 (eyes shut), a stagger step back, eyes open on 13-15, back to idle frame 0
+  const hit0: Partial<Pose> = { lean: -2, bob: 1, hand: add(B.hand, -1, -1), off: add(B.off, -1, -1), wpn: B.wpn - 0.3, face: 2, sway: 2, nf: [-1, 0], ff: [1, 0] };
+  const hit3: Partial<Pose> = { ...hit0, bob: 2, hd: 1, hand: add(B.hand, -2, -1), off: add(B.off, -2, -1), wpn: B.wpn - 0.4 };
+  const hurt = play([[0, hit0], [3, hit3, EOUT], [5, hit3], [9, { lean: -1, bob: 1, hand: add(B.hand, -1, 0), off: add(B.off, -1, 0), wpn: B.wpn - 0.2, face: 2, nf: [-2, 1], ff: [1, 0], sway: 1 }],
+    [12, { lean: -1, hand: add(B.hand, -1, 0), off: add(B.off, -1, 0), wpn: B.wpn - 0.1, face: 2, nf: [-2, 0], ff: [1, 0], sway: 1 }], [14, { nf: [-2, 0], face: 3 }], [16, { nf: [-1, 1] }], [20, {}], [27, {}], [29, {}]]);
+
+  // death: the hit recoil (0-5), a stagger forward, the knees give (6-14: weapon drooping or leant on), the fall onto the back (15-22, accelerating),
+  // a 1 px bounce (23), settle (24-29) into the ko pose. Arms and weapon lie along the body; the cape/hair are lifted by the fall.
+  const droop: Partial<Pose> = cls === 'swordsman' ? { hand: [16, 15], wpn: 1.2 } : cls === 'knight' ? { hand: [19, 17], wpn: -0.9, off: [15, 19] } : ranger ? { hand: [14, 19], off: [18, 15] }
+    : robed ? { hand: [17, 17], wpn: -1.35 } : { hand: [18, 18], wpn: -1.0 };
+  const flat: Partial<Pose> = { rot: 1, face: 3, sway: -2, kneel: 2, ...(cls === 'swordsman' ? { hand: [17, 16], wpn: 1.5 } : cls === 'knight' ? { hand: [17, 20], wpn: -1.57, off: [17, 21] } : ranger ? { hand: [16, 20], off: [18, 19] }
+    : robed ? { hand: [17, 19], wpn: -1.57 } : { hand: [17, 19], wpn: -1.57 }) };
+  const knees: Partial<Pose> = { lean: 1, bob: 4, kneel: 3, hd: 1, ...droop, face: 2, nf: [1, 0], ff: [1, 0], sway: -1 };
+  const death = play([[0, hit0], [3, hit3, EOUT], [5, hit3], [8, { lean: 0, bob: 1, hand: add(B.hand, -1, 0), off: add(B.off, -1, 1), wpn: (B.wpn + (droop.wpn ?? B.wpn)) / 2, face: 2, nf: [1, 1], ff: [1, 0], sway: 1 }],
+    [11, { ...knees, bob: 3, kneel: 2 }], [14, knees], [15, { ...knees, rot: 0.02 }], [22, { ...flat, face: 2, sway: -3, kneel: 3 }, EIN], [23, { ...flat, face: 2, fy: -1, sway: -3, kneel: 3 }, ELIN], [24, flat], [29, flat]], 1);
+
+  // ko: lying still; the chest rises 1 px on a slow breath, the near hand and the hair / cape follow it a beat later
+  const KO = P(flat), ko = frames30(i => { const u = i / ANIM_LEN; return P({ ...KO, lean: R(smooth(u, 0) * 1.2 - 0.1), hand: add(KO.hand, R(smooth(u, 0.12) - 0.1), 0), sway: KO.sway + R(smooth(u, 0.25) * 0.9) }); });
+  return [...idle, ...walk, ...play(atk), ...hurt, ...death, ...ko];
 }
 
-export interface HoundPose { bob: number; lean: number; swing: number; head: Pt; jaw: number; tail: number }
-/** Hel-hound: idle x30 (breathing, a tail wag), trot x4, bite x3, hit x1 (same layout as the humanoids). */
+export interface HoundPose { bob: number; lean: number; swing: number; head: Pt; jaw: number; tail: number; lie: number; shut: number } // lie: legs folded flat (0-1); shut: eye closed
+/** Hel-hound, same rows as the humanoids: idle (breathing, a tail wag), trot, crouch-lunge-bite, hit, collapse flat, and the still ko. */
 export function houndPoses(): HoundPose[] {
-  const P = (o: Partial<HoundPose>): HoundPose => ({ bob: 0, lean: 0, swing: 0, head: [0, 0], jaw: 0, tail: 0, ...o });
-  return [
-    ...BREATH.map((b, i) => P({ bob: b.torso, head: [0, b.head], tail: Math.round(1.2 * Math.sin((4 * Math.PI * i) / IDLE)) })),
-    P({ swing: 2 }), P({ bob: -1, tail: -1 }), P({ swing: -2 }), P({ bob: -1, tail: -1 }),
-    P({ lean: -1, head: [-1, -1], tail: -1 }), P({ lean: 2, head: [2, 1], jaw: 1 }), P({ lean: 1, head: [1, 0] }),
-    P({ lean: -1, bob: 1, head: [-1, -2], tail: -2 }),
-  ];
+  const base: HoundPose = { bob: 0, lean: 0, swing: 0, head: [0, 0], jaw: 0, tail: 0, lie: 0, shut: 0 };
+  const P = (o: Partial<HoundPose>): HoundPose => { const p = { ...base, ...o }; return { ...p, bob: R(p.bob), lean: R(p.lean), swing: R(p.swing), head: RP(p.head), tail: R(p.tail), lie: R(p.lie * 4) / 4 }; };
+  const idle = BREATH.map((b, i) => P({ bob: b.torso, head: [0, b.head], tail: 1.2 * Math.sin((4 * Math.PI * i) / ANIM_LEN) })), I0 = idle[0];
+  const play = (keys: Key<HoundPose>[]) => { const s = track(I0, keys, ['jaw', 'shut']); return frames30(i => P({ ...s(i), tail: s(i - 2).tail })); };
+  const trot = frames30(i => { const u = i / ANIM_LEN, s = Math.sin(4 * Math.PI * u), b = -(1 - Math.abs(s)) * 0.8;
+    return P({ swing: Math.max(-2, Math.min(2, 2.4 * s)), bob: b, head: [0, R(-(1 - Math.abs(Math.sin(4 * Math.PI * (u - 0.03)))) * 0.8) - R(b)], tail: -0.6 + 0.9 * Math.sin(4 * Math.PI * (u - 0.1)) }); });
+  const bite = play([[0, {}], [6, { lean: -1, bob: 1, head: [-1, -1], tail: -1 }], [10, { lean: -1, bob: 2, head: [-1, 0], tail: -2 }], [11, { lean: 1, head: [1, 0], jaw: 1 }, ELIN],
+    [12, { lean: 2, head: [2, 1], jaw: 1 }, ELIN], [14, { lean: 2, head: [2, 2] }], [16, { lean: 2, head: [2, 1] }], [20, { lean: 1, head: [1, 0] }], [26, {}], [29, {}]]);
+  const h0: Partial<HoundPose> = { lean: -1, bob: 1, head: [-1, -2], tail: -2, shut: 1 }, h3: Partial<HoundPose> = { ...h0, bob: 2, head: [-1, -1] };
+  const hurt = play([[0, h0], [3, h3, EOUT], [5, h3], [9, { bob: 1, head: [0, -1], tail: -1, shut: 1 }], [13, { shut: 1 }], [14, {}], [29, {}]]);
+  const down: Partial<HoundPose> = { bob: 5, head: [2, 1], lie: 1, tail: 1, shut: 1 }; // lying flat, chin up on the forepaws
+  const death = play([[0, h0], [3, h3, EOUT], [5, h3], [9, { bob: 2, head: [0, 1], tail: -1, lie: 0.25, shut: 1 }], [14, { bob: 4, head: [1, 2], lie: 0.75, tail: 0, shut: 1 }],
+    [19, down, EIN], [20, { ...down, bob: 4, head: [2, 2] }, ELIN], [22, down], [29, down]]);
+  const ko = frames30(i => { const u = i / ANIM_LEN, br = R(smooth(u, 0) * 1.2 - 0.1); return P({ ...down, bob: 5 - br, head: [2, 1 + br], tail: 1 - R(smooth(u, 0.15) * 0.9) }); });
+  return [...idle, ...trot, ...bite, ...hurt, ...death, ...ko];
 }
 
 // Head box 12 wide (the figure faces right; the face is the right half), rows from the head's top row hy; hair and helms start at hy - 1.
@@ -322,8 +430,9 @@ function figure(cls: ClassId, L: Look, P: Pose): Pt {
 
   // ---- legs (2 px, the draugr's 3 px, boots) or the robe with boot tips peeking out
   if (!robed) for (const [hip, f, far] of [[[bx + (big ? 2 : 1), 20 + by], [CX + (big ? 2 : 1) + P.ff[0], 27 - P.ff[1]], true], [[bx - (big ? 3 : 2), 20 + by], [CX - (big ? 3 : 2) + P.nf[0], 27 - P.nf[1]], false]] as [Pt, Pt, boolean][]) part(() => {
-    thick(hip, [f[0], f[1] - 2], UNDER, far);
-    if (big) seg([hip[0] + 2, hip[1]], [f[0] + 2, f[1] - 2], UNDER, 2);
+    const ank: Pt = [f[0], f[1] - 2], knee: Pt = [(hip[0] + ank[0]) / 2 + P.kneel, (hip[1] + ank[1]) / 2]; // bent: the knee pushed forward
+    if (P.kneel) { thick(hip, knee, UNDER, far); thick(knee, ank, UNDER, far); } else thick(hip, ank, UNDER, far);
+    if (big) { if (P.kneel) { seg(add(hip, 2, 0), add(knee, 2, 0), UNDER, 2); seg(add(knee, 2, 0), add(ank, 2, 0), UNDER, 2); } else seg([hip[0] + 2, hip[1]], [f[0] + 2, f[1] - 2], UNDER, 2); }
     const bm = plated ? METAL : LEATH, t0 = far ? 2 : 1;
     for (let x = f[0]; x <= f[0] + (big ? 3 : 2); x++) { put(x, f[1], bm, x === f[0] ? t0 : 2); if (x < f[0] + (big ? 3 : 2)) put(x, f[1] - 1, bm, x === f[0] ? t0 : 2); }
   });
@@ -463,7 +572,8 @@ function hound(P: HoundPose): Pt {
   const lx = P.lean, by = P.bob, hd: Pt = [21 + lx + P.head[0], 13 + by + P.head[1]];
   // a leg is hip -> joint -> paw: hind legs bend back at the hock, forelegs reach forward (no table-leg posts)
   const leg = (top: Pt, foot: Pt, far: boolean, hind = false) => {
-    const j: Pt = [(top[0] + foot[0]) / 2 + (hind ? -2 : 1), (top[1] + foot[1]) / 2];
+    if (P.lie) { foot = [foot[0] + ((hind ? -5 : 5) - (foot[0] - top[0])) * P.lie, foot[1]]; top = [top[0], top[1] - P.lie]; } // lying: the legs fold out flat along the ground
+    const j: Pt = [(top[0] + foot[0]) / 2 + (hind ? -2 : 1) * (1 - P.lie), (top[1] + foot[1]) / 2];
     thick(top, j, HAIR, far); seg(j, [foot[0], foot[1] - 1], HAIR, far ? 2 : 1); put(foot[0], foot[1], HAIR, 2); put(foot[0] + 1, foot[1], HAIR, 2);
   };
   part(() => thick([6 + lx, 18 + by], [2 + lx, 21 + by - P.tail], HAIR)); // tail, carried low
@@ -492,8 +602,8 @@ function inkInside(img: Ix, ink: number, alt: number): Ix {
 }
 
 /** Hand-placed face: near eye = ink over an iris pixel, far eye = ink, 2 px apart; mood shows on the mouth; shut on the hit frame; glowing for the dead. */
-function face(img: Ix, [hx, hy]: Pt, mood: number, glow: boolean, c: { ink: number; eye: number }): Ix {
-  const px = img.px.slice(), set = (x: number, y: number, v: number) => { const p = y * img.w + x; if (v >= 0 && x >= 0 && y >= 0 && x < img.w && y < img.h && px[p] >= 0) px[p] = v; };
+function face(img: Ix, [hx, hy]: Pt, mood: number, glow: boolean, c: { ink: number; eye: number }, xf = (p: Pt) => p): Ix {
+  const px = img.px.slice(), set = (x0: number, y0: number, v: number) => { const [x, y] = xf([x0, y0]), p = y * img.w + x; if (v >= 0 && x >= 0 && y >= 0 && x < img.w && y < img.h && px[p] >= 0) px[p] = v; };
   const ex = hx + 7, ey = hy + 4;
   if (mood >= 2) { set(ex - 1, ey + 1, c.ink); set(ex, ey + 1, c.ink); set(ex + 3, ey + 1, c.ink); } // hit (2) or blink (3): shut, glowing eyes too
   else if (glow) { set(ex, ey, c.eye); set(ex + 3, ey, c.eye); set(ex, ey + 1, c.ink); set(ex + 3, ey + 1, c.ink); }
@@ -504,7 +614,7 @@ function face(img: Ix, [hx, hy]: Pt, mood: number, glow: boolean, c: { ink: numb
 
 const rampFor = (c: string): Ramp => ramp(hexRgb(c));
 
-/** Pure: a unit's 38 frames as indexed images over `pal` (<= 10 master colours), facing right (foes mirrored to face left). */
+/** Pure: a unit's FRAMES (180) frames, in ANIM order, as indexed images over `pal` (<= 10 master colours), facing right (foes mirrored to face left). */
 export function spriteFrames(cls: ClassId, seed: number, team: Team, name = '') {
   const L0 = look(name, cls, team, seed), L = { ...L0, metal: mix(L0.metal, '#3c4658', 0.3) }, dog = cls === 'stalker', P = poses(cls), HP = houndPoses();
   const cloth = ramp(hexRgb(L.cloth), i => !SKIN_F.includes(i)), eye = dog || cls === 'brute' ? 34 : nearest(hexRgb(L.eye), MASTER_RGB), glowEyes = cls === 'brute' || cls === 'warlock';
@@ -513,13 +623,31 @@ export function spriteFrames(cls: ClassId, seed: number, team: Team, name = '') 
     [WHITE, 6, 5], rampFor('#d8ccb0'), rampFor('#6b4f3a'), ramp(MASTER_RGB[cloth[2]]),
     dog ? [34, 33, 33] : rampFor(cls === 'warlock' ? L.eye : cls === 'priest' ? '#ffc65e' : '#8ee4f0'), [eye, eye, eye],
   ];
-  const seen = new Map<string, ReturnType<typeof resolve> & { head: Pt }>(); // the 30 idle poses repeat a lot at 1 px steps: paint each distinct pose once
+  // the fall: a quarter turn back about the soles, shifted so the lying body (the ko pose's upright box turned) rests on row 29 centred on the tile
+  const PIV: Pt = [CX, 31];
+  let land: Pt = [0, 0];
+  if (!dog) {
+    begin(FW, FH, 3); figure(cls, L, P[ANIM.ko[0]]);
+    let x0 = FW, y0 = FH, y1 = -1;
+    for (let p = 0; p < mat.length; p++) if (mat[p] >= 0) { const x = p % FW, y = (p / FW) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const len = y1 - y0 + 1, left = Math.max(1, Math.min(FW - 2 - len, R(CX + 0.5 - len / 2)));
+    land = [left - (PIV[0] - PIV[1] + y0), 29 - (PIV[1] + PIV[0] - x0 - 1)];
+  }
+  const fall = (p: Pose): [number, Pt] => { const q = (p.rot * Math.PI) / 2; return [-q, [R(land[0] * Math.sin(q)), R(land[1] * (1 - Math.cos(q))) + p.fy]]; };
+  const seen = new Map<string, ReturnType<typeof resolve> & { head: Pt; xf?: (p: Pt) => Pt }>(); // poses repeat a lot at 1 px steps: paint each distinct pose once
   const raw = Array.from({ length: FRAMES }, (_, f) => {
     const key = JSON.stringify(dog ? HP[f] : P[f]), hit = seen.get(key);
     if (hit) return hit;
     begin(FW, FH, 3);
     const [hx, hy] = dog ? hound(HP[f]) : figure(cls, L, P[f]);
-    const r = { ...resolve(ramps), head: [hx, hy + 3] as Pt };
+    let xf: ((p: Pt) => Pt) | undefined;
+    if (!dog && P[f].rot) {
+      const [a, t] = fall(P[f]), [x0, x1, y1] = extent(mat, tilted(a, PIV, t));
+      t[0] += Math.max(0, 1 - x0) + Math.min(0, FW - 2 - x1); t[1] += Math.min(0, 29 - y1); // mid-fall: nudge the turning body back inside the frame
+      tilt(a, PIV, t);
+      xf = tilted(a, PIV, t);
+    }
+    const r = { ...resolve(ramps), head: [hx, hy + 3] as Pt, xf };
     seen.set(key, r);
     return r;
   });
@@ -538,8 +666,8 @@ export function spriteFrames(cls: ClassId, seed: number, team: Team, name = '') 
     const dk = `${raw.indexOf(raw[f])}|${P[f]?.face}`, prev = done.get(dk);
     if (prev) return prev;
     let img = cleanup(despeckle(inkInside(cleanup(remap(l, kept)), ink, innerI), kept));
-    if (dog) { const p = raw[f].head[1] * FW + raw[f].head[0], px = img.px.slice(); px[p] = kept.indexOf(33); px[p + 1] = eyeI; img = { ...img, px }; }
-    else img = face(img, raw[f].head, P[f].face, glowEyes, { ink, eye: eyeI });
+    if (dog) { const p = raw[f].head[1] * FW + raw[f].head[0], px = img.px.slice(), shut = HP[f].shut; px[p] = shut ? ink : kept.indexOf(33); px[p + 1] = shut ? ink : eyeI; img = { ...img, px }; }
+    else img = face(img, raw[f].head, P[f].face, glowEyes, { ink, eye: eyeI }, raw[f].xf);
     const fin = team === 'enemy' ? flipX(img) : img;
     done.set(dk, fin);
     return fin;
@@ -547,7 +675,8 @@ export function spriteFrames(cls: ClassId, seed: number, team: Team, name = '') 
   return { frames, kept, pal };
 }
 
-/** A unit's sprite sheet: FRAMES frames of FW x FH in a row (see ANIM), plus a hit mask for picking (the figure grown by 2 px). */
+/** A unit's sprite sheet: a grid of FW x FH frames, one row per animation (ANIM_ROWS), ANIM_LEN columns (frame f at column f % ANIM_LEN,
+ * row floor(f / ANIM_LEN)), plus a hit mask of the same size for picking (the figure grown by 2 px), indexed y * (FW * ANIM_LEN) + x. */
 export interface Sheet { canvas: HTMLCanvasElement; hit: Uint8Array; pal: RGB[] }
 const sheets = new Map<string, Sheet>();
 
@@ -555,20 +684,26 @@ const sheets = new Map<string, Sheet>();
 export function unitSheet(cls: ClassId, seed: number, team: Team, name = ''): Sheet {
   const key = `${cls}|${seed}|${team}|${name}`, cached = sheets.get(key);
   if (cached) return cached;
-  const { frames, pal, kept } = spriteFrames(cls, seed, team, name), SW = FW * FRAMES, out = new ImageData(SW, FH), hit = new Uint8Array(SW * FH);
-  const cx = (team === 'enemy' ? 1 - FOOT_X : FOOT_X) * FW, ink = pal[kept.indexOf(INK)];
+  const { frames, pal, kept } = spriteFrames(cls, seed, team, name), SW = FW * ANIM_LEN, SH = FH * ANIM_ROWS.length, out = new ImageData(SW, SH), hit = new Uint8Array(SW * SH);
+  const cx = (team === 'enemy' ? 1 - FOOT_X : FOOT_X) * FW, ink = pal[kept.indexOf(INK)], rowHit = new Uint8Array(FW * FH), lying = ANIM.death[22];
   frames.forEach((img, f) => {
-    blit(img, pal, out.data, SW, f * FW);
+    const ox = (f % ANIM_LEN) * FW, oy = Math.floor(f / ANIM_LEN) * FH, rx = f >= lying ? 12 : 7; // lying bodies get a longer contact shadow
+    blit(img, pal, out.data, SW, ox, oy);
+    for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) { // 5 x 5 dilation, separable: rows then columns
+      let on = 0;
+      for (let i = Math.max(0, x - 2); i <= Math.min(FW - 1, x + 2) && !on; i++) if (img.px[y * FW + i] >= 0) on = 1;
+      rowHit[y * FW + x] = on;
+    }
     for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) {
       let on = 0;
-      for (let j = -2; j <= 2 && !on; j++) for (let i = -2; i <= 2; i++) { const X = x + i, Y = y + j; if (X >= 0 && Y >= 0 && X < FW && Y < FH && img.px[Y * FW + X] >= 0) { on = 1; break; } }
-      hit[y * SW + f * FW + x] = on;
-      const o = (y * SW + f * FW + x) * 4, dx = (x + 0.5 - cx) / 7, dy = (y + 0.5 - 31) / 1.6; // contact shadow under the soles, translucent
+      for (let j = Math.max(0, y - 2); j <= Math.min(FH - 1, y + 2) && !on; j++) on = rowHit[j * FW + x];
+      hit[(oy + y) * SW + ox + x] = on;
+      const o = ((oy + y) * SW + ox + x) * 4, dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - 31) / 1.6; // contact shadow under the soles, translucent
       if (dx * dx + dy * dy <= 1 && out.data[o + 3] === 0) { out.data.set(ink, o); out.data[o + 3] = 90; }
     }
   });
   const c = document.createElement('canvas');
-  c.width = SW; c.height = FH;
+  c.width = SW; c.height = SH;
   c.getContext('2d')!.putImageData(out, 0, 0);
   const sheet = { canvas: c, hit, pal };
   sheets.set(key, sheet);

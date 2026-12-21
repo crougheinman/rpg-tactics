@@ -3,7 +3,7 @@ import { initAudio, setMood, sfx, toggleMute } from './audio';
 import { BattlePhase, Hit } from './core/battle';
 import * as G from './core/game';
 import story from './data/story.json';
-import { Mark, View } from './render/scene';
+import { IMPACT_MS, Mark, View } from './render/scene';
 import * as UI from './ui/ui';
 
 const SAVE = 'plume-tactics-save';
@@ -105,7 +105,8 @@ function click(i: number) {
     if (u?.team === 'enemy') {
       const dmg = G.venomArrow(s, sel, u);
       if (dmg !== null) {
-        view.strike(sel.id, u.id); UI.float(view.screenOf(u), `${dmg}`); sfx('hit'); view.shake(0.12);
+        view.strike(sel.id, u.id);
+        setTimeout(() => { UI.float(view.screenOf(u), `${dmg}`); sfx('hit'); view.shake(0.12); }, IMPACT_MS); // when the blow lands
         UI.log(`${sel.name} looses a Venom Arrow at ${u.name} for ${dmg}${u.poison ? '; poison takes hold' : ''}.`);
         if (!G.alive(u)) { sfx('death'); UI.log(`${u.name} is slain.`); }
         return afterAction();
@@ -119,8 +120,7 @@ function click(i: number) {
     if (sel.cls === 'priest') {
       const amt = G.heal(sel, u);
       view.strike(sel.id);
-      UI.float(view.screenOf(u), `+${amt}`, 'heal');
-      sfx('heal');
+      setTimeout(() => { UI.float(view.screenOf(u), `+${amt}`, 'heal'); sfx('heal'); }, IMPACT_MS);
       UI.log(`${sel.name} mends ${u.name} for ${amt}.`);
       return afterAction();
     }
@@ -180,7 +180,7 @@ async function battle(leader: G.Unit, target: G.Unit) {
   visibleDt();
   const onHit = (h: Hit | null) => {
     if (!h) return;
-    view.strike(h.unitId, target.id);
+    view.strike(h.unitId, target.id, true); // real time: a press lands within ~0.13 s
     const p = view.screenOf(target);
     UI.float(p, `${h.dmg}`, h.crush ? 'crush' : '');
     if (h.overkill) UI.float({ x: p.x, y: p.y + 26 }, `+${h.overkill} sin`, 'sin');
@@ -213,7 +213,7 @@ async function battle(leader: G.Unit, target: G.Unit) {
   else UI.log(`${target.name} endures with ${target.hp} HP.`);
   if (retaliation) {
     view.strike(target.id, retaliation.victim.id);
-    await sleep(250);
+    await sleep(IMPACT_MS);
     UI.float(view.screenOf(retaliation.victim), `${retaliation.dmg}`);
     sfx('hurt'); view.shake();
     UI.log(`${target.name} strikes back at ${retaliation.victim.name} for ${retaliation.dmg}.`);
@@ -237,12 +237,12 @@ async function endTurn() {
     if (ev.targetId) {
       const v = byId(ev.targetId);
       view.strike(e.id, v.id);
-      await sleep(200);
+      await sleep(IMPACT_MS);
       UI.float(view.screenOf(v), `${ev.dmg}`);
       sfx('hurt'); view.shake(0.15);
       UI.log(`${e.name} hits ${v.name} for ${ev.dmg}${ev.poisoned ? ' and poisons them' : ''}.`);
       if (!G.alive(v)) { sfx('death'); UI.log(`${v.name} falls!`); }
-      await sleep(380);
+      await view.settle(); // the swing finishes and a slain unit finishes falling
     }
     refresh();
     if (checkOutcome()) return;

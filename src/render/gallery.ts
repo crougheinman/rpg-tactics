@@ -1,8 +1,8 @@
 // Dev-only art review page (open /#gallery): master palette, every cast member and class (ally and foe) as a native 1x sheet, a 3x
-// live loop and 3x labelled frames with its palette, a reference-scale strip (sprites standing on iso tiles at 1x and 3x), tile
+// live loop (all six animations in turn at 30 fps) and the 3x sheet grid with a label per row and its palette, a reference-scale strip (sprites standing on iso tiles at 1x and 3x), tile
 // textures and side strips per stage, props, and the procedural SVG portraits beside the painted ones.
 import { CLASSES, ClassId, hashStr } from '../core/game';
-import { ANIM, FH, FOOT_X, FRAMES, FW, PropKind, SPRITE_FOOT, STAGE_PROPS, Team, propSprite, unitSheet } from './art';
+import { ANIM_LEN, ANIM_ROWS, FH, FOOT_X, FRAMES, FW, PropKind, SPRITE_FOOT, STAGE_PROPS, Team, propSprite, unitSheet } from './art';
 import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
 import { paintedSlug, portrait, svgPortrait } from './portrait';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
@@ -45,12 +45,12 @@ export function gallery() {
   const fig = (inner: string, label: string) => `<figure style="display:inline-block;margin:6px;text-align:center;vertical-align:bottom">${inner}<figcaption style="font-size:11px;color:#a8987c">${label}</figcaption></figure>`;
   const img = (c: HTMLCanvasElement, sc: number, extra = '') => `<img src="${c.toDataURL()}" width="${c.width * sc}" height="${c.height * sc}" style="${css}${extra}">`;
   const swatches = (cols: number[][]) => cols.map(([r, g, b]) => `<span title="rgb(${r},${g},${b})" style="display:inline-block;width:14px;height:14px;background:rgb(${r},${g},${b})"></span>`).join('');
-  const labels = Object.entries(ANIM).map(([k, v]) => `<span style="display:inline-block;width:${v.length * FW * 3}px;color:#d8b25a;font-size:11px">${k}</span>`).join('');
+  const labels = `<div style="flex:none">${ANIM_ROWS.map(k => `<div style="height:${FH * 3}px;line-height:${FH * 3}px;width:44px;color:#d8b25a;font-size:11px">${k}</div>`).join('')}</div>`; // one per sheet row
   const sheet = (name: string, cls: ClassId, team: Team, seed: number) => {
     const s = unitSheet(cls, seed, team, name);
     return `<div style="margin:10px 0"><div style="color:#c8b898;font-size:12px">${name || CLASSES[cls].name} ${team === 'enemy' ? '(foe)' : ''} &middot; ${s.pal.length} colours ${swatches(s.pal)}</div>
       <div style="display:flex;gap:8px;align-items:flex-end"><canvas data-loop="${cls}|${seed}|${team}|${name}" width="${FW * 3}" height="${FH * 3}" style="${css}"></canvas>${img(s.canvas, 1)}</div>
-      <div style="overflow-x:auto"><div style="white-space:nowrap">${labels}</div>${img(s.canvas, 3)}</div></div>`;
+      <div style="display:flex;overflow-x:auto">${labels}${img(s.canvas, 3, ';flex:none')}</div></div>`;
   };
   const classes = Object.keys(CLASSES) as ClassId[], h = (t: string) => `<h2 style="color:#d8b25a;font-weight:normal">${t}</h2>`;
   const kinds: TileKind[] = ['ground', 'rock', 'low'];
@@ -85,9 +85,7 @@ export function gallery() {
     + h('Portraits: panel 72 / dialogue 110 / 2x, procedural SVG then painted') + [['Hel', 'swordsman', 'enemy'] as [string, ClassId, Team], ['Gondul', 'knight', 'enemy'] as [string, ClassId, Team], ...NAMED,
       ...FOES.map(c => ['', c, 'enemy'] as [string, ClassId, Team]), ['', 'swordsman', 'ally'] as [string, ClassId, Team]].map(([n, c, t]) => face(n, c, t)).join('');
   document.body.appendChild(el);
-  // live animation loops: idle (30 fps) -> walk -> attack -> hit, reusing the cached sheets
-  const rep = (a: number[], n: number) => a.flatMap(f => Array<number>(n).fill(f));
-  const seq: number[] = [...ANIM.idle, ...ANIM.idle, ...rep(ANIM.walk, 4), ...rep(ANIM.walk, 4), ...rep(ANIM.attack, 5), ...rep(ANIM.hit, 10)]; // 30 ticks per second: idle 30 frames at 30 fps, the rest at their game speed
+  // live animation loops at 30 fps, every animation in turn (idle, walk, attack, hit, death, ko: 1 s each), reusing the cached sheets
   let t = 0;
   setInterval(() => {
     t++;
@@ -95,7 +93,8 @@ export function gallery() {
       const [cls, seed, team, name] = cv.dataset.loop!.split('|'), s = unitSheet(cls as ClassId, +seed, team as Team, name), x = cv.getContext('2d')!;
       x.imageSmoothingEnabled = false;
       x.clearRect(0, 0, cv.width, cv.height);
-      x.drawImage(s.canvas, seq[t % seq.length] * FW, 0, FW, FH, 0, 0, FW * 3, FH * 3);
+      const f = t % FRAMES;
+      x.drawImage(s.canvas, (f % ANIM_LEN) * FW, Math.floor(f / ANIM_LEN) * FH, FW, FH, 0, 0, FW * 3, FH * 3);
     }
   }, 1000 / 30);
 }

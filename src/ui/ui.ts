@@ -90,7 +90,7 @@ export function float(p: { x: number; y: number }, text: string, cls = '') {
   d.style.left = `${p.x + (Math.random() - 0.5) * 30}px`;
   d.style.top = `${p.y}px`;
   $('floats').appendChild(d);
-  setTimeout(() => d.remove(), 950);
+  setTimeout(() => d.remove(), 1000); // the float animation is 30 frames at 30 fps
 }
 
 /** Wait for click / tap (on the box or the dimmed screen around it) / Space / Enter. */

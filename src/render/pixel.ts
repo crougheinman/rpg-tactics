@@ -80,13 +80,15 @@ export function remap(img: Ix, kept: number[]): Ix {
 
 /** Tone speckles: an inside pixel with no same-colour 8-neighbour, in the same family as the colour most of its neighbours share, joins them. */
 export function despeckle(img: Ix, master: number[]): Ix {
-  const { w, h } = img, px = img.px.slice(), at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? -1 : img.px[y * w + x]);
+  const { w, h } = img, px = img.px.slice(), at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? -1 : img.px[y * w + x]), ns = new Int16Array(8);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const v = at(x, y);
-    if (v < 0 || [at(x - 1, y), at(x + 1, y), at(x, y - 1), at(x, y + 1)].some(n => n < 0)) continue;
-    const ns = [-1, 0, 1].flatMap(j => [-1, 0, 1].map(i => (i || j ? at(x + i, y + j) : -2))).filter(n => n !== -2);
-    if (ns.includes(v)) continue;
-    const m = ns.reduce((b, n) => (ns.filter(k => k === n).length > ns.filter(k => k === b).length ? n : b), ns[0]);
+    if (v < 0 || at(x - 1, y) < 0 || at(x + 1, y) < 0 || at(x, y - 1) < 0 || at(x, y + 1) < 0) continue;
+    let k = 0, has = false;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (i || j) { const n = at(x + i, y + j); ns[k++] = n; if (n === v) has = true; }
+    if (has) continue;
+    let m = ns[0], mc = 0; // the most common neighbour, the first one on a tie
+    for (let a = 0; a < 8; a++) { let c = 0; for (let b = 0; b < 8; b++) if (ns[b] === ns[a]) c++; if (c > mc) { mc = c; m = ns[a]; } }
     if (m >= 0 && master[m] !== INK && sameFam(master[v], master[m])) px[y * w + x] = m;
   }
   return { ...img, px };

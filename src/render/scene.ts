@@ -3,7 +3,7 @@
 // by an integer factor with nearest-neighbour, so sprites, tile textures and edges share one pixel grid.
 import * as THREE from 'three';
 import { ALLY_SPAWN, ENEMY_SPAWN, Grid, Unit, alive, hashStr, neighbours, pathDist, pickNearest, rng, statusTags } from '../core/game';
-import { ANIM, Anim, FH, FOOT_X, FRAMES, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, propSprite, unitSheet } from './art';
+import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, Anim, FH, FOOT_X, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, propSprite, unitSheet } from './art';
 import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
 import { nearestWithin, viewScale } from './fit';
@@ -11,9 +11,13 @@ import { nearestWithin, viewScale } from './fit';
 const STEP = 0.5; // world height per terrain level
 const FOG = 0x2a2119;
 const PX = 1 / 24; // world units per pixel: a 26 px figure stands ~1.1 tiles tall
-const SPRITE_H = FH * PX, HEAD = 1.15, DEPTH_BIAS = 0.6, WALK = 4.5; // HEAD: world units from the feet to just above the head; WALK: tiles per second
-const IDLE_FPS = 30; // idle plays at 30 frames per second (ANIM.idle has 30 frames: a 1 s loop)
-const FRAME_T = { idle: 1 / IDLE_FPS, walk: 0.13, attack: [0.16, 0.2, 0.16], hit: 0.32 };
+const SPRITE_H = FH * PX, HEAD = 1.15, DEPTH_BIAS = 0.6, WALK = 2.3; // HEAD: world units from the feet to just above the head; WALK: tiles per second (one 30-frame, 1 s gait cycle covers ~2.3 tiles)
+// Everything that moves is simulated in fixed steps of 1/30 s and drawn as it stands: every sprite animation (idle, walk, attack, hit, death, ko) is 30 frames
+// = 1 s, and so are the camera turn, the shake, the tile pulse, the selection arrow, the red hit flash and the corpse fade.
+const FPS = 30, STEP_DT = 1 / FPS;
+const KO_HOLD = 2 * ANIM_LEN; // frames a knocked-out unit lies (two loops) before it fades over ANIM_LEN more
+/** Milliseconds from a strike() call to the blow landing: the moment to pop the damage number and play the hit sound. */
+export const IMPACT_MS = ((ATTACK_IMPACT + 1) * 1000) / FPS;
 
 /** Overlay styles: unlit, fog-free, opacity-pulsed fills plus an opaque frame so they read on every terrain shade. */
 export type Mark = 'move' | 'range' | 'target' | 'heal' | 'threat';
@@ -73,7 +77,7 @@ function badgeTexture(text: string) {
 interface SpriteEntry {
   s: THREE.Sprite; tex: THREE.Texture; sheet: Sheet; unit: Unit; badge: THREE.Sprite; badgeKey: string;
   at: THREE.Vector3; tile: number; path: number[]; seg: { from: THREE.Vector3; to: THREE.Vector3; u: number } | null;
-  anim: Anim; t: number; walkT: number; hitIn: number; flash: number; frame: number; phase: number;
+  anim: Anim; f: number; walkF: number; hitIn: number; flash: number; frame: number; phase: number; opacity: number; // f: frames into the current anim; hitIn: steps until the victim's recoil; flash: red tint steps left
 }
 
 export class View {
@@ -81,9 +85,12 @@ export class View {
   scene = new THREE.Scene();
   camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
   private yaw = Math.PI / 4;
-  private yawTarget = Math.PI / 4;
-  private shakeT = 0;
-  private time = 0;
+  private yawFrom = Math.PI / 4;
+  private yawTo = Math.PI / 4;
+  private yawF = ANIM_LEN; // steps into the current turn (ANIM_LEN = settled)
+  private shakeF = 0; private shakeX = 0; private shakeY = 0;
+  private frame = 0; // global 30 fps step counter
+  private acc = 0;
   private world = new THREE.Group();
   private tiles: THREE.Mesh[] = [];
   private overlays: { fill: THREE.Mesh; frame: THREE.Mesh; base: number }[] = [];
@@ -256,7 +263,7 @@ export class View {
     }
     for (const u of units) {
       const sheet = unitSheet(u.cls, hashStr(u.id + u.name), u.team, u.name), tex = pixelTex(sheet.canvas);
-      tex.repeat.set(1 / FRAMES, 1);
+      tex.repeat.set(1 / ANIM_LEN, 1 / ANIM_ROWS.length);
       // alphaTest: the empty quad must not write depth and cut the tile highlights behind it (the shadow, alpha ~0.35, still draws)
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.3 }));
       s.center.set(u.team === 'enemy' ? 1 - FOOT_X : FOOT_X, SPRITE_FOOT); // feet on the tile centre
@@ -269,7 +276,7 @@ export class View {
       badge.renderOrder = 5; // follows the sprite's head in tick()
       badge.visible = false;
       this.world.add(s, badge);
-      this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', t: 0, walkT: 0, hitIn: 0, flash: 0, frame: 0, phase: r() * 2 });
+      this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', f: 0, walkF: 0, hitIn: 0, flash: 0, frame: 0, phase: Math.floor(r() * ANIM_LEN), opacity: 1 });
     }
   }
 
@@ -288,17 +295,19 @@ export class View {
     }
   }
 
-  /** Resolves once every unit has finished walking. */
+  /** Resolves once every unit has finished walking, attacking, recoiling and (for the slain) falling. */
   async settle() {
-    while ([...this.sprites.values()].some(e => e.path.length)) await new Promise(r => requestAnimationFrame(r));
+    const busy = (e: SpriteEntry) => e.path.length > 0 || e.hitIn > 0 || e.anim === 'attack' || e.anim === 'hit' || e.anim === 'death';
+    while ([...this.sprites.values()].some(busy)) await new Promise(r => requestAnimationFrame(r));
   }
 
-  /** Grid attack: the attacker plays its attack; the victim (if any) recoils with the hit frame and a red flash at the strike frame. */
-  strike(attackerId: string, victimId?: string) {
-    const a = this.sprites.get(attackerId);
-    if (a) { a.anim = 'attack'; a.t = 0; }
+  /** Grid attack: the attacker plays its 30-frame attack; the victim (if any) recoils, or falls if it is dead, when the blow lands (IMPACT_MS later).
+   *  fast (real-time battle phase): skip most of the wind-up so a button press lands within ~0.13 s. */
+  strike(attackerId: string, victimId?: string, fast = false) {
+    const a = this.sprites.get(attackerId), from = fast ? ATTACK_IMPACT - 3 : 0;
+    if (a) { a.anim = 'attack'; a.f = from; }
     const v = victimId ? this.sprites.get(victimId) : undefined;
-    if (v) v.hitIn = FRAME_T.attack[0] + 0.04;
+    if (v) v.hitIn = ATTACK_IMPACT - from + 1;
   }
 
   highlight(tiles: Map<number, Mark>, selected: number | null) {
@@ -337,8 +346,8 @@ export class View {
     for (const h of this.raycaster.intersectObjects(live.map(e => e.s), false)) {
       const e = live.find(e => e.s === h.object)!, tile = e.unit.y * this.grid.w + e.unit.x;
       if (!h.uv) continue;
-      const x = e.frame * FW + Math.min(FW - 1, Math.floor((this.flip ? 1 - h.uv.x : h.uv.x) * FW)), y = Math.min(FH - 1, Math.floor((1 - h.uv.y) * FH));
-      if (e.sheet.hit[y * FW * FRAMES + x]) cands.push({ tile, depth: depth(tile) }); // the figure plus a 2 px margin, not the empty quad
+      const x = (e.frame % ANIM_LEN) * FW + Math.min(FW - 1, Math.floor((this.flip ? 1 - h.uv.x : h.uv.x) * FW)), y = Math.floor(e.frame / ANIM_LEN) * FH + Math.min(FH - 1, Math.floor((1 - h.uv.y) * FH));
+      if (e.sheet.hit[y * FW * ANIM_LEN + x]) cands.push({ tile, depth: depth(tile) }); // the figure plus a 2 px margin, not the empty quad
     }
     const t = pickNearest(cands);
     if (!touch || (t !== null && live.some(e => e.unit.y * this.grid.w + e.unit.x === t))) return t;
@@ -348,10 +357,12 @@ export class View {
     return nearestWithin(cx, cy, bodies, Math.min(24, Math.max(16, 16 * this.cssPerPx))) ?? t;
   }
 
-  rotate(dir: number) { this.yawTarget += (dir * Math.PI) / 2; }
+  /** A quarter turn over 30 steps (1 s), eased; pressing again mid-turn continues from where the camera is. */
+  rotate(dir: number) { this.yawFrom = this.yaw; this.yawTo += (dir * Math.PI) / 2; this.yawF = 0; }
   /** Called once when a Q/E turn has settled and after a resize (main re-picks the tile under the cursor). */
   onViewChange?: () => void;
-  shake(t = 0.25) { this.shakeT = Math.max(this.shakeT, t); }
+  /** t seconds of shake (t * 30 frames, amplitude fading out; a 0.25 shake is 7 frames). */
+  shake(t = 0.25) { this.shakeF = Math.max(this.shakeF, Math.round(t * FPS)); }
 
   /** Screen position of a unit's head, for DOM popups. */
   screenOf(u: Unit) {
@@ -364,40 +375,60 @@ export class View {
     return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
   }
 
-  private animate(e: SpriteEntry, dt: number) {
-    e.t += dt;
-    if (e.hitIn > 0 && (e.hitIn -= dt) <= 0) { e.anim = 'hit'; e.t = 0; e.flash = 0.14; }
-    e.flash = Math.max(0, e.flash - dt);
-    if (e.path.length) { // walk the path one tile segment at a time; hop when the height changes
+  /** One 1/30 s step of a sprite: advances its animation counters and the walk, returns the sheet frame to show. */
+  private animate(e: SpriteEntry): number {
+    const live = alive(e.unit), over = e.anim === 'death' || e.anim === 'ko';
+    if (e.hitIn > 0 && --e.hitIn === 0 && !over) { e.anim = live ? 'hit' : 'death'; e.f = 0; e.flash = ANIM_LEN; }
+    else if (!live && !over && e.hitIn <= 0) { e.anim = 'death'; e.f = 0; } // dead with no blow pending (poison, a Plume sacrifice)
+    if (e.anim === 'death' && e.f >= ANIM_LEN) { e.anim = 'ko'; e.f = 0; }
+    if (e.flash > 0) e.flash--;
+    const moving = live && e.path.length > 0;
+    if (moving) { // walk the path one tile segment at a time; hop when the height changes
       e.seg ??= { from: e.at.clone(), to: this.tilePos(e.path[0]), u: 0 };
       const sg = e.seg, len = Math.max(0.3, Math.hypot(sg.to.x - sg.from.x, sg.to.z - sg.from.z));
-      sg.u = Math.min(1, sg.u + (dt * WALK) / len);
+      sg.u = Math.min(1, sg.u + (STEP_DT * WALK) / len);
       e.at.lerpVectors(sg.from, sg.to, sg.u);
       if (sg.from.y !== sg.to.y) e.at.y += Math.sin(Math.PI * sg.u) * 0.3;
       if (sg.u >= 1) { e.at.copy(sg.to); e.path.shift(); e.seg = null; }
-      e.walkT += dt;
-    } else e.walkT = 0;
-    const [w0, w1] = FRAME_T.attack;
-    if (!alive(e.unit)) return ANIM.hit[0];
-    if (e.path.length) return ANIM.walk[Math.floor(e.walkT / FRAME_T.walk) % 4];
-    if (e.anim === 'attack' && e.t < w0 + w1 + FRAME_T.attack[2]) return ANIM.attack[e.t < w0 ? 0 : e.t < w0 + w1 ? 1 : 2];
-    if (e.anim === 'hit' && e.t < FRAME_T.hit) return ANIM.hit[0];
+    }
+    const f = e.f++, w = moving ? e.walkF++ : (e.walkF = 0);
+    e.opacity = e.anim === 'ko' ? Math.max(0, 1 - Math.max(0, f - KO_HOLD) / ANIM_LEN) : 1;
+    if (e.anim === 'death') return ANIM.death[f];
+    if (e.anim === 'ko') return ANIM.ko[f % ANIM_LEN];
+    if (moving) return ANIM.walk[w % ANIM_LEN];
+    if (e.anim === 'attack' && f < ANIM_LEN) return ANIM.attack[f];
+    if (e.anim === 'hit' && f < ANIM_LEN) return ANIM.hit[f];
     e.anim = 'idle';
-    return ANIM.idle[Math.floor((this.time + e.phase) / FRAME_T.idle) % ANIM.idle.length];
+    return ANIM.idle[(this.frame + e.phase) % ANIM_LEN];
   }
 
-  private tick(dt: number) {
-    this.time += dt;
-    const turning = this.yaw !== this.yawTarget;
-    this.yaw += (this.yawTarget - this.yaw) * (1 - Math.exp(-dt * 10));
-    if (Math.abs(this.yawTarget - this.yaw) < 1e-4) this.yaw = this.yawTarget;
-    if (turning && this.yaw === this.yawTarget) queueMicrotask(() => this.onViewChange?.()); // after this frame's camera update
-    this.shakeT = Math.max(0, this.shakeT - dt);
-    const sh = this.shakeT * 0.6;
-    this.camera.position.set(Math.sin(this.yaw) * 20 + (Math.random() - 0.5) * sh, 16 + (Math.random() - 0.5) * sh, Math.cos(this.yaw) * 20);
+  /** The camera from the stepped yaw and shake, plus the touch pan (applied every draw so dragging stays responsive). */
+  private cam() {
+    this.camera.position.set(Math.sin(this.yaw) * 20 + this.shakeX, 16 + this.shakeY, Math.cos(this.yaw) * 20);
     this.camera.lookAt(0, 1, 0);
     this.camera.translateX(this.pan.x).translateY(this.pan.y);
-    const pulse = 0.75 + 0.25 * Math.sin(this.time * 4);
+  }
+
+  /** Called every display frame: runs the 30 fps simulation steps that are due, then draws. */
+  private tick(dt: number) {
+    this.acc += dt;
+    for (let n = 0; this.acc >= STEP_DT && n < 3; n++) { this.acc -= STEP_DT; this.step(); }
+    if (this.acc >= STEP_DT) this.acc = 0; // fell behind (slow device, hidden tab): drop the backlog
+    this.cam();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private step() {
+    const f30 = this.frame++ % ANIM_LEN, wave = Math.sin((2 * Math.PI * f30) / ANIM_LEN); // one 30-frame cycle = 1 s
+    if (this.yawF < ANIM_LEN) {
+      const u = ++this.yawF / ANIM_LEN;
+      this.yaw = this.yawFrom + (this.yawTo - this.yawFrom) * u * u * (3 - 2 * u);
+      if (this.yawF === ANIM_LEN) { this.yaw = this.yawTo; queueMicrotask(() => this.onViewChange?.()); } // after this step's camera update
+    }
+    const sh = (this.shakeF > 0 ? this.shakeF-- / FPS : 0) * 0.6;
+    this.shakeX = (Math.random() - 0.5) * sh; this.shakeY = (Math.random() - 0.5) * sh;
+    this.cam();
+    const pulse = 0.75 + 0.25 * wave;
     for (const o of this.overlays) if (o.fill.visible) (o.fill.material as THREE.MeshBasicMaterial).opacity = o.base * pulse;
     (this.hoverMark.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.7 + 0.3 * pulse;
     const toCam = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-DEPTH_BIAS);
@@ -409,15 +440,18 @@ export class View {
     for (const e of this.sprites.values()) {
       const { s, unit, badge } = e;
       if (alive(unit)) occupied.add(e.tile);
-      const f = this.animate(e, dt);
+      const f = this.animate(e);
       e.frame = f;
-      e.tex.repeat.x = (this.flip ? -1 : 1) / FRAMES; e.tex.offset.x = (f + (this.flip ? 1 : 0)) / FRAMES;
+      const col = f % ANIM_LEN, row = Math.floor(f / ANIM_LEN);
+      e.tex.repeat.x = (this.flip ? -1 : 1) / ANIM_LEN; e.tex.offset.x = (col + (this.flip ? 1 : 0)) / ANIM_LEN;
+      e.tex.offset.y = (ANIM_ROWS.length - 1 - row) / ANIM_ROWS.length;
       s.center.x = (unit.team === 'enemy') !== this.flip ? 1 - FOOT_X : FOOT_X; // the feet stay on the tile centre either way
       s.position.copy(e.at).add(toCam);
-      const m = s.material;
-      m.opacity = alive(unit) ? 1 : Math.max(0, m.opacity - dt * 1.5);
+      const m = s.material, k = e.flash / ANIM_LEN; // the red hit tint fades out over 30 frames
+      m.opacity = e.opacity;
       s.visible = m.opacity > 0;
-      m.color.setHex(e.flash > 0 ? 0xff6a5a : unit.plumed ? 0xffd0ff : unit.team === 'ally' && unit.acted ? 0x8a8070 : 0xffffff);
+      if (e.flash > 0) m.color.setRGB(1, 1 - 0.58 * k, 1 - 0.65 * k);
+      else m.color.setHex(e.anim === 'ko' ? 0x9a9aa4 : unit.plumed ? 0xffd0ff : unit.team === 'ally' && unit.acted ? 0x8a8070 : 0xffffff);
       const key = alive(unit) ? statusTags(unit).join(' ') : '';
       if (key !== e.badgeKey) {
         e.badgeKey = key;
@@ -427,7 +461,7 @@ export class View {
       }
       badge.visible = !!key && s.visible;
       badge.position.copy(s.position).addScaledVector(up, HEAD); // billboards are screen-aligned: offset along the camera's up
-      if (e.tile === this.selTile && alive(unit)) arrowAt = badge.position.clone().addScaledVector(up, (badge.visible ? 11 : 1) * PX + (Math.sin(this.time * 5) > 0 ? PX : 0));
+      if (e.tile === this.selTile && alive(unit)) arrowAt = badge.position.clone().addScaledVector(up, ((badge.visible ? 11 : 1) + Math.round(1 + wave)) * PX); // the arrow bobs 0-2 px over 30 frames
     }
     this.selArrow.visible = !!arrowAt;
     if (arrowAt) this.selArrow.position.copy(arrowAt);
@@ -441,14 +475,13 @@ export class View {
     if (this.motes) {
       const a = this.motes.geometry.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < a.count; i++) {
-        let y = a.getY(i) - dt * this.moteFall;
+        let y = a.getY(i) - STEP_DT * this.moteFall;
         if (y < 0) y += 12;
         if (y > 12) y -= 12;
         a.setY(i, y);
-        a.setX(i, a.getX(i) + Math.sin(y + i) * dt * 0.1);
+        a.setX(i, a.getX(i) + Math.sin(y + i) * STEP_DT * 0.1);
       }
       a.needsUpdate = true;
     }
-    this.renderer.render(this.scene, this.camera);
   }
 }

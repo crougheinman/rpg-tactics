@@ -21,7 +21,7 @@
   #top { left: 12px; top: 12px; width: 260px; }
   #top b { color: var(--gold); letter-spacing: .05em; }
   .bar { height: 8px; background: #000; border: 1px solid var(--line); margin: 4px 0; }
-  .bar > i { display: block; height: 100%; width: 100%; transform-origin: left; background: var(--blood); transition: transform .2s; }
+  .bar > i { display: block; height: 100%; width: 100%; transform-origin: left; background: var(--blood); transition: transform .2s steps(6); }
   .bar.hp > i { background: #6f9a4f; } .bar.met > i { background: var(--gold); } .bar.crush > i { background: #c98a2a; }
   .badge { display: inline-block; font-size: 10px; padding: 0 4px; margin-left: 3px; border: 1px solid var(--gold); color: var(--gold); letter-spacing: .05em; }
   .badge.psn { color: #9fe07a; border-color: #6f9a4f; } .badge.imm { color: #e06cff; border-color: #8a3aa8; }
@@ -38,8 +38,9 @@
   #help { right: 12px; bottom: 12px; font-size: 11px; color: var(--dim); text-align: right; }
   #banner { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: clamp(24px, 7vw, 42px); letter-spacing: .2em;
     color: var(--gold); text-shadow: 0 2px 0 #000, 0 0 30px #000; pointer-events: none; opacity: 0; }
-  #banner.show { animation: banner 1.6s ease-out; }
-  @keyframes banner { 0% { opacity: 0; transform: scale(1.3); } 20%, 70% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+  #banner.show { animation: banner 1s linear; }
+  /* every UI motion steps at 30 fps; steps() applies per keyframe interval, so each interval gets its share of the 30 frames (6 + 15 + 9) */
+  @keyframes banner { 0% { opacity: 0; transform: scale(1.3); animation-timing-function: steps(6); } 20% { opacity: 1; transform: scale(1); animation-timing-function: steps(15); } 70% { opacity: 1; transform: scale(1); animation-timing-function: steps(9); } 100% { opacity: 0; } }
   #battle { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); width: 620px; text-align: center; }
   #battle .units { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
   #battle .ub { width: 112px; padding: 6px; }
@@ -48,17 +49,17 @@
   #battle .chain { font-size: 28px; color: var(--gold); height: 36px; }
   #battle .timer > i { background: var(--ink); }
   #crush { margin-top: 8px; font-weight: bold; letter-spacing: .15em; }
-  #crush.ready { border-color: var(--gold); color: var(--gold); animation: pulse .5s infinite alternate; }
+  #crush.ready { border-color: var(--gold); color: var(--gold); animation: pulse .5s steps(15) infinite alternate; }
   @keyframes pulse { to { background-color: #6b5420; } }
   /* Conversation, DS style: text box across the top, the speaker's cut-out bust large in the bottom-right corner. */
   #dialogue { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); width: min(880px, calc(100% - 24px)); min-height: 104px; padding: 10px 40px 12px 16px;
     font-size: 18px; line-height: 1.4; cursor: pointer; background: rgba(28, 20, 12, .9); }
   #dialogue .name { color: var(--gold); font-weight: bold; letter-spacing: .08em; margin-bottom: 2px; }
-  #dialogue .more { position: absolute; right: 14px; bottom: 8px; color: var(--ink); font-size: 16px; animation: nod .7s ease-in-out infinite alternate; }
+  #dialogue .more { position: absolute; right: 14px; bottom: 8px; color: var(--ink); font-size: 16px; animation: nod .5s steps(15) infinite alternate; }
   @keyframes nod { to { transform: translateY(4px); } }
   /* Two bust slots. Every bust is painted facing right, so the first speaker stands left; the reply stands right, mirrored to face back. The listener is dimmed. */
   .spk { --s: min(66vh, 44vw, 460px); position: absolute; bottom: 0; width: var(--s); height: var(--s); pointer-events: none;
-    opacity: 0; transform: translateY(14px); transition: opacity .25s ease-out, transform .25s ease-out, filter .25s ease-out; }
+    opacity: 0; transform: translateY(14px); transition: opacity .25s steps(8), transform .25s steps(8), filter .25s steps(8); }
   #spkL { left: max(0px, env(safe-area-inset-left)); } #spkR { right: max(0px, env(safe-area-inset-right)); }
   #spkR :is(img, svg) { transform: scaleX(-1); }
   body.talking .spk { opacity: 1; transform: none; }
@@ -76,18 +77,18 @@
   #screen .btns button { min-width: 180px; padding: 10px 16px; }
   #screen small { color: var(--dim); display: block; }
   .float { position: absolute; pointer-events: none; font-weight: bold; font-size: 20px; color: #fff; text-shadow: 0 2px 0 #000, 0 0 6px #000;
-    transform: translate(-50%, 0); animation: up .9s ease-out forwards; }
+    transform: translate(-50%, 0); animation: up 1s steps(30) forwards; }
   .float.heal { color: #9fe07a; } .float.sin { color: #e06cff; font-size: 14px; } .float.crush { color: var(--gold); font-size: 34px; }
   @keyframes up { to { transform: translate(-50%, -50px); opacity: 0; } }
   #flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
-  #flash.go { animation: flash .6s ease-out; }
+  #flash.go { animation: flash 1s steps(30); }
   @keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
   [hidden] { display: none !important; }
   .touch { display: none; }
 
   /* Conversation: the HUD, battle panel and popups step back and the map dims; only the dialogue box and the busts stay lit. */
-  #hud, #battle, #floats { transition: opacity .25s ease-out, visibility .25s; }
-  #dim { position: absolute; inset: 0; background: rgba(10, 7, 4, .5); opacity: 0; pointer-events: none; transition: opacity .3s ease-out; }
+  #hud, #battle, #floats { transition: opacity .25s steps(8), visibility .25s; }
+  #dim { position: absolute; inset: 0; background: rgba(10, 7, 4, .5); opacity: 0; pointer-events: none; transition: opacity .3s steps(9); }
   body.talking #dim { opacity: 1; pointer-events: auto; cursor: pointer; }
   body.talking :is(#hud, #battle, #floats) { opacity: 0; visibility: hidden; }
 

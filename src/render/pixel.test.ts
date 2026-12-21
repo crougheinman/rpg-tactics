@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CLASSES, ClassId } from '../core/game';
-import { ANIM, FH, FRAMES, FW, STAGE_PROPS, houndPoses, look, poses, propPixels, spriteFrames } from './art';
+import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, FH, FRAMES, FW, STAGE_PROPS, houndPoses, look, poses, propPixels, spriteFrames } from './art';
 import { INK, Ix, MASTER, MASTER_RGB, DARK, cleanup, flipX, limitPalette, FAMILIES, lum, outline, ramp } from './pixel';
 import { SIDE_H, TILE, tileSide, tileTop } from './tiles';
 
@@ -69,19 +69,30 @@ describe('terrain textures', () => {
 });
 
 describe('animation frames', () => {
-  it('idle 30, walk 4, attack 3, hit 1 frames; every class and the hound has a pose per frame', () => {
-    expect(Object.fromEntries(Object.entries(ANIM).map(([k, v]) => [k, v.length]))).toEqual({ idle: 30, walk: 4, attack: 3, hit: 1 });
-    expect(Object.values(ANIM).flat().sort((a, b) => a - b)).toEqual([...Array(FRAMES).keys()]);
+  it('six animations of 30 frames, one sheet row each; every class and the hound has a pose per frame', () => {
+    expect(ANIM_LEN).toBe(30);
+    expect(FRAMES).toBe(180);
+    expect(Object.keys(ANIM)).toEqual([...ANIM_ROWS]);
+    expect(Object.fromEntries(Object.entries(ANIM).map(([k, v]) => [k, v.length]))).toEqual({ idle: 30, walk: 30, attack: 30, hit: 30, death: 30, ko: 30 });
+    ANIM_ROWS.forEach((k, r) => expect(ANIM[k]).toEqual([...Array(30).keys()].map(i => r * 30 + i))); // contiguous: row r of the sheet grid
     for (const c of Object.keys(CLASSES) as ClassId[]) expect(poses(c)).toHaveLength(FRAMES);
     expect(houndPoses()).toHaveLength(FRAMES);
-    expect(poses('swordsman')[ANIM.attack[1]].fx).toBe(1); // the strike frame carries the effect
+    for (const c of Object.keys(CLASSES) as ClassId[]) expect(poses(c)[ANIM.attack[ATTACK_IMPACT]].fx).toBe(1); // the blow carries the effect
   });
+  it('animations join up: attack and hit end on idle frame 0, death ends on ko frame 0 (pixel-identical)', () => {
+    for (const cls of Object.keys(CLASSES) as ClassId[]) for (const team of ['ally', 'enemy'] as const) {
+      const { frames } = spriteFrames(cls, 77, team), px = (f: number) => [...frames[f].px];
+      expect(px(ANIM.attack[29])).toEqual(px(ANIM.idle[0]));
+      expect(px(ANIM.hit[29])).toEqual(px(ANIM.idle[0]));
+      expect(px(ANIM.death[29])).toEqual(px(ANIM.ko[0]));
+    }
+  }, 30000);
 });
 
 describe('field sprites', () => {
   const classes = Object.keys(CLASSES) as ClassId[];
   const opaque = (img: Ix) => [...img.px].filter(v => v >= 0).length;
-  it('every class and team: 38 frames of 32x32, <= 10 master colours, deterministic, chibi height, no orphan or floating pixels, ink only on the silhouette', () => {
+  it('every class and team: 180 frames of 32x32, <= 10 master colours, deterministic, chibi height, no orphan or floating pixels, ink only on the silhouette', () => {
     for (const cls of classes) for (const team of ['ally', 'enemy'] as const) for (const seed of [1, 77, 4242]) {
       const a = spriteFrames(cls, seed, team), b = spriteFrames(cls, seed, team);
       expect(a.frames).toHaveLength(FRAMES);
@@ -125,7 +136,7 @@ describe('field sprites', () => {
         expect([...f.px.keys()].filter(p => f.px[p] >= 0 && f.px[p] !== ink && (p < FW || p >= FW * (FH - 1) || p % FW === 0 || p % FW === FW - 1))).toEqual([]);
       });
     }
-  }, 60000); // 38 frames x 54 sheets, each checked pixel by pixel
+  }, 240000); // 180 frames x 54 sheets, each checked pixel by pixel
   it('the cast look the same whatever the seed: women never roll a beard', () => {
     for (const [n, c] of [['Ylva', 'archer'], ['Hild', 'priest'], ['Svala', 'mage']] as const) for (const t of ['ally', 'enemy'] as const)
       for (let seed = 0; seed < 300; seed++) expect(look(n, c, t, seed).beard).toBe(false);
