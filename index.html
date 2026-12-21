@@ -93,6 +93,9 @@
   body:has(#battle:not([hidden])) #coach { display: none; }
   [hidden] { display: none !important; }
   .touch { display: none; }
+  /* touch zoom: x1 / x2 / x3 of the fit scale (a spread of two fingers does the same); only where there is no wheel or hover */
+  #zoomBtns { display: none; right: max(8px, env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); flex-direction: column; gap: 6px; }
+  #zoomBtns button { pointer-events: auto; width: 44px; height: 44px; padding: 0; font-size: 24px; line-height: 1; }
 
   /* Conversation: the HUD, battle panel and popups step back and the map dims; only the dialogue box and the busts stay lit. */
   #hud, #battle, #floats { transition: opacity .25s steps(8), visibility .25s; }
@@ -105,6 +108,7 @@
   @media (pointer: coarse), (max-width: 760px) {
     .touch { display: revert; }
     #help { display: none; }
+    #zoomBtns { display: flex; }
   }
   @media (pointer: coarse), (max-width: 900px) {
     .key, #battle kbd { display: none; }
@@ -135,6 +139,7 @@
     #hud > * { position: static; width: auto; pointer-events: auto; transform: none; }
     .key, #help { display: none; }
     #hud > #tip { position: absolute; pointer-events: none; width: min(230px, calc(100% - 16px)); }
+    #hud > #zoomBtns { position: absolute; transform: translateY(-50%); } /* the grid tiers make every HUD child static: keep the zoom pair on the right edge */
     #top { padding: 6px 10px; }
     #panel { padding: 6px 10px; }
     #panel .portrait { width: 56px; height: 56px; }
@@ -184,6 +189,7 @@
   <div id="top" class="box"><div id="phase"></div><div id="sin"></div></div>
   <div id="panel" class="box" hidden><div class="portrait"></div><div class="info"></div></div>
   <div id="log" class="box"></div>
+  <div id="zoomBtns"><button id="btnZoomIn" aria-label="Zoom in">+</button><button id="btnZoomOut" aria-label="Zoom out">&minus;</button></div>
   <div id="actions">
     <button id="btnRotL" class="touch" aria-label="Rotate view left">&#8634; Turn</button>
     <button id="btnRotR" class="touch" aria-label="Rotate view right">Turn &#8635;</button>

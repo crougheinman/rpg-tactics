@@ -6,7 +6,7 @@ import { ALLY_SPAWN, ENEMY_SPAWN, Grid, Unit, alive, hashStr, neighbours, pathDi
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, Anim, FH, FOOT_X, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, propSprite, unitSheet } from './art';
 import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
-import { nearestWithin, viewScale } from './fit';
+import { ZOOM_MAX, nearestWithin, panLimit, viewScale, zoomPan } from './fit';
 
 const STEP = 0.5; // world height per terrain level
 const FOG = 0x2a2119;
@@ -99,6 +99,7 @@ export class View {
   private selTile: number | null = null;
   private selArrow: THREE.Sprite;
   private pan = new THREE.Vector2(); // touch drag: screen-plane camera offset in world units
+  private zoom = 1; // touch zoom: integer multiplier of the fit scale
   private cssPerPx = 1; // CSS pixels per buffer pixel (n / devicePixelRatio)
   private sized = '';
   private flip = false; // true when Q/E turned the view so the sides face the other way: every sheet is mirrored
@@ -165,7 +166,7 @@ export class View {
   /** Integer upscale n (see viewScale: the largest that shows the whole map; 3 on a 1280x800 desktop); the camera then maps exactly 1 buffer
    *  pixel to PX. The real devicePixelRatio keeps n device pixels per buffer pixel, so pixels stay crisp at any DPR. */
   private resize() {
-    const dpr = devicePixelRatio || 1, n = viewScale(innerWidth, innerHeight, dpr, 1 / PX), key = `${innerWidth}x${innerHeight}@${dpr}`;
+    const dpr = devicePixelRatio || 1, n = viewScale(innerWidth, innerHeight, dpr, 1 / PX) * this.zoom, key = `${innerWidth}x${innerHeight}@${dpr}x${this.zoom}`;
     if (key === this.sized) return;
     this.sized = key;
     this.cssPerPx = n / dpr;
@@ -182,7 +183,24 @@ export class View {
   /** Touch drag: slide the camera in the screen plane, a few tiles at most each way. */
   panBy(dx: number, dy: number) {
     const k = PX / this.cssPerPx;
-    this.pan.set(Math.max(-5, Math.min(5, this.pan.x - dx * k)), Math.max(-3.5, Math.min(3.5, this.pan.y + dy * k)));
+    this.setPan(this.pan.x - dx * k, this.pan.y + dy * k);
+  }
+  private setPan(x: number, y: number) {
+    const l = panLimit(this.camera.right, this.camera.top); // the camera half extents are the view's half size in world units
+    this.pan.set(Math.max(-l.x, Math.min(l.x, x)), Math.max(-l.y, Math.min(l.y, y)));
+  }
+
+  get zoomLevel() { return this.zoom; }
+  /** One zoom step (dir +1 in, -1 out) about the screen point (cx, cy) in CSS px; the point under the fingers stays put. Returns whether it changed. */
+  zoomBy(dir: number, cx = innerWidth / 2, cy = innerHeight / 2) {
+    const z = Math.max(1, Math.min(ZOOM_MAX, this.zoom + dir));
+    if (z === this.zoom) return false;
+    const k1 = PX / this.cssPerPx;
+    this.zoom = z;
+    this.resize();
+    const p = zoomPan(this.pan, { x: cx - innerWidth / 2, y: cy - innerHeight / 2 }, k1, PX / this.cssPerPx);
+    this.setPan(p.x, p.y);
+    return true;
   }
 
   private pos(x: number, y: number) {
@@ -196,6 +214,7 @@ export class View {
     this.tiles = []; this.overlays = []; this.props = [];
     this.grid = grid;
     this.pan.set(0, 0);
+    if (this.zoom !== 1) { this.zoom = 1; this.resize(); }
     const r = rng(seed), outline = new THREE.MeshBasicMaterial({ color: 0x120c08, side: THREE.BackSide });
     const fillGeo = new THREE.PlaneGeometry(0.9, 0.9), ringGeo = frameGeo(0.46, 0.38), n = grid.w * grid.h;
     // textures: one atlas of tile tops and one of side strips, built once per stage

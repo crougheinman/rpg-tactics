@@ -5,6 +5,7 @@ import * as G from './core/game';
 import { BATTLE_PAGES, Ev, Training, markTrainingDone, pick, trainingDone } from './core/tutorial';
 import story from './data/story.json';
 import { IMPACT_MS, Mark, View } from './render/scene';
+import { ZOOM_MAX, pinchStep } from './render/fit';
 import * as UI from './ui/ui';
 
 const SAVE = 'plume-tactics-save';
@@ -94,6 +95,8 @@ function refresh() {
   (UI.$('btnPlume') as HTMLButtonElement).disabled = !idle || !sel || sel.hero || s.plumeUsed;
   (UI.$('btnEnd') as HTMLButtonElement).disabled = !idle;
   (UI.$('btnCancel') as HTMLButtonElement).disabled = !idle || !sel;
+  (UI.$('btnZoomIn') as HTMLButtonElement).disabled = view.zoomLevel >= ZOOM_MAX;
+  (UI.$('btnZoomOut') as HTMLButtonElement).disabled = view.zoomLevel <= 1;
 }
 
 function checkOutcome() {
@@ -461,15 +464,24 @@ function tap(x: number, y: number) {
 }
 // Pointer Events: mouse and pen hover + click as before; a finger taps (under 10 px of travel) or drags to pan; a second finger cancels the gesture.
 const downs = new Map<number, { x: number; y: number; moved: boolean }>();
+let pinchD = 0; // distance between two fingers at the last zoom step
+const pinchDist = () => { const [a, b] = [...downs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
 addEventListener('pointerdown', e => { touch = e.pointerType === 'touch'; }, { capture: true });
 cv.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   downs.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: downs.size > 0 });
   for (const d of downs.values()) if (downs.size > 1) d.moved = true;
+  if (downs.size === 2) pinchD = pinchDist();
 });
 cv.addEventListener('pointermove', e => {
   if (e.pointerType !== 'touch') return hoverAt(e.clientX, e.clientY);
   const d = downs.get(e.pointerId);
+  if (d && downs.size === 2) { // two fingers: a spread or pinch zooms one integer step about their midpoint, then the baseline resets
+    d.x = e.clientX; d.y = e.clientY;
+    const step = pinchStep(pinchDist() / (pinchD || 1)), [a, b] = [...downs.values()];
+    if (step) { view.zoomBy(step, (a.x + b.x) / 2, (a.y + b.y) / 2); pinchD = pinchDist(); refresh(); }
+    return;
+  }
   if (!d || downs.size > 1) return;
   if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10) d.moved = true;
   if (d.moved) { view.panBy(e.clientX - d.x, e.clientY - d.y); d.x = e.clientX; d.y = e.clientY; }
@@ -483,6 +495,8 @@ cv.addEventListener('pointerup', e => {
   if (i !== null) click(i);
 });
 cv.addEventListener('pointercancel', e => downs.delete(e.pointerId));
+UI.$('btnZoomIn').onclick = () => { view.zoomBy(1); refresh(); };
+UI.$('btnZoomOut').onclick = () => { view.zoomBy(-1); refresh(); };
 cv.addEventListener('pointerleave', e => { if (e.pointerType === 'touch') return; hovered = null; view.hover(null); if (s) refresh(); });
 view.onViewChange = () => { if (touch) { if (s) refresh(); } else hoverAt(mouse.x, mouse.y); }; // re-pick under the still cursor
 cv.addEventListener('contextmenu', e => { e.preventDefault(); if (!touch) cancel(); }); // a finger's long press is not a right click
