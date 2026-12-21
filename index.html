@@ -143,6 +143,10 @@
     #actions button { padding: 4px 6px; }
     #dialogue { min-height: 0; padding: 8px 32px 10px 12px; font-size: 15px; }
   }
+  /* tablet portrait and narrow windows: the top row is full (status | panel), so the strip rides above the log, under the map */
+  @media (min-width: 641px) and (max-width: 940px) and (min-height: 501px) {
+    #coach { top: auto; bottom: 160px; left: max(12px, env(safe-area-inset-left)); transform: none; width: min(480px, calc(100vw - 24px)); min-width: 0; }
+  }
   @media (max-width: 640px) and (orientation: portrait) {
     #coach { top: auto; bottom: 196px; width: calc(100vw - 24px); min-width: 0; } /* above the log and action grid, under the map: the top is the stacked HUD */
     #hud { grid-template-rows: auto auto 1fr auto auto; }
