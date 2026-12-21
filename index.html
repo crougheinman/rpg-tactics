@@ -83,6 +83,12 @@
   #flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
   #flash.go { animation: flash 1s steps(30); }
   @keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
+  /* Stage-1 tips: a quiet strip under the top bar; clicks pass through everywhere except its own button */
+  #coach { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); width: min(440px, calc(100vw - 620px)); min-width: 260px; display: flex; gap: 10px; align-items: flex-start;
+    font-size: 13px; line-height: 1.4; border-color: var(--gold); pointer-events: none; z-index: 3; }
+  #coach button { pointer-events: auto; flex: none; font-size: 11px; padding: 3px 8px; min-height: 0; }
+  body.talking #coach { display: none; }
+  body:has(#battle:not([hidden])) #coach { display: none; }
   [hidden] { display: none !important; }
   .touch { display: none; }
 
@@ -136,6 +142,7 @@
     #dialogue { min-height: 0; padding: 8px 32px 10px 12px; font-size: 15px; }
   }
   @media (max-width: 640px) and (orientation: portrait) {
+    #coach { top: 30%; width: calc(100vw - 24px); min-width: 0; } /* the top is the stacked HUD; the map's empty sky is free */
     #hud { grid-template-rows: auto auto 1fr auto auto; }
     #top { grid-row: 1; } #panel { grid-row: 2; } #log { grid-row: 4; } #actions { grid-row: 5; grid-template-columns: repeat(4, 1fr); }
   }
@@ -181,6 +188,7 @@
   <div id="help">Click unit &rarr; tile to move &rarr; enemy to attack<br/>High ground: &plusmn;15% damage, archers +1 range from 2 up<br/>Q/E rotate &middot; Esc cancel &middot; M mute</div>
   <div id="tip" class="box" hidden></div>
 </div>
+<div id="coach" class="box" hidden><span class="t"></span><button id="coachSkip">Skip tips</button></div>
 <div id="battle" class="box" hidden></div>
 <div id="banner"></div>
 <div id="dim"></div>

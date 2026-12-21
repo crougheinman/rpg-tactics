@@ -2,6 +2,7 @@
 import { initAudio, setMood, sfx, toggleMute } from './audio';
 import { BattlePhase, Hit } from './core/battle';
 import * as G from './core/game';
+import { TIPS, Tutorial } from './core/tutorial';
 import story from './data/story.json';
 import { IMPACT_MS, Mark, View } from './render/scene';
 import * as UI from './ui/ui';
@@ -10,6 +11,7 @@ const SAVE = 'plume-tactics-save';
 const view = new View(UI.$('view'));
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const frame = () => new Promise(r => requestAnimationFrame(r));
+const tut = new Tutorial(localStorage);
 const load = (): G.Campaign | null => JSON.parse(localStorage.getItem(SAVE) ?? 'null');
 
 // Visible-time clock: a hidden tab contributes nothing and one frame never counts for more than 100 ms.
@@ -47,9 +49,16 @@ function preview(a: G.Unit, t: G.Unit) {
     ${aim ? '' : `<br/>${p.joiners} unit(s) can join the battle phase`}`;
 }
 
+function coach() {
+  const foe = !!sel && !sel.acted && s.units.some(u => u.team === 'enemy' && G.alive(u) && G.inRange(s.grid, sel!, u));
+  const t = mode === 'idle' ? tut.tip({ stage: c.stage, sel: !!sel, moved: !!sel?.moved, acted: !!sel?.acted, foeInRange: foe }) : null;
+  UI.coach(t && (touch ? TIPS[t].touch : TIPS[t].pc), () => { tut.skip(); coach(); });
+}
+
 function refresh() {
   if (!s) return;
   UI.hud(s, c.plumeUses);
+  coach();
   const h = hovered !== null ? unitAt(hovered) : undefined;
   UI.unitPanel(h ?? sel);
   const m = new Map<number, Mark>();
@@ -175,6 +184,7 @@ async function battle(leader: G.Unit, target: G.Unit) {
   aim = null;
   UI.tip(null);
   refresh();
+  if (tut.battle(c.stage)) await UI.dialogue([{ who: '', text: touch ? TIPS.battle.touch : TIPS.battle.pc }]);
   const bp = new BattlePhase(s, target, leader), team = bp.allies;
   let t = 0; // visible seconds since the phase opened; pauses while the tab is hidden
   visibleDt();

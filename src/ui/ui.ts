@@ -67,6 +67,15 @@ export function log(msg: string) {
   while (l.children.length > 7) l.lastChild!.remove();
 }
 
+/** The stage-1 tip strip; null hides it. */
+export function coach(text: string | null, onSkip?: () => void) {
+  const c = $('coach');
+  c.hidden = !text;
+  if (!text) return;
+  (c.querySelector('.t') as HTMLElement).textContent = text;
+  ($('coachSkip') as HTMLButtonElement).onclick = () => onSkip?.();
+}
+
 export function banner(text: string) {
   const b = $('banner');
   b.textContent = text;
