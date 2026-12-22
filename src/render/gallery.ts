@@ -2,7 +2,7 @@
 // live loop (all six animations in turn at 30 fps) and the 3x sheet grid with a label per row and its palette, a reference-scale strip (sprites standing on iso tiles at 1x and 3x), tile
 // textures and side strips per stage, props, and the procedural SVG portraits beside the painted ones.
 import { CLASSES, ClassId, hashStr } from '../core/game';
-import { ANIM_LEN, ANIM_ROWS, FH, FOOT_X, FRAMES, FW, PAINTED_SPRITES, PropKind, SPRITE_FOOT, STAGE_PROPS, Team, propSprite, spriteFrames, unitSheet } from './art';
+import { ANIM_LEN, ANIM_ROWS, FH, FOOT_X, FRAMES, FW, PAINTED_SPRITES, PropKind, SPRITE_FOOT, STAGE_PROPS, Team, paintedKey, propSprite, spriteFrames, unitSheet } from './art';
 import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
 import { paintedSlug, portrait, svgPortrait } from './portrait';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
@@ -10,6 +10,7 @@ import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
 const NAMED: [string, ClassId, Team][] = [['Wylfred', 'swordsman', 'ally'], ['Ylva', 'archer', 'ally'], ['Orm', 'mage', 'ally'], ['Hild', 'priest', 'ally'],
   ['Bersi', 'knight', 'ally'], ['Svala', 'mage', 'ally'], ['Bersi', 'knight', 'enemy'], ['Svala', 'mage', 'enemy']];
 const FOES: ClassId[] = ['brute', 'skirmisher', 'warlock', 'stalker'];
+const FOE_NAMED = FOES.map((c): [string, ClassId, Team] => [CLASSES[c].name, c, 'enemy']); // named as in the game, so the painted ones show
 const STAGES = ['Burning Steading', 'Fen of the Hanged', 'Cold Hall'];
 const PXW = 24; // buffer pixels per world unit in the scene (1 / PX)
 
@@ -47,7 +48,7 @@ export function gallery() {
   const swatches = (cols: number[][]) => cols.map(([r, g, b]) => `<span title="rgb(${r},${g},${b})" style="display:inline-block;width:14px;height:14px;background:rgb(${r},${g},${b})"></span>`).join('');
   const labels = `<div style="flex:none">${ANIM_ROWS.map(k => `<div style="height:${FH * 3}px;line-height:${FH * 3}px;width:44px;color:#d8b25a;font-size:11px">${k}</div>`).join('')}</div>`; // one per sheet row
   const sheet = (name: string, cls: ClassId, team: Team, seed: number) => {
-    const s = unitSheet(cls, seed, team, name), code = team === 'ally' && PAINTED_SPRITES[name] && spriteFrames(cls, seed, team, name); // painted ally: the code sprite beside it
+    const s = unitSheet(cls, seed, team, name), code = PAINTED_SPRITES[paintedKey(team, name)] && spriteFrames(cls, seed, team, name); // painted unit: the code sprite beside it
     return `<div style="margin:10px 0"><div style="color:#c8b898;font-size:12px">${name || CLASSES[cls].name} ${team === 'enemy' ? '(foe)' : ''} &middot; ${s.pal.length} colours ${swatches(s.pal)}</div>
       <div style="display:flex;gap:8px;align-items:flex-end"><canvas data-loop="${cls}|${seed}|${team}|${name}" width="${FW * 3}" height="${FH * 3}" style="${css}"></canvas>${code ? fig(img(ixCanvas(code.frames[0], code.pal), 3), 'code sprite') : ''}${img(s.canvas, 1)}</div>
       <div style="display:flex;overflow-x:auto">${labels}${img(s.canvas, 3, ';flex:none')}</div></div>`;
@@ -72,13 +73,13 @@ export function gallery() {
       ? fig(sizes(() => portrait(name, cls, team)), `painted: portraits/${slug}.webp`)
       : fig('<div style="width:220px;height:80px;color:#a8987c;font-size:12px;padding-top:30px">no painted portrait: the game shows the SVG</div>', '')}</div>`;
   };
-  const strip: [ClassId, Team, string][] = [...NAMED.slice(0, 5).map(([n, c, t]) => [c, t, n] as [ClassId, Team, string]), ...FOES.map(c => [c, 'enemy', ''] as [ClassId, Team, string])];
+  const strip: [ClassId, Team, string][] = [...NAMED.slice(0, 5), ...FOE_NAMED].map(([n, c, t]) => [c, t, n]);
   const el = document.createElement('div');
   el.style.cssText = 'position:fixed;inset:0;overflow:auto;z-index:50;padding:16px;background:#2a2119;user-select:text';
   el.innerHTML = h(`Master palette (${MASTER.length})`) + `<div>${MASTER.map(c => `<span style="display:inline-block;margin:2px;text-align:center;font-size:10px;color:#a8987c"><span style="display:block;width:40px;height:28px;background:${c}"></span>${c}</span>`).join('')}</div>`
     + h(`Reference scale: ${FW}x${FH} sprites on iso tiles, scene pixel scale (1 px = 1/${PXW} tile), 1x and 3x`)
     + STAGES.map((_, i) => { const c = scaleStrip(i, strip); return `<div>${img(c, 1)}</div><div>${img(c, 3)}</div>`; }).join('')
-    + h(`Named cast: sheet 1x (${FRAMES} frames), live loop 3x, frames 3x`) + NAMED.map(([n, c, t]) => sheet(n, c, t, hashStr(n))).join('')
+    + h(`Named cast: sheet 1x (${FRAMES} frames), live loop 3x, frames 3x`) + [...NAMED, ...FOE_NAMED.filter(([n, , t]) => PAINTED_SPRITES[paintedKey(t, n)])].map(([n, c, t]) => sheet(n, c, t, hashStr(n))).join('')
     + h('Classes: ally then foe') + classes.map(c => sheet('', c, FOES.includes(c) ? 'enemy' : 'ally', hashStr(`e1${c}`)) + sheet('', c, FOES.includes(c) ? 'ally' : 'enemy', hashStr(`e2${c}`))).join('')
     + h('Variety: three seeds per class, native size') + (['ally', 'enemy'] as Team[]).map(t => `<div>${classes.map(c => [1, 2, 3].map(i => fig(img(frame0(c, hashStr(`v${i}${c}`), t), 1), '')).join('')).join('')}</div>`).join('')
     + h('Terrain per stage: tops at 4x, patch and sides at 3x, props 1x + 3x') + tiles

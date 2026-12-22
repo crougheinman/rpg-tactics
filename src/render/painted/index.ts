@@ -1,8 +1,11 @@
-// The painted allies' animation specs, by name (the keys of PAINTED_SPRITES in art.ts). `undefined`: no spec yet, the still is shown unanimated (staticFrames).
-// To add one: write <name>.ts beside this file, import it here and put it on its character's line.
+// The painted units' animation specs, under the same keys as PAINTED_SPRITES in art.ts: an ally's name, 'foe:' + name on the enemy side. `undefined`: no spec
+// yet, the still is shown unanimated (staticFrames). To add one: write <name>.ts beside this file, import it here and put it on its character's line.
+// A foe's spec is written on its still MIRRORED to face right, like every ally's (stillFor in art.ts does that; the finished frames are mirrored back).
 import { bersi } from './bersi';
+import { draugr } from './draugr';
 import { PaintedSpec } from './engine';
 import { hild } from './hild';
+import { seidrWitch } from './seidr-witch';
 import { svala } from './svala';
 import { orm } from './orm';
 import { wylfred } from './wylfred';
@@ -17,4 +20,6 @@ export const PAINTED_SPECS: Record<string, PaintedSpec | undefined> = {
   Svala: svala,
   Wylfred: wylfred,
   Ylva: ylva,
+  'foe:Draugr': draugr,
+  'foe:Seidr Witch': seidrWitch,
 };

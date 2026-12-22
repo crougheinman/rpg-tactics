@@ -649,9 +649,11 @@ export function spriteFrames(cls: ClassId, seed: number, team: Team, name = '') 
 export interface Sheet { canvas: HTMLCanvasElement; hit: Uint8Array; pal: RGB[] }
 const sheets = new Map<string, Sheet>();
 
-/** Allies drawn from a painted 32x32 still (public/) instead of the code sprite, by name (as in CAST): [file, dx, dy], the shift that puts its soles on the
- * code sprites' anchor (boots centred on column 14, lowest row 31). Its own colours, no master palette; PAINTED_SPECS (painted/) animates it. Delete the
- * entry and the file to go back to the code sprite. */
+/** Units drawn from a painted 32x32 still (public/) instead of the code sprite, by paintedKey: an ally's name, or 'foe:' + the name of a unit on the enemy
+ * side (generic foes are named after their class; a cast member who fights as a foe has no 'foe:' entry and stays a code sprite). [file, dx, dy]: the shift
+ * that puts its soles on the code sprites' anchor (boots centred on column 14, lowest row 31). Its own colours, no master palette; PAINTED_SPECS (painted/)
+ * animates it. A foe's file faces left, as in the game; it is mirrored on load (stillFor), so shift and spec see a figure facing right like the allies, and
+ * the finished frames are mirrored back (paintedLook). Delete the entry and the file to go back to the code sprite. */
 export const PAINTED_SPRITES: Record<string, [string, number, number]> = {
   Bersi: ['sprites/bersi.png', -2, 0], // fills all 32 rows
   Hild: ['sprites/hild.png', -2, 1],
@@ -659,8 +661,13 @@ export const PAINTED_SPRITES: Record<string, [string, number, number]> = {
   Svala: ['sprites/svala.png', -2, 1],
   Wylfred: ['sprites/wylfred.png', -2, 1],
   Ylva: ['sprites/ylva.png', -3, 1],
+  'foe:Draugr': ['sprites/draugr.png', -1, 1],
+  'foe:Seidr Witch': ['sprites/seidr-witch.png', -1, 1],
 };
-const stills = new Map<string, { img: Ix; pal: RGB[]; frames?: Ix[] }>(); // no frames: no spec yet
+export const paintedKey = (team: Team, name: string) => (team === 'enemy' ? 'foe:' : '') + name;
+const faceRight = (key: string, img: Ix) => (key.startsWith('foe:') ? flipX(img) : img); // its own inverse: also turns a finished foe frame back to the left
+interface Still { img: Ix; pal: RGB[]; frames?: Ix[] } // no frames: no spec yet
+const stills = new Map<string, Still>();
 
 /** Pure: an RGBA frame as an indexed image over its own colours. */
 export function stillOf(rgba: ArrayLike<number>): { img: Ix; pal: RGB[] } {
@@ -674,26 +681,39 @@ export function stillOf(rgba: ArrayLike<number>): { img: Ix; pal: RGB[] } {
   return { img: { w: FW, h: FH, px }, pal };
 }
 
+/** Pure: the still behind a PAINTED_SPRITES key, facing right (what the engine and the specs work on). */
+export function stillFor(key: string, rgba: ArrayLike<number>): { img: Ix; pal: RGB[] } {
+  const s = stillOf(rgba);
+  return { ...s, img: faceRight(key, s.img) };
+}
+
+/** Pure: a painted unit's frames as its sheet shows them: allies facing right, foes left. `code`: the same unit's code sprite (death and ko until there is a spec). */
+export function paintedLook(key: string, { img, pal, frames }: Still, code: { frames: Ix[]; pal: RGB[] }): { frames: Ix[]; pal: RGB[] } {
+  const turn = (fs: Ix[]) => fs.map(f => faceRight(key, f)), [, dx, dy] = PAINTED_SPRITES[key];
+  const s = frames ? { frames, pal } : staticFrames(img, pal, { ...code, frames: turn(code.frames) }, dx, dy);
+  return { ...s, frames: turn(s.frames) };
+}
+
 /** Loads the painted stills and builds their frames, each on its own; await it before the first unitSheet. A file that fails to load leaves the code sprite
  * in place, a spec that throws leaves the still unanimated. */
-export const preloadPainted = () => Promise.all(Object.entries(PAINTED_SPRITES).map(async ([name, [file, dx, dy]]) => {
+export const preloadPainted = () => Promise.all(Object.entries(PAINTED_SPRITES).map(async ([key, [file, dx, dy]]) => {
   try {
     const im = new Image(), g = Object.assign(document.createElement('canvas'), { width: FW, height: FH }).getContext('2d')!;
     im.src = import.meta.env.BASE_URL + file;
     await im.decode();
     g.drawImage(im, 0, 0);
-    const s = stillOf(g.getImageData(0, 0, FW, FH).data), spec = PAINTED_SPECS[name];
-    stills.set(name, s);
-    if (spec) stills.set(name, { ...s, frames: paintedFrames(s.img, spec, dx, dy) });
-  } catch (e) { console.warn(`painted sprite ${name}:`, e); }
+    const s = stillFor(key, g.getImageData(0, 0, FW, FH).data), spec = PAINTED_SPECS[key];
+    stills.set(key, s);
+    if (spec) stills.set(key, { ...s, frames: paintedFrames(s.img, spec, dx, dy) });
+  } catch (e) { console.warn(`painted sprite ${key}:`, e); }
 })).then(() => sheets.clear()); // a sheet made before its still arrived would keep the code sprite
 
 /** Canvas sheet for a unit, cached per (cls, seed, team, name). */
 export function unitSheet(cls: ClassId, seed: number, team: Team, name = ''): Sheet {
   const key = `${cls}|${seed}|${team}|${name}`, cached = sheets.get(key);
   if (cached) return cached;
-  const code = spriteFrames(cls, seed, team, name), art = team === 'ally' ? stills.get(name) : undefined;
-  const { frames, pal } = !art ? code : art.frames ? { frames: art.frames, pal: art.pal } : staticFrames(art.img, art.pal, code, ...(PAINTED_SPRITES[name].slice(1) as Pt)), SW = FW * ANIM_LEN, SH = FH * ANIM_ROWS.length, out = new ImageData(SW, SH), hit = new Uint8Array(SW * SH);
+  const code = spriteFrames(cls, seed, team, name), pk = paintedKey(team, name), art = stills.get(pk);
+  const { frames, pal } = art ? paintedLook(pk, art, code) : code, SW = FW * ANIM_LEN, SH = FH * ANIM_ROWS.length, out = new ImageData(SW, SH), hit = new Uint8Array(SW * SH);
   const cx = (team === 'enemy' ? 1 - FOOT_X : FOOT_X) * FW, ink = code.pal[code.kept.indexOf(INK)], rowHit = new Uint8Array(FW * FH), lying = ANIM.death[22];
   frames.forEach((img, f) => {
     const ox = (f % ANIM_LEN) * FW, oy = Math.floor(f / ANIM_LEN) * FH, rx = f >= lying ? 12 : 7; // lying bodies get a longer contact shadow
