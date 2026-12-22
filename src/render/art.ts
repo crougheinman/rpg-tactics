@@ -4,9 +4,12 @@
 // partner contours inside, and hand-placed pixel faces. A Look (palette, hair, headwear) is shared with the SVG portraits.
 import { ClassId, hashStr, rng } from '../core/game';
 import { DARK, INK, Ix, MASTER, MASTER_RGB, RGB, SKIN_F, WHITE, blit, cleanup, despeckle, flipX, hexRgb, limitPalette, nearest, outline, ramp, remap } from './pixel';
+import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, CX, EIN, EIO, ELIN, EOUT, FH, FOOT_X, FRAMES, FW, IDLE, Key, Pt, frames30, smooth, track } from './keys';
+import { PAINTED_SPECS, paintedFrames, staticFrames } from './painted';
+
+export * from './keys';
 
 export type Team = 'ally' | 'enemy';
-export type Pt = [number, number];
 export type Head = 'bare' | 'band' | 'helm' | 'hood' | 'circlet' | 'tiara' | 'horns';
 
 const hex = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -176,18 +179,6 @@ function resolve(ramps: readonly Ramp[]) {
 
 // ---------- field sprites: 32 x 32 chibi figures (~26 px tall, ~3 heads), facing right ----------
 
-export const FW = 32, FH = 32, ANIM_LEN = 30, IDLE = ANIM_LEN;
-/** Sheet rows, top to bottom: every animation is ANIM_LEN frames played at 30 fps (1 s). */
-export const ANIM_ROWS = ['idle', 'walk', 'attack', 'hit', 'death', 'ko'] as const;
-export type Anim = typeof ANIM_ROWS[number];
-export const FRAMES = ANIM_LEN * ANIM_ROWS.length;
-const CX = 14; // body centre column: the room in front is for weapons
-/** Sprite anchor: [x, y] fractions of the frame (y from the bottom) where the boot soles meet the tile centre. Foes are mirrored: x -> 1 - x. */
-export const SPRITE_FOOT = 1 / FH, FOOT_X = (CX + 0.5) / FW;
-/** Frame indices per animation (units and the Hel-hound alike): frame f sits at column f % ANIM_LEN, row floor(f / ANIM_LEN) of the sheet. */
-export const ANIM = Object.fromEntries(ANIM_ROWS.map((k, r) => [k, Array.from({ length: ANIM_LEN }, (_, i) => r * ANIM_LEN + i)])) as Record<Anim, number[]>;
-/** The column of ANIM.attack where the blow lands (the victim's hit / death starts here). */
-export const ATTACK_IMPACT = 12;
 
 /** Figure pose, integer pixels. hand/off are absolute in the frame before lean and bob; feet are [shift, lift] from the stance. */
 export interface Pose {
@@ -207,34 +198,12 @@ const snap = (p: Pose): Pose => ({
 });
 /** One breath over ANIM_LEN frames, every part one step behind the one before it (torso, head, hands, cape/hair, weapon tip), so the 1 px moves
  * (each part snaps to the pixel grid at a different moment) overlap into one soft wave. Frames 16-18 are the blink. */
-const smooth = (p: number, lag: number) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (p - lag));
 const BREATH = Array.from({ length: ANIM_LEN }, (_, i) => {
   const p = i / ANIM_LEN, torso = R(smooth(p, 0));
   return { torso, head: R(smooth(p, 0.07)), hand: R(smooth(p, 0.13)) - torso, sway: R(2 * smooth(p, 0.22)), wpn: 0.05 * Math.sin(2 * Math.PI * (p - 0.15)), blink: i >= 16 && i <= 18 };
 });
 const robedC = (c: ClassId) => c === 'mage' || c === 'priest' || c === 'warlock';
 const rangerC = (c: ClassId) => c === 'archer' || c === 'skirmisher';
-
-type Ease = (t: number) => number;
-const EIO: Ease = t => t * t * (3 - 2 * t), EIN: Ease = t => t * t, EOUT: Ease = t => 1 - (1 - t) * (1 - t), ELIN: Ease = t => t;
-/** [frame, overrides of the base pose, easing into this key from the one before (default ease in-out)] */
-type Key<T> = [number, Partial<T>, Ease?];
-/** A keyframed curve over the frames: numbers and points interpolate, `steps` fields (effects, face) switch when their key is reached. */
-function track<T extends object>(base: T, keys: Key<T>[], steps: string[]): (f: number) => T {
-  const ks = keys.map(([f, o, e]) => [f, { ...base, ...o }, e ?? EIO] as const);
-  return f => {
-    f = Math.max(ks[0][0], Math.min(ks[ks.length - 1][0], f));
-    let i = 0;
-    while (i < ks.length - 2 && ks[i + 1][0] <= f) i++;
-    const [f0, a] = ks[i], [f1, b, e] = ks[i + 1], t = e(Math.min(1, (f - f0) / (f1 - f0))), out: Record<string, unknown> = { ...a };
-    for (const k of Object.keys(a)) {
-      const x = (a as Record<string, unknown>)[k], y = (b as Record<string, unknown>)[k];
-      out[k] = steps.includes(k) ? (t >= 1 ? y : x) : typeof x === 'number' ? x + ((y as number) - x) * t : Array.isArray(x) ? x.map((v, j) => v + ((y as number[])[j] - v) * t) : x;
-    }
-    return out as T;
-  };
-}
-const frames30 = <T,>(f: (i: number) => T) => Array.from({ length: ANIM_LEN }, (_, i) => f(i));
 
 /** The 180 poses of a humanoid class, ANIM_LEN per animation (see ANIM_ROWS): idle (a breath, a blink), walk (two steps, looping), attack (wind-up,
  * the blow on ATTACK_IMPACT, follow-through, back to idle frame 0), hit (recoil, stagger, back to idle frame 0), death (recoil, knees, a fall onto the
@@ -680,12 +649,52 @@ export function spriteFrames(cls: ClassId, seed: number, team: Team, name = '') 
 export interface Sheet { canvas: HTMLCanvasElement; hit: Uint8Array; pal: RGB[] }
 const sheets = new Map<string, Sheet>();
 
+/** Allies drawn from a painted 32x32 still (public/) instead of the code sprite, by name (as in CAST): [file, dx, dy], the shift that puts its soles on the
+ * code sprites' anchor (boots centred on column 14, lowest row 31). Its own colours, no master palette; PAINTED_SPECS (painted/) animates it. Delete the
+ * entry and the file to go back to the code sprite. */
+export const PAINTED_SPRITES: Record<string, [string, number, number]> = {
+  Bersi: ['sprites/bersi.png', -2, 0], // fills all 32 rows
+  Hild: ['sprites/hild.png', -2, 1],
+  Orm: ['sprites/orm.png', -2, 1],
+  Svala: ['sprites/svala.png', -2, 1],
+  Wylfred: ['sprites/wylfred.png', -2, 1],
+  Ylva: ['sprites/ylva.png', -3, 1],
+};
+const stills = new Map<string, { img: Ix; pal: RGB[]; frames?: Ix[] }>(); // no frames: no spec yet
+
+/** Pure: an RGBA frame as an indexed image over its own colours. */
+export function stillOf(rgba: ArrayLike<number>): { img: Ix; pal: RGB[] } {
+  const px = new Int16Array(FW * FH).fill(-1), pal: RGB[] = [], idx = new Map<string, number>();
+  for (let p = 0; p < px.length; p++) {
+    const c: RGB = [rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2]], k = `${c}`;
+    if (rgba[p * 4 + 3] < 128) continue;
+    if (!idx.has(k)) idx.set(k, pal.push(c) - 1);
+    px[p] = idx.get(k)!;
+  }
+  return { img: { w: FW, h: FH, px }, pal };
+}
+
+/** Loads the painted stills and builds their frames, each on its own; await it before the first unitSheet. A file that fails to load leaves the code sprite
+ * in place, a spec that throws leaves the still unanimated. */
+export const preloadPainted = () => Promise.all(Object.entries(PAINTED_SPRITES).map(async ([name, [file, dx, dy]]) => {
+  try {
+    const im = new Image(), g = Object.assign(document.createElement('canvas'), { width: FW, height: FH }).getContext('2d')!;
+    im.src = import.meta.env.BASE_URL + file;
+    await im.decode();
+    g.drawImage(im, 0, 0);
+    const s = stillOf(g.getImageData(0, 0, FW, FH).data), spec = PAINTED_SPECS[name];
+    stills.set(name, s);
+    if (spec) stills.set(name, { ...s, frames: paintedFrames(s.img, spec, dx, dy) });
+  } catch (e) { console.warn(`painted sprite ${name}:`, e); }
+})).then(() => sheets.clear()); // a sheet made before its still arrived would keep the code sprite
+
 /** Canvas sheet for a unit, cached per (cls, seed, team, name). */
 export function unitSheet(cls: ClassId, seed: number, team: Team, name = ''): Sheet {
   const key = `${cls}|${seed}|${team}|${name}`, cached = sheets.get(key);
   if (cached) return cached;
-  const { frames, pal, kept } = spriteFrames(cls, seed, team, name), SW = FW * ANIM_LEN, SH = FH * ANIM_ROWS.length, out = new ImageData(SW, SH), hit = new Uint8Array(SW * SH);
-  const cx = (team === 'enemy' ? 1 - FOOT_X : FOOT_X) * FW, ink = pal[kept.indexOf(INK)], rowHit = new Uint8Array(FW * FH), lying = ANIM.death[22];
+  const code = spriteFrames(cls, seed, team, name), art = team === 'ally' ? stills.get(name) : undefined;
+  const { frames, pal } = !art ? code : art.frames ? { frames: art.frames, pal: art.pal } : staticFrames(art.img, art.pal, code, ...(PAINTED_SPRITES[name].slice(1) as Pt)), SW = FW * ANIM_LEN, SH = FH * ANIM_ROWS.length, out = new ImageData(SW, SH), hit = new Uint8Array(SW * SH);
+  const cx = (team === 'enemy' ? 1 - FOOT_X : FOOT_X) * FW, ink = code.pal[code.kept.indexOf(INK)], rowHit = new Uint8Array(FW * FH), lying = ANIM.death[22];
   frames.forEach((img, f) => {
     const ox = (f % ANIM_LEN) * FW, oy = Math.floor(f / ANIM_LEN) * FH, rx = f >= lying ? 12 : 7; // lying bodies get a longer contact shadow
     blit(img, pal, out.data, SW, ox, oy);

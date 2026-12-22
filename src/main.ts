@@ -4,12 +4,14 @@ import { BattlePhase, Hit } from './core/battle';
 import * as G from './core/game';
 import { BATTLE_PAGES, Ev, Training, markTrainingDone, pick, trainingDone } from './core/tutorial';
 import story from './data/story.json';
+import { preloadPainted } from './render/art';
 import { IMPACT_MS, Mark, View } from './render/scene';
 import { ZOOM_MAX, pinchStep } from './render/fit';
 import * as UI from './ui/ui';
 
 const SAVE = 'plume-tactics-save';
 const view = new View(UI.$('view'));
+const painted = preloadPainted();
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const frame = () => new Promise(r => requestAnimationFrame(r));
 const load = (): G.Campaign | null => JSON.parse(localStorage.getItem(SAVE) ?? 'null');
@@ -400,6 +402,7 @@ async function title() {
   await UI.screen('<h1>PLUME OF THE COLD HALL</h1><p>A tactical saga of grudges, sin, and the price of vengeance.</p>', [{ label: `${touch ? 'Tap' : 'Click'} to begin`, value: '' }]);
   initAudio(); // first user gesture: only now may sound start
   sfx('click');
+  await painted; // sprite sheets are cached on first use
   if (import.meta.env.DEV && location.hash === '#training') { c = G.newCampaign(); await training(); c = G.newCampaign(); return void campaign(); }
   const dev = devCampaign();
   if (dev) { c = dev; return void campaign(); }
@@ -527,5 +530,5 @@ addEventListener('keydown', e => {
   if (e.code === 'Enter') void endTurn();
 });
 
-if (import.meta.env.DEV && location.hash === '#gallery') void import('./render/gallery').then(m => m.gallery());
+if (import.meta.env.DEV && location.hash === '#gallery') void Promise.all([import('./render/gallery'), painted]).then(([m]) => m.gallery());
 else void title();

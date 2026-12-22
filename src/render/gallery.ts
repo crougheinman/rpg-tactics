@@ -2,7 +2,7 @@
 // live loop (all six animations in turn at 30 fps) and the 3x sheet grid with a label per row and its palette, a reference-scale strip (sprites standing on iso tiles at 1x and 3x), tile
 // textures and side strips per stage, props, and the procedural SVG portraits beside the painted ones.
 import { CLASSES, ClassId, hashStr } from '../core/game';
-import { ANIM_LEN, ANIM_ROWS, FH, FOOT_X, FRAMES, FW, PropKind, SPRITE_FOOT, STAGE_PROPS, Team, propSprite, unitSheet } from './art';
+import { ANIM_LEN, ANIM_ROWS, FH, FOOT_X, FRAMES, FW, PAINTED_SPRITES, PropKind, SPRITE_FOOT, STAGE_PROPS, Team, propSprite, spriteFrames, unitSheet } from './art';
 import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
 import { paintedSlug, portrait, svgPortrait } from './portrait';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
@@ -13,10 +13,10 @@ const FOES: ClassId[] = ['brute', 'skirmisher', 'warlock', 'stalker'];
 const STAGES = ['Burning Steading', 'Fen of the Hanged', 'Cold Hall'];
 const PXW = 24; // buffer pixels per world unit in the scene (1 / PX)
 
-const ixCanvas = (img: Ix) => {
+const ixCanvas = (img: Ix, pal = MASTER_RGB) => {
   const c = document.createElement('canvas'), d = new ImageData(img.w, img.h);
   c.width = img.w; c.height = img.h;
-  blit(img, MASTER_RGB, d.data, img.w);
+  blit(img, pal, d.data, img.w);
   c.getContext('2d')!.putImageData(d, 0, 0);
   return c;
 };
@@ -47,9 +47,9 @@ export function gallery() {
   const swatches = (cols: number[][]) => cols.map(([r, g, b]) => `<span title="rgb(${r},${g},${b})" style="display:inline-block;width:14px;height:14px;background:rgb(${r},${g},${b})"></span>`).join('');
   const labels = `<div style="flex:none">${ANIM_ROWS.map(k => `<div style="height:${FH * 3}px;line-height:${FH * 3}px;width:44px;color:#d8b25a;font-size:11px">${k}</div>`).join('')}</div>`; // one per sheet row
   const sheet = (name: string, cls: ClassId, team: Team, seed: number) => {
-    const s = unitSheet(cls, seed, team, name);
+    const s = unitSheet(cls, seed, team, name), code = team === 'ally' && PAINTED_SPRITES[name] && spriteFrames(cls, seed, team, name); // painted ally: the code sprite beside it
     return `<div style="margin:10px 0"><div style="color:#c8b898;font-size:12px">${name || CLASSES[cls].name} ${team === 'enemy' ? '(foe)' : ''} &middot; ${s.pal.length} colours ${swatches(s.pal)}</div>
-      <div style="display:flex;gap:8px;align-items:flex-end"><canvas data-loop="${cls}|${seed}|${team}|${name}" width="${FW * 3}" height="${FH * 3}" style="${css}"></canvas>${img(s.canvas, 1)}</div>
+      <div style="display:flex;gap:8px;align-items:flex-end"><canvas data-loop="${cls}|${seed}|${team}|${name}" width="${FW * 3}" height="${FH * 3}" style="${css}"></canvas>${code ? fig(img(ixCanvas(code.frames[0], code.pal), 3), 'code sprite') : ''}${img(s.canvas, 1)}</div>
       <div style="display:flex;overflow-x:auto">${labels}${img(s.canvas, 3, ';flex:none')}</div></div>`;
   };
   const classes = Object.keys(CLASSES) as ClassId[], h = (t: string) => `<h2 style="color:#d8b25a;font-weight:normal">${t}</h2>`;
