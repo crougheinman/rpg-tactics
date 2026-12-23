@@ -4,6 +4,7 @@ import { CLASSES, ClassId, Fate, GAUGE_MAX, MAX_AP, Stage, Unit, hashStr, quotaM
 import { Sfx, sfx } from '../audio';
 import { FEATHER, FEATHER_INK, paradise as paintParadise } from '../render/paradise';
 import { portrait } from '../render/portrait';
+import { Box, settle } from './anchor';
 
 export const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
@@ -15,17 +16,23 @@ const pips = (n: number, max: number) => Array.from({ length: max }, (_, i) => `
 const bar = (v: number, max: number, cls = '') => `<div class="bar ${cls}"><i style="transform:scaleX(${Math.max(0, Math.min(1, v / max))})"></i></div>`;
 
 export function hud(s: Stage, plumeUses: number) {
-  $('phase').innerHTML = `<b>${s.phase === 'ally' ? 'ALLY PHASE' : 'ENEMY PHASE'}</b> &middot; Round ${s.round}`;
-  const sin = stageSin(s), met = quotaMet(s);
-  $('sin').innerHTML = `Sin ${s.plumeFilled ? '(Plume)' : sin} / quota ${s.quota} ${met ? '&#10003;' : ''}${bar(s.plumeFilled ? s.quota : sin, s.quota, met ? 'met' : '')}
-    Soul Crush ${Math.round(s.gauge)} / ${GAUGE_MAX}${bar(s.gauge, GAUGE_MAX, s.gauge >= GAUGE_MAX ? 'met' : 'crush')}
-    <small style="color:var(--dim)">Hel's plume used ${plumeUses}&times; in total${s.plumeUsed ? ' &middot; spent this stage' : ''}</small>`;
+  const sin = stageSin(s), met = quotaMet(s), full = s.gauge >= GAUGE_MAX;
+  const meter = (label: string, value: string, b: string, gold: boolean) => `<div class="meter"><div><span>${label}</span><span class="${gold ? 'met' : ''}">${value}</span></div>${b}</div>`;
+  $('top').classList.toggle('foe', s.phase !== 'ally');
+  $('phase').innerHTML = `<small>Round ${s.round}</small><b>${s.phase === 'ally' ? 'ALLY' : 'ENEMY'}<span class="long"> PHASE</span></b>`;
+  $('sin').innerHTML = `${meter('Sin', `${s.plumeFilled ? 'Bead' : `${sin} / <span class="long">quota </span>${s.quota}`}${met ? ' &#10003;' : ''}`, bar(s.plumeFilled ? s.quota : sin, s.quota, met ? 'met' : ''), met)}
+    ${meter('<span class="long">Soul </span>Crush', full ? 'Ready' : `${Math.round(s.gauge)}<span class="long"> / ${GAUGE_MAX}</span>`, bar(s.gauge, GAUGE_MAX, full ? 'met' : 'crush'), full)}
+    <div class="uses${s.plumeUsed ? ' spent' : ''}" title="Hel's beads spent ${plumeUses} time(s) in total${s.plumeUsed ? ', spent this stage' : ''}"><small>Beads</small>${plumeUses}&times;<span class="long"> spent</span></div>`;
 }
 
 const badges = (u: Unit) => statusTags(u).map(t => `<span class="badge ${t.slice(0, 3).toLowerCase()}">${t}</span>`).join('');
 
-/** Small tooltip that follows the cursor (moved with transform, not layout props). finger: (x, y) is the tapped unit's head, so clear the
- *  finger: sit below its feet, or over its head near the bottom edge. */
+/** The HUD parts on screen now, as boxes (hidden ones and `display: contents` wrappers have no size). */
+const boxes = (...ids: string[]): Box[] => ids.map(id => $(id).getBoundingClientRect()).filter(r => r.width).map(r => ({ x: r.x, y: r.y, w: r.width, h: r.height }));
+const screenBox = (m: number): Box => ({ x: m, y: m, w: innerWidth - 2 * m, h: innerHeight - 2 * m });
+
+/** Small tooltip that follows the cursor (moved with transform, not layout props), clear of the HUD. finger: (x, y) is the tapped unit's head,
+ *  so clear the finger too: sit over its head, or below its feet. */
 export function tip(html: string | null, x = 0, y = 0, finger = false) {
   const t = $('tip');
   t.hidden = !html;
@@ -34,10 +41,24 @@ export function tip(html: string | null, x = 0, y = 0, finger = false) {
   placeTip(x, y, finger);
 }
 export const placeTip = (x: number, y: number, finger = false) => {
-  const t = $('tip'), h = finger ? t.offsetHeight : 0, below = y + 44;
-  const top = !finger ? Math.min(y + 16, innerHeight - 130) : below + h <= innerHeight - 8 ? below : Math.max(8, y - h - 12);
-  t.style.transform = `translate(${Math.max(4, Math.min(x + 16, innerWidth - 250))}px, ${top}px)`;
+  const t = $('tip'), w = t.offsetWidth, h = t.offsetHeight, L = x - 16 - w, R = x + 16;
+  const spots = finger ? [[x - w / 2, y - h - 12], [x - w / 2, y + 44], [x - 24, y + 44], [x + 28, y - 8], [x - 28 - w, y - 8]] : [[R, y + 16], [L, y + 16], [R, y - 16 - h], [L, y - 16 - h]];
+  const p = settle(spots, w, h, screenBox(8), boxes('top', 'tools', 'coach', 'log', 'sheet', 'panel', 'actions', 'btnEnd'), finger ? [{ x: x - 16, y, w: 32, h: 40 }] : []);
+  t.style.transform = `translate(${p.x}px, ${p.y}px)`;
 };
+
+let spot = 0; // side of the unit the action stack stands on: left, right, above, below
+/** Desktop: stand the action stack beside the selected unit, clear of the HUD and, as far as possible, of `others` (units) and `tiles` (the marked ones):
+ *  the points above a head standing there. k = CSS px per sprite pixel. keep: stay on the same side (while the camera turns). */
+export function placeActions(head: { x: number; y: number }, others: { x: number; y: number }[], tiles: { x: number; y: number }[], k: number, keep = false) {
+  const a = $('actions'), w = a.offsetWidth, h = a.offsetHeight, mid = head.y + 14 * k - h / 2;
+  const spots = [[head.x - 18 * k - w, mid], [head.x + 18 * k, mid], [head.x - w / 2, head.y - 12 * k - h], [head.x - w / 2, head.y + 32 * k]];
+  const order = keep ? [spot] : head.x < innerWidth / 2 ? [0, 1, 2, 3] : [1, 0, 2, 3];
+  const p = settle(order.map(i => spots[i]), w, h, screenBox(16), boxes('top', 'coach', 'panel', 'log', 'help', 'btnEnd'), [...[head, ...others].map(u => ({ x: u.x - 10 * k, y: u.y, w: 20 * k, h: 28 * k })), ...tiles.map(t => ({ x: t.x - 10 * k, y: t.y + 22 * k, w: 20 * k, h: 12 * k }))]);
+  spot = order[p.i];
+  a.style.setProperty('--x', `${p.x}px`);
+  a.style.setProperty('--y', `${p.y}px`);
+}
 
 export const tipHtml = (u: Unit, height: number, preview?: string) =>
   `<b style="color:${u.team === 'ally' ? 'var(--gold)' : '#e07a6a'}">${esc(u.name)}</b> <small>${CLASSES[u.cls].name === u.name ? '' : `${CLASSES[u.cls].name} &middot; `}height ${height}</small>
@@ -46,7 +67,7 @@ export const tipHtml = (u: Unit, height: number, preview?: string) =>
 const FATE: Record<Fate, string> = {
   standing: '<span style="color:#9fe07a">Unharmed</span> &mdash; never fell this battle',
   fallen: '<span style="color:var(--gold)">Fallen, recovered</span> &mdash; knocked out; rejoins next stage',
-  plume: '<span style="color:#e06cff">Plume-sacrificed</span> &mdash; given to Hel; gone forever',
+  plume: '<span style="color:#e06cff">Bead-sacrificed</span> &mdash; given to Hel; gone forever',
 };
 export const fatesHtml = (fates: { name: string; fate: Fate }[]) =>
   `<table class="fates">${fates.map(f => `<tr><td>${esc(f.name)}</td><td>${FATE[f.fate]}</td></tr>`).join('')}</table>`;
@@ -54,13 +75,14 @@ export const fatesHtml = (fates: { name: string; fate: Fate }[]) =>
 export function unitPanel(u: Unit | null) {
   $('panel').hidden = !u;
   if (!u) return;
+  $('panel').classList.toggle('foe', u.team === 'enemy');
   const c = CLASSES[u.cls];
   ($('panel').querySelector('.portrait') as HTMLElement).innerHTML = face(u.name, u.cls, u.team, hashStr(u.id + u.name)); // same seed as the unit's sprite
-  ($('panel').querySelector('.info') as HTMLElement).innerHTML = `<b style="color:${u.team === 'ally' ? 'var(--gold)' : '#d06a5a'}">${esc(u.name)}</b>${c.name === u.name ? '' : ` &middot; ${c.name}`}
-    <br/>HP ${u.hp}/${u.maxHp}${bar(u.hp, u.maxHp, 'hp')}
-    ${u.team === 'ally' ? `AP ${pips(u.ap, MAX_AP)}<br/>` : `Sin ${u.sin}/100<br/>`}
-    ATK ${u.atk} DEF ${u.def} MOV ${c.move} RNG ${c.range} ${badges(u)}
-    ${u.plumed ? '<br/><span style="color:#e06cff">Plume-bound: immune, doomed</span>' : u.acted ? '<br/><i>spent</i>' : ''}`;
+  ($('panel').querySelector('.info') as HTMLElement).innerHTML = `<div class="nm"><b>${esc(u.name)}</b> <small>${c.name === u.name ? '' : c.name}${u.acted ? ' &middot; <i>spent</i>' : ''}</small></div>
+    <div class="hpr">HP ${u.hp}/${u.maxHp}${bar(u.hp, u.maxHp, 'hp')}</div>
+    <div class="ap">${u.team === 'ally' ? `AP &nbsp;${pips(u.ap, MAX_AP)}` : `Sin ${u.sin}/100`}${badges(u)}</div>
+    <div class="st">${([['ATK', u.atk], ['DEF', u.def], ['MOV', c.move], ['RNG', c.range]] as const).map(([k, v]) => `<span>${k} <b>${v}</b></span>`).join('')}</div>
+    ${u.plumed ? '<div class="note">Bead-bound: immune, doomed</div>' : ''}`;
 }
 
 export function log(msg: string) {

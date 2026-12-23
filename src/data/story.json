@@ -4,7 +4,7 @@
       "title": "I. The Burning Steading",
       "intro": [
         { "who": "", "text": "Nine winters past, the Valkyrie Gondul rode the storm above Wylfred's steading and bore his father away to the halls of the slain. His mother wasted. His sister starved. Wylfred did not forget." },
-        { "who": "Hel", "text": "Little mortal, thou reekest of grudge. Sweet. Take this plume of my raven, and when thou art weary of fair fighting, give a soul unto me.", "mood": "grin" },
+        { "who": "Hel", "text": "Little mortal, thou reekest of grudge. Sweet. Take this cord of black beads, and when thou art weary of fair fighting, give a soul unto me, one bead for each.", "mood": "grin" },
         { "who": "Wylfred", "text": "I want no gift of thine, Queen of the Cold Hall. I want only the Valkyrie's blood upon the snow.", "mood": "angry" },
         { "who": "Hel", "text": "Then spill blood enough to feed me, and we shall both be sated. Fall short, and my hounds shall follow thee.", "mood": "grin" },
         [
@@ -14,7 +14,7 @@
       ],
       "outro": [
         [
-          { "if": { "plume": "0" }, "who": "Orm", "text": "The barrow-dead lie still again. Yet I mislike the smell of that feather in thy belt, lad.", "mood": "angry" },
+          { "if": { "plume": "0" }, "who": "Orm", "text": "The barrow-dead lie still again. Yet I mislike the look of those black beads at thy belt, lad.", "mood": "angry" },
           { "if": { "lost": "Ylva" }, "who": "Hild", "text": "Ylva's bow lies there still strung, and no hand to loose it. What hast thou done, Wylfred?", "mood": "pained" },
           { "if": { "lost": "Orm" }, "who": "Ylva", "text": "Orm called thee lad. Who is left to call thee so now?", "mood": "pained" },
           { "if": { "lost": "Hild" }, "who": "Orm", "text": "Hild bound every wound we ever bore, lad. There was no one to bind hers.", "mood": "pained" }
@@ -78,7 +78,7 @@
         [
           { "if": { "plume": "0" }, "who": "Ylva", "text": "Thou didst look back, Wylfred. Twice, in the reeds, to count us. I saw.", "mood": "smile" },
           { "if": { "plume": "1", "lost": "Ylva" }, "who": "Orm", "text": "Ylva ever walked ahead to see what waited. Now she knows, and cannot tell us.", "mood": "pained" },
-          { "if": { "plume": "1", "lost": "Orm" }, "who": "Ylva", "text": "Orm warned thee of that feather, and he is the one it took. Didst thou choose him for that?", "mood": "pained" },
+          { "if": { "plume": "1", "lost": "Orm" }, "who": "Ylva", "text": "Orm warned thee of those beads, and he is the one they took. Didst thou choose him for that?", "mood": "pained" },
           { "if": { "plume": "1", "lost": "Hild" }, "who": "Ylva", "text": "Hild blessed my arrows this morning. She did not know what else the day would want of her.", "mood": "pained" },
           { "if": { "plume": "1", "lost": "Bersi" }, "who": "Hild", "text": "Bersi asked only that thy cause stay honest. He held the line for it, and thou wert the breach." },
           { "if": { "plume": "1", "lost": "Svala" }, "who": "Orm", "text": "Svala came to warm her hands at thy grudge, lad. It was not her hands thou gavest it." },
@@ -105,12 +105,12 @@
         { "who": "", "text": "Across the black water the mist draws back. The Valkyrie walks among the hanged with her spear laid by, closing their eyes one by one." },
         { "who": "Wylfred", "text": "Gondul. Take up thy spear. I would not have it said I slew thee empty-handed.", "mood": "angry" },
         [
-          { "if": { "plume": "0" }, "who": "Gondul", "text": "I have no quarrel with thee. But what is that at thy belt? I know every raven that flies, and it fell from none of mine." },
-          { "if": { "plume": ">=1" }, "who": "Gondul", "text": "What is that at thy belt? Nay, I know it. It smells of {fallen}." }
+          { "if": { "plume": "0" }, "who": "Gondul", "text": "I have no quarrel with thee. But what are those at thy belt? I know the mark of Hel's carving, and I like it not." },
+          { "if": { "plume": ">=1" }, "who": "Gondul", "text": "What are those at thy belt? Nay, I know them. They smell of {fallen}." }
         ],
         [
           { "if": { "plume": ">=2" }, "who": "Gondul", "text": "I reached for them upon the downward road, and Hel had the stronger grip. It was thou who lent it her.", "mood": "angry" },
-          { "who": "Gondul", "text": "Hel gives nothing. That quill drinks a friend for every field, and when there are no friends it drinks the hand that holds it." }
+          { "who": "Gondul", "text": "Hel gives nothing. Those beads drink a friend for every field, and when there are no friends they drink the hand that holds them." }
         ],
         [
           { "if": { "plume": ">=2" }, "who": "Wylfred", "text": "Thou didst take first. I had it all of thee.", "mood": "angry" },
@@ -133,9 +133,9 @@
       ],
       "omen": [
         [
-          { "if": { "plume": "0" }, "who": "", "text": "The last night before the gate. Far off upon the bridge a light goes to and fro, like a lamp in the hand of one who waits up for a late traveller. Hel's plume lies cold in Wylfred's belt. The white feather is warm." },
+          { "if": { "plume": "0" }, "who": "", "text": "The last night before the gate. Far off upon the bridge a light goes to and fro, like a lamp in the hand of one who waits up for a late traveller. Hel's beads lie cold in Wylfred's belt. The white feather is warm." },
           { "if": { "plume": "1" }, "who": "", "text": "The last night before the gate. Far off upon the bridge a light goes to and fro, and stops, and a woman's voice says one name over, as if to learn it. {fallen}. The white feather has gone grey along one edge." },
-          { "if": { "plume": ">=2" }, "who": "", "text": "The last night before the gate. There is no light upon the bridge. The white feather has gone black to the quill, and Wylfred can no longer tell which of the two was Hel's." }
+          { "if": { "plume": ">=2" }, "who": "", "text": "The last night before the gate. There is no light upon the bridge. The white feather has gone black to the quill, and Hel's beads have grown warm, and Wylfred can no longer tell which of the two was Hel's." }
         ]
       ]
     },
@@ -151,7 +151,7 @@
           { "if": { "faction": "b" }, "who": "Bersi", "text": "I offered thee my shield once. I see now what becomes of shields in thy keeping.", "mood": "angry" }
         ],
         [
-          { "if": { "plume": "0" }, "who": "Hel", "text": "Two fields won, and my feather still clean. Thou art the dullest bargain I ever struck." },
+          { "if": { "plume": "0" }, "who": "Hel", "text": "Two fields won, and not one of my beads spent. Thou art the dullest bargain I ever struck." },
           { "if": { "plume": "1" }, "who": "Hel", "text": "Only one, and still thou mournest. Give me another and the mourning stops. That much I can promise.", "mood": "grin" },
           { "if": { "plume": ">=2" }, "who": "Hel", "text": "The gate knows thee already, sweet Wylfred. Thine own friends hold it open from within.", "mood": "grin" }
         ],
@@ -169,7 +169,7 @@
         ],
         [
           { "if": { "plume": "0" }, "who": "Gondul", "text": "But if thou must come through, come as thou art. I have kept his words nine winters, and can keep them an hour more." },
-          { "if": { "plume": "1" }, "who": "Gondul", "text": "Lay the black feather down, even now. It will not bring one back, but it may spare the next." },
+          { "if": { "plume": "1" }, "who": "Gondul", "text": "Lay the black beads down, even now. It will not bring one back, but it may spare the next." },
           { "if": { "plume": ">=2" }, "who": "Gondul", "text": "When thou sittest cold beside her, remember {fallen}. No one else in that hall will say the names." }
         ],
         { "who": "Hel", "text": "Hear how softly she speaks. It is how she drew thy father from his door.", "mood": "grin" },
@@ -217,15 +217,15 @@
         { "if": { "faction": "a", "plume": "0" }, "who": "Bersi", "text": "My shield is thine, Wylfred, so long as thy cause stays honest." },
         { "if": { "faction": "a" }, "who": "Bersi", "text": "I know whose soul bought thy last field. My shield is thine, Wylfred, but mine eye is on thy hand.", "mood": "angry" },
         { "if": { "faction": "b", "plume": "0" }, "who": "Svala", "text": "Thy grudge burns bright. I shall warm my hands upon it.", "mood": "grin" },
-        { "if": { "faction": "b" }, "who": "Svala", "text": "There is an empty place at thy fire, and it is still warm. I shall sit there, and watch that feather.", "mood": "pained" }
+        { "if": { "faction": "b" }, "who": "Svala", "text": "There is an empty place at thy fire, and it is still warm. I shall sit there, and watch those beads.", "mood": "pained" }
       ]
     ]
   },
   "endings": {
-    "best": { "title": "The Unbroken Oath", "text": "Wylfred faces the Valkyrie with no soul spent to Hel. She lays her spear upon the stone and speaks his father's last words, words of a man who chose to fall so his kin might live. The grudge drains from him like meltwater. Hel's plume crumbles to ash in his fist, and he walks home with the living." },
+    "best": { "title": "The Unbroken Oath", "text": "Wylfred faces the Valkyrie with no soul spent to Hel. She lays her spear upon the stone and speaks his father's last words, words of a man who chose to fall so his kin might live. The grudge drains from him like meltwater. Hel's beads crumble to ash in his fist, and he walks home with the living." },
     "atonement": { "title": "Atonement", "text": "{fallen} was given to Hel, and that weight bends Wylfred's back. Before the Valkyrie he sets down his sword and asks not for vengeance but for the soul he traded. She cannot grant it. He spends his remaining years tending the barrows, speaking one name each dawn." },
     "dark": { "title": "Hel's Champion", "text": "Wylfred's blade finds the Valkyrie's heart, and the gate of the slain swings wide. Hel laughs, for {fallen} wait within, cold and grey and calling his name. Vengeance is his. So is the throne of ice beside the Queen." },
-    "gameover": { "title": "The Thread Is Cut", "text": "Wylfred falls, and the raven-plume drifts from his hand. Somewhere in the cold, a queen sighs at a wasted toy." }
+    "gameover": { "title": "The Thread Is Cut", "text": "Wylfred falls, and the black beads scatter from his hand. Somewhere in the cold, a queen sighs at a wasted toy." }
   },
   "defeat": "Wylfred has fallen. Hel's laughter echoes in the fog...",
   "plume": {
@@ -326,7 +326,7 @@
       },
       {
         "who": "Hel",
-        "text": "A knight who held every line, and you broke him for a plume. Your father would be so proud, Wylfred.",
+        "text": "A knight who held every line, and you broke him for a bead. Your father would be so proud, Wylfred.",
         "mood": "grin"
       },
       {
@@ -513,7 +513,7 @@
       "hel": [
         {
           "who": "Hel",
-          "text": "(silently laughing) Hehe... a wall, taken down for a plume. Delicious, Wylfred.",
+          "text": "(silently laughing) Hehe... a wall, taken down for a bead. Delicious, Wylfred.",
           "mood": "grin",
           "sfx": "laughSoft"
         }

@@ -1,4 +1,4 @@
-# The Cursed Plume (prototype)
+# Beads of Sin (prototype)
 
 A vertical-slice tactical RPG inspired by *Valkyrie Profile: Covenant of the Plume*. Terrain, props,
 music and SFX are generated in code; character portraits (`public/portraits/`) and field sprites (`public/sprites/`) are
@@ -22,7 +22,7 @@ npm run build    # tsc --noEmit && vite build
 | Priest + click ally in range | heal (spends all AP, scales with AP) |
 | W / Wait button | end that unit's action |
 | V / Venom Arrow | archer: 2 AP, single shot that poisons (then click an enemy in range) |
-| P / Plume button | Destiny Plume on the selected non-protagonist ally |
+| B / Bead button | Destiny Bead on the selected non-protagonist ally |
 | Enter / End Turn | enemy phase |
 | Esc / right-click | undo move / deselect |
 | Q / E | rotate camera 90° |
@@ -40,13 +40,13 @@ npm run build    # tsc --noEmit && vite build
   Soul Crush gauge (20/hit, kept for the whole stage, -20 each new round, spent on use, once per battle phase),
   6 s timer (pauses while the tab is hidden), single retaliation on the leader.
 - Status: Poison (8% max HP at its side's phase start, 3 turns, never lethal; Venom Arrow, Seidr Witch; priest heal cures)
-  and Stagger (knight hit at chain 3+: target cannot move next phase). Plume-bound allies are cured and immune.
+  and Stagger (knight hit at chain 3+: target cannot move next phase). Bead-bound allies are cured and immune.
 - Overkill converts to Sin (cap 100/enemy); per-stage Hel quota → relic (+1 ATK, +3 HP) or a Hel-Hound stalker next stage.
 - AP: +1 per round, +3 if the unit idled; mage spell and priest heal consume AP and scale with it.
-- Destiny Plume: once per stage, non-protagonist; double ATK, +5 DEF, full party heal, fills quota; ally dies at stage end.
-- **Only the Plume costs lives:** allies knocked out in battle recover for the next stage; a Plume-bound ally is gone for good.
-  The stage-end summary lists each ally as Unharmed / Fallen, recovered / Plume-sacrificed.
-- Endings by total plume uses (0 best / 1 atonement / 2+ dark; protagonist death or 4+ = game over → reload stage).
+- Destiny Bead: once per stage, non-protagonist; double ATK, +5 DEF, full party heal, fills quota; ally dies at stage end.
+- **Only a Bead costs lives:** allies knocked out in battle recover for the next stage; a Bead-bound ally is gone for good.
+  The stage-end summary lists each ally as Unharmed / Fallen, recovered / Bead-sacrificed.
+- Endings by total beads spent (0 best / 1 atonement / 2+ dark; protagonist death or 4+ = game over → reload stage).
 - Dialogue and endings react to who was sacrificed and how often (`src/core/story.ts`).
 - Faction choice after stage 1; the unchosen recruit fights you in stage 3.
 - localStorage save at every stage start, Continue on the title screen.
@@ -62,8 +62,8 @@ npm run build    # tsc --noEmit && vite build
 
 ## Balance (`src/core/sim.test.ts`, 200 seeds, random maps per seed)
 
-Win % per stage for a greedy bot, each stage from a "quota met so far" start: no Plume 91 / 68 / 58, with Plume 99 / 98 / 85.
-Chained campaign without Plume (missed quotas bring the hound): 91 / 49 / 25.
+Win % per stage for a greedy bot, each stage from a "quota met so far" start: no Bead 91 / 68 / 58, with Bead 99 / 98 / 85.
+Chained campaign without a Bead (missed quotas bring the hound): 91 / 49 / 25.
 
 ## Dev hooks (`npm run dev` only)
 

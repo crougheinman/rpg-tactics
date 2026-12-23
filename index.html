@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>The Cursed Plume</title>
+<title>Beads of Sin</title>
 <style>
   :root { --ink: #e9dcc3; --dim: #a8987c; --gold: #d8b25a; --blood: #a8322a; --bg: rgba(22, 16, 11, .86); --line: #6a5438; }
   * { box-sizing: border-box; }
@@ -17,25 +17,74 @@
     padding: 6px 12px; cursor: pointer; }
   button:hover:not(:disabled) { border-color: var(--gold); color: #fff; }
   button:disabled { opacity: .4; cursor: default; }
-  #hud > * { position: absolute; }
-  #top { left: 12px; top: 12px; width: 260px; }
-  #top b { color: var(--gold); letter-spacing: .05em; }
+  /* ---- HUD: carved plates and bevelled keys, hard pixels only. Desktop: banner top centre, medallion bottom-left, End Turn bottom-right, the
+     actions beside the selected unit (ui.ts placeActions). Touch screens and narrow windows: a grid with a bottom sheet, further down. ---- */
+  #hud { --edge: #0b0704; --foe: #e07a6a; --st: max(8px, env(safe-area-inset-top)); --sr: max(8px, env(safe-area-inset-right)); --sb: max(8px, env(safe-area-inset-bottom)); --sl: max(8px, env(safe-area-inset-left)); }
+  #hud > *, #sheet > * { position: absolute; } #sheet { display: contents; }
+  #hud .plate { padding: 8px 12px; background: rgba(22, 16, 11, .94); border: 2px solid var(--line); box-shadow: 0 0 0 2px var(--edge), inset 0 0 0 2px var(--edge); }
+  .plate::before { content: ""; position: absolute; inset: -4px; pointer-events: none; /* four corner studs */
+    background: linear-gradient(var(--gold) 0 0) 0 0, linear-gradient(var(--gold) 0 0) 100% 0, linear-gradient(var(--gold) 0 0) 0 100%, linear-gradient(var(--gold) 0 0) 100% 100%; background-size: 4px 4px; background-repeat: no-repeat; }
+  #hud button { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: 14px; line-height: 1.15; text-align: left; background: #3a2b1c; border: 2px solid var(--edge);
+    box-shadow: inset 2px 2px 0 #6b5235, inset -2px -2px 0 #1f150c; }
+  #hud button:hover:not(:disabled) { background: #4d3a25; border-color: var(--gold); }
+  #hud button:active:not(:disabled), #btnVenom.on { box-shadow: inset 2px 2px 0 #1f150c, inset -2px -2px 0 #6b5235; }
+  #hud #btnVenom.on { color: var(--gold); border-color: var(--gold); }
+  #hud button:disabled { opacity: 1; color: #94866c; background: #1f1710; box-shadow: inset 0 0 0 2px #2c2116; }
+  #hud button:focus-visible { outline: 2px solid #fff3d0; outline-offset: 2px; }
+  .ico { width: 22px; height: 22px; flex: none; fill: var(--gold); shape-rendering: crispEdges; } button:disabled .ico { fill: #6f614a; }
+  #btnRotR .ico { transform: scaleX(-1); } #btnVenom .ico { fill: #9fe07a; } #btnPlume .ico { fill: #d79bea; } #hud button:disabled .ico { fill: #6f614a; }
+  #hud .key { min-width: 20px; margin-left: auto; padding: 0 5px; font: 12px/17px Georgia, serif; text-align: center; color: var(--gold); background: #120b07; border: 1px solid var(--line); border-bottom-width: 3px; }
+  #hud button:disabled .key { color: #94866c; }
+
+  #hud .bar { position: relative; height: 12px; margin: 3px 0 0; border: 2px solid var(--edge); background: #2c2116; }
+  #hud .bar::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), var(--edge) calc(10% - 2px) 10%); } /* ten segments over the scaled fill */
   .bar { height: 8px; background: #000; border: 1px solid var(--line); margin: 4px 0; }
   .bar > i { display: block; height: 100%; width: 100%; transform-origin: left; background: var(--blood); transition: transform .2s steps(6); }
   .bar.hp > i { background: #6f9a4f; } .bar.met > i { background: var(--gold); } .bar.crush > i { background: #c98a2a; }
   .badge { display: inline-block; font-size: 10px; padding: 0 4px; margin-left: 3px; border: 1px solid var(--gold); color: var(--gold); letter-spacing: .05em; }
   .badge.psn { color: #9fe07a; border-color: #6f9a4f; } .badge.imm { color: #e06cff; border-color: #8a3aa8; }
-  #tip { position: absolute; left: 0; top: 0; width: 230px; pointer-events: none; font-size: 12px; padding: 6px 8px; z-index: 2; }
+
+  #top { left: 50%; top: 14px; transform: translateX(-50%); width: 580px; display: flex; align-items: center; gap: 18px; white-space: nowrap; font-size: 13px; line-height: 1.3; }
+  #top small { display: block; font-size: 12px; color: var(--dim); }
+  #phase b { color: var(--gold); font-size: 15px; letter-spacing: .06em; } #top.foe #phase b { color: var(--foe); }
+  #sin { flex: 1; min-width: 0; display: flex; align-items: center; gap: 18px; }
+  .meter { flex: 1; min-width: 0; } .meter > div:first-child { display: flex; justify-content: space-between; gap: 6px; } .meter .met { color: var(--gold); }
+  .uses { text-align: center; color: var(--dim); } .uses.spent { color: #d79bea; }
+
+  #panel { left: 16px; bottom: 16px; display: flex; align-items: flex-end; gap: 6px; }
+  #panel .portrait { position: relative; z-index: 1; width: 136px; height: 136px; flex: none; border: 4px solid var(--gold); box-shadow: 0 0 0 2px var(--edge), inset 0 0 0 2px var(--edge); padding: 2px; }
+  #panel .portrait :is(img, svg) { display: block; width: 100%; height: 100%; background: #41311f; }
+  #panel.foe .portrait { border-color: var(--blood); } #panel.foe .portrait :is(img, svg) { background: #3a1613; }
+  #panel .info { position: relative; width: 236px; display: grid; gap: 4px; font-size: 13px; line-height: 1.3; }
+  #panel .nm b { font-size: 17px; color: var(--gold); } #panel.foe .nm b { color: var(--foe); } #panel .nm small { color: var(--dim); font-size: 13px; }
+  #panel .hpr { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 8px; } #panel .hpr .bar { margin: 0; }
+  #panel .st { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--dim); } #panel .st b { color: var(--ink); }
+  #panel .note { color: #e06cff; }
+  .pip { display: inline-block; width: 9px; height: 9px; margin-right: 4px; border: 1px solid var(--gold); transform: rotate(45deg); }
+  .pip.on { background: var(--gold); }
+
+  #actions { left: 0; top: 0; width: 176px; display: grid; gap: 2px; transform: translate(var(--x, 0), var(--y, 0)); }
+  #actions button { min-height: 38px; }
+  #btnPlume:not(:disabled) { background: #43204f; box-shadow: inset 2px 2px 0 #8a3aa8, inset -2px -2px 0 #220f29; } #hud #btnPlume:hover:not(:disabled) { background: #562a66; }
+  #btnEnd { right: 16px; bottom: 16px; width: 208px; height: 64px; }
+  #hud #btnEnd { justify-content: center; gap: 12px; font-size: 20px; font-weight: bold; letter-spacing: .05em; }
+  #hud #btnEnd .key { margin: 0; font-size: 13px; line-height: 20px; }
+  #hud #btnEnd:not(:disabled) { color: #1d1206; background: #c9983c; box-shadow: inset 3px 3px 0 #f0d080, inset -3px -3px 0 #7c5717; }
+  #hud #btnEnd:hover:not(:disabled) { color: #000; background: #dcae52; border-color: #fff3d0; }
+  #hud #btnEnd:active:not(:disabled) { box-shadow: inset 3px 3px 0 #7c5717, inset -3px -3px 0 #f0d080; }
+  #log { left: 16px; bottom: 166px; width: 264px; max-height: 76px; overflow: hidden; padding: 0 8px; border: solid transparent; border-width: 4px 0; font-size: 12px; line-height: 17px; color: #b9a988; background: rgba(14, 9, 6, .7); pointer-events: none; }
+  #log > :first-child { color: var(--ink); } #log:empty { display: none; }
+  #help { right: 16px; bottom: 92px; font-size: 12px; color: var(--dim); text-align: right; pointer-events: none; }
+  #tools { display: none; }
+  #tip { left: 0; top: 0; width: 230px; pointer-events: none; font-size: 12px; z-index: 4; }
   #tip .pv { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); color: var(--ink); }
   .fates { margin: 10px auto; border-collapse: collapse; text-align: left; } .fates td { padding: 3px 10px; border-bottom: 1px solid #6a543855; }
-  #panel { right: 12px; top: 12px; width: 250px; display: flex; gap: 10px; }
-  #panel .portrait { width: 72px; height: 72px; flex: none; border: 1px solid var(--line); }
-  #panel .info { flex: 1; font-size: 13px; }
-  .pip { display: inline-block; width: 9px; height: 9px; margin-right: 2px; border: 1px solid var(--gold); transform: rotate(45deg); }
-  .pip.on { background: var(--gold); }
-  #actions { left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; }
-  #log { left: 12px; bottom: 12px; width: 330px; font-size: 12px; color: var(--dim); max-height: 140px; overflow: hidden; }
-  #help { right: 12px; bottom: 12px; font-size: 11px; color: var(--dim); text-align: right; }
+  /* Training lessons: the top-left corner, beside the banner; clicks pass through everywhere except its own buttons */
+  #coach { left: 16px; top: 14px; width: min(340px, calc(50vw - 326px)); display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.4; pointer-events: none; z-index: 3; }
+  #coach .row { display: flex; justify-content: space-between; align-items: center; gap: 6px; } #coach .row > span { display: flex; gap: 6px; }
+  #coach .n { color: var(--dim); font-size: 12px; white-space: nowrap; }
+  #coach button { pointer-events: auto; font-size: 13px; justify-content: center; text-align: center; } #hud #coachNext { color: var(--gold); }
+  body:has(#battle:not([hidden])) :is(#sheet, #log, #help, #tip, #coach) { visibility: hidden; } /* the battle sheet takes the bottom of the screen */
   #banner { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: clamp(24px, 7vw, 42px); letter-spacing: .2em;
     color: var(--gold); text-shadow: 0 2px 0 #000, 0 0 30px #000; pointer-events: none; opacity: 0; }
   #banner.show { animation: banner 1s linear; }
@@ -85,19 +134,7 @@
   #flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
   #flash.go { animation: flash 1s steps(30); }
   @keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
-  /* Training lessons: a quiet strip under the top bar; clicks pass through everywhere except its own button */
-  #coach { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); width: min(520px, calc(100vw - 620px)); min-width: 300px; display: flex; flex-direction: column; gap: 6px;
-    font-size: 13px; line-height: 1.4; border-color: var(--gold); pointer-events: none; z-index: 3; }
-  #coach .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  #coach .n { color: var(--dim); }
-  #coach button { pointer-events: auto; font-size: 11px; padding: 3px 8px; min-height: 0; margin-left: 6px; }
-  body.talking #coach { display: none; }
-  body:has(#battle:not([hidden])) #coach { display: none; }
   [hidden] { display: none !important; }
-  .touch { display: none; }
-  /* touch zoom: x1 / x2 / x3 of the fit scale (a spread of two fingers does the same); only where there is no wheel or hover */
-  #zoomBtns { display: none; right: max(8px, env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); flex-direction: column; gap: 6px; }
-  #zoomBtns button { pointer-events: auto; width: 44px; height: 44px; padding: 0; font-size: 24px; line-height: 1; }
 
   /* Conversation: the HUD, battle panel and popups step back and the map dims; only the dialogue box and the busts stay lit. */
   #hud, #battle, #floats { transition: opacity .25s steps(8), visibility .25s; }
@@ -131,26 +168,38 @@
   @keyframes deathname { 0%, 8% { opacity: 0; transform: scale(1.14); animation-timing-function: steps(12); } 28% { opacity: 1; transform: scale(1.02); animation-timing-function: steps(43); } 100% { opacity: 1; transform: none; } }
   @keyframes deathrule { 0%, 10% { transform: scaleX(0); animation-timing-function: steps(15); } 35%, 100% { transform: none; } }
 
-  /* Touch screens and windows under 1100 px (where the centred desktop bar would run into the log): bottom-right action grid,
-     44 px targets, notch-safe edges. Key hints go under 900 px; on-screen hotkeys (turn, mute, back) replace the help under 760 px. */
-  @media (pointer: coarse), (max-width: 760px) {
-    .touch { display: revert; }
-    #help { display: none; }
-    #zoomBtns { display: flex; }
-  }
+  /* Touch screens and windows up to 1100 px: the bottom sheet, 44 px targets, notch-safe edges. Key hints go under 900 px;
+     the on-screen tools (turn, zoom, mute, back) replace the help under 760 px. */
   @media (pointer: coarse), (max-width: 900px) {
     .key, #battle kbd { display: none; }
   }
-  @media (pointer: coarse), (max-width: 1100px) {
-    #help { right: max(12px, env(safe-area-inset-right)); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 52px); }
-    body:has(#battle:not([hidden])) :is(#actions, #log, #tip) { visibility: hidden; } /* the battle sheet sits over the bottom bar */
+  @media (pointer: coarse), (max-width: 1100px), (max-height: 500px) {
     button { min-height: 44px; min-width: 44px; touch-action: manipulation; }
-    #top { left: max(12px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); }
-    #panel { right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); }
-    #panel .info, #tip, #log { font-size: 14px; }
-    #log { left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); width: min(330px, 40vw); max-height: calc(5 * 1.4em + 20px); }
-    #actions { left: auto; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); transform: none;
-      display: grid; grid-template-columns: repeat(4, auto); gap: 6px; }
+    /* the HUD becomes a grid over the map: pointer events pass through its empty middle to the canvas */
+    #hud { position: absolute; inset: 0; display: grid; gap: 8px; pointer-events: none; padding: calc(var(--st) + 4px) calc(var(--sr) + 4px) calc(var(--sb) + 4px) calc(var(--sl) + 4px);
+      grid-template: "top top" auto "log tools" auto ". ." 1fr "sheet sheet" auto / minmax(0, 1fr) auto; }
+    :is(#top, #log, #coach, #panel, #actions, #btnEnd, #help, #tools) { position: relative; inset: auto; transform: none; width: auto; }
+    #hud :is(#tools, #sheet, #btnEnd, #actions) { pointer-events: auto; }
+    #top { grid-area: top; justify-self: center; width: min(100%, 640px); }
+    #log { grid-area: log; place-self: start; max-width: 330px; max-height: 80px; font-size: 13px; line-height: 18px; }
+    #help { grid-area: tools; align-self: start; }
+    #coach { grid-area: log; place-self: start; max-width: 560px; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
+    #coach .row { display: contents; } #coach .n { align-self: end; } #coach .row > span { grid-area: 1 / 2 / 3 / 3; align-self: start; display: grid; width: 66px; }
+    body:has(#coach:not([hidden])) #log { display: none; }
+    #tools, #zoomBtns { gap: 6px; } #zoomBtns { display: contents; }
+    #tools { grid-area: tools; align-self: start; grid-template-columns: repeat(3, 58px); }
+    #tools button { height: 48px; padding: 2px; flex-direction: column; justify-content: center; gap: 2px; font-size: 12px; line-height: 1; } #tools .ico { width: 22px; height: 22px; }
+    /* the sheet: medallion | actions, End Turn along the bottom edge */
+    #sheet { grid-area: sheet; position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 calc(-4px - var(--sr)) calc(-4px - var(--sb)) calc(-4px - var(--sl)); padding: 10px calc(var(--sr) + 2px) calc(var(--sb) + 2px) calc(var(--sl) + 2px);
+      background: #1a120c; border-top: 2px solid var(--line); box-shadow: 0 -2px 0 var(--edge), inset 0 2px 0 var(--edge); }
+    #panel { align-items: center; gap: 10px; }
+    #panel .portrait { width: 72px; height: 72px; border-width: 3px; }
+    #panel .info { flex: 1; min-width: 0; width: auto; gap: 2px 8px; font-size: 13px; }
+    #sheet .info.plate { padding: 0; background: none; border: 0; box-shadow: none; } #sheet .info.plate::before { display: none; }
+    #actions { grid-column: 2; grid-template-columns: repeat(3, 1fr); gap: 6px; align-self: center; }
+    #actions button { min-height: 56px; flex-direction: column; justify-content: center; text-align: center; gap: 3px; padding: 4px; position: relative; }
+    #actions .key { position: absolute; right: 4px; top: 4px; }
+    #btnEnd { grid-column: 1 / -1; height: 60px; }
     #battle { bottom: max(8px, env(safe-area-inset-bottom)); width: min(620px, calc(100% - 16px)); }
     #battle .units { flex-wrap: wrap; }
     #battle .ub { flex: 1 1 96px; max-width: 160px; min-height: 56px; }
@@ -160,43 +209,48 @@
     #screen .btns button { min-width: min(180px, 100%); min-height: 48px; }
   }
 
-  /* Phones: the HUD becomes a grid over the map (pointer-events pass through its empty middle to the canvas). */
+  @media (pointer: coarse), (max-width: 760px), (max-height: 500px) {
+    #tools { display: grid; }
+    #help { display: none; }
+  }
+  /* Landscape tablets and low, narrow windows: the map's diamond leaves both bottom corners free, so the sheet opens up: medallion left, actions right. */
+  @media (pointer: coarse) and (orientation: landscape) and (min-height: 501px), (max-width: 1100px) and (orientation: landscape) and (min-height: 501px) {
+    #hud #sheet { background: none; border: 0; box-shadow: none; margin: 0; padding: 0; pointer-events: none; grid-template-columns: 330px 330px; justify-content: space-between; }
+    #sheet .info.plate { padding: 6px 10px; background: rgba(22, 16, 11, .94); border: 2px solid var(--line); box-shadow: 0 0 0 2px var(--edge), inset 0 0 0 2px var(--edge); } #sheet .info.plate::before { display: block; }
+    #panel { gap: 6px; } #panel, #actions { align-self: end; }
+    #coach { max-width: 330px; }
+  }
+  /* Phones */
   @media (max-width: 640px) and (orientation: portrait), (max-height: 500px) and (orientation: landscape) {
-    #hud { position: fixed; inset: 0; display: grid; gap: 8px; pointer-events: none;
-      padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
-    #hud > * { position: static; width: auto; pointer-events: auto; transform: none; }
-    .key, #help { display: none; }
-    #hud > #tip { position: absolute; pointer-events: none; width: min(230px, calc(100% - 16px)); }
-    #hud > #zoomBtns { position: absolute; transform: translateY(-50%); } /* the grid tiers make every HUD child static: keep the zoom pair on the right edge */
-    #top { padding: 6px 10px; }
-    #panel { padding: 6px 10px; }
-    #panel .portrait { width: 56px; height: 56px; }
-    #log { pointer-events: none; max-height: none; padding: 6px 10px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
-    #log:empty { display: none; }
-    #actions button { padding: 4px 6px; }
+    .key, #help, #hud .long { display: none; }
+    #hud { gap: 6px; }
+    #top { gap: 10px; font-size: 12px; } #sin { gap: 10px; } #phase b { font-size: 13px; letter-spacing: 0; }
+    #hud .plate { padding: 6px 10px; }
+    #coach { font-size: 12.5px; line-height: 1.35; column-gap: 10px; }
     #dialogue { min-height: 0; padding: 8px 32px 10px 12px; font-size: 15px; }
   }
-  /* tablet portrait and narrow windows: the top row is full (status | panel), so the strip rides above the log, under the map */
-  @media (min-width: 641px) and (max-width: 940px) and (min-height: 501px) {
-    #coach { top: auto; bottom: 160px; left: max(12px, env(safe-area-inset-left)); transform: none; width: min(480px, calc(100vw - 24px)); min-width: 0; }
-  }
   @media (max-width: 640px) and (orientation: portrait) {
-    #coach { top: auto; bottom: 196px; width: calc(100vw - 24px); min-width: 0; } /* above the log and action grid, under the map: the top is the stacked HUD */
-    #hud { grid-template-rows: auto auto 1fr auto auto; }
-    #top { grid-row: 1; } #panel { grid-row: 2; } #log { grid-row: 4; } #actions { grid-row: 5; grid-template-columns: repeat(4, 1fr); }
-  }
-  @media (max-width: 640px) and (orientation: portrait) and (max-height: 700px) {
-    #top small { display: none; }
-    #log { -webkit-line-clamp: 2; line-clamp: 2; }
-    #panel .portrait { width: 48px; height: 48px; }
+    #hud { grid-template: "top" auto "tools" auto "log" auto "." 1fr "sheet" auto / minmax(0, 1fr); }
+    #tools { grid-template-columns: repeat(6, 1fr); gap: 4px; } #zoomBtns { gap: 4px; }
+    #log { max-width: 100%; max-height: 44px; }
+    #sheet { grid-template-columns: minmax(0, 1fr); }
+    #panel .portrait { width: 64px; height: 64px; }
+    #actions { grid-column: 1; }
   }
   @media (max-height: 500px) and (orientation: landscape) {
-    /* corners only: the map diamond leaves them free. Actions: 4 x 2 short labels bottom-right. */
-    #hud { grid-template-columns: minmax(0, 200px) 1fr minmax(0, 230px); grid-template-rows: auto 1fr auto; align-items: end; }
-    #top { grid-area: 1 / 1; align-self: start; } #panel { grid-area: 1 / 3; align-self: start; } #log { grid-area: 3 / 1; }
-    #actions { grid-area: 3 / 2 / 4 / 4; justify-self: end; grid-template-columns: repeat(4, auto); }
-    .long { display: none; }
-    #panel .portrait { width: 48px; height: 48px; }
+    /* corners only: the map diamond leaves them free. Tools top-left, medallion bottom-left, actions above End Turn on the right edge; a lesson takes the bottom row. */
+    #hud { grid-template: auto 1fr auto auto auto / auto minmax(0, 1fr) auto; }
+    #sheet { display: contents; }
+    #top { grid-area: 1 / 1 / 2 / -1; align-self: start; width: min(340px, calc(100vw - 350px)); }
+    #tools { grid-area: 1 / 1; grid-template-columns: repeat(3, 50px); } #tools, #zoomBtns { gap: 4px; } #tools button { height: 44px; min-width: 0; }
+    #log { grid-area: 2 / 1; width: 158px; max-height: 76px; font-size: 12px; line-height: 17px; }
+    #panel { grid-area: 3 / 1 / 6 / 3; place-self: end start; gap: 6px; } body:has(#coach:not([hidden])) #panel { grid-row-end: 4; }
+    #panel .portrait { width: 60px; height: 60px; } #panel .info { width: 190px; font-size: 12px; } #panel .st { column-gap: 7px; } #panel .nm b { font-size: 14px; }
+    #sheet .info.plate { padding: 4px 8px; background: rgba(22, 16, 11, .94); border: 2px solid var(--line); box-shadow: 0 0 0 2px var(--edge), inset 0 0 0 2px var(--edge); }
+    #actions { grid-area: 1 / 3 / 5 / 4; align-self: end; width: 124px; grid-template-columns: 1fr; gap: 4px; }
+    #actions button { min-height: 44px; flex-direction: row; justify-content: flex-start; gap: 8px; padding: 4px 10px; text-align: left; }
+    #btnEnd { grid-area: 5 / 3; align-self: end; width: 124px; height: 56px; } #hud #btnEnd { font-size: 18px; padding: 4px; }
+    #coach { grid-area: 4 / 1 / 6 / 3; place-self: end start; max-width: 560px; } #coach .row > span { display: flex; width: auto; }
     /* battle sheet in two columns (target, timer, chain, gauge | unit buttons, Soul Crush) so the map stays visible above it */
     #battle { padding: 6px 10px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); column-gap: 10px; align-items: center; }
     #battle > :nth-child(-n+4) { grid-column: 1; }
@@ -205,33 +259,34 @@
     #battle .ub { flex-basis: 64px; min-height: 48px; padding: 4px; }
     #crush { grid-column: 2; grid-row: 4; margin-top: 6px; min-height: 44px; }
     .spk { --s: min(78vh, 34vw); }
-    /* lesson strip: bottom-left, left of the action grid (the log steps aside while a lesson shows) */
-    #coach { top: auto; bottom: 8px; left: max(8px, env(safe-area-inset-left)); transform: none; width: calc(100vw - 290px); max-width: 420px; min-width: 0; font-size: 12px; padding: 6px 10px; gap: 4px; }
-    body:has(#coach:not([hidden])) #log { display: none; }
   }
 </style>
 </head>
 <body>
 <div id="view"></div>
 <div id="hud" hidden>
-  <div id="top" class="box"><div id="phase"></div><div id="sin"></div></div>
-  <div id="panel" class="box" hidden><div class="portrait"></div><div class="info"></div></div>
-  <div id="log" class="box"></div>
-  <div id="zoomBtns"><button id="btnZoomIn" aria-label="Zoom in">+</button><button id="btnZoomOut" aria-label="Zoom out">&minus;</button></div>
-  <div id="actions">
-    <button id="btnRotL" class="touch" aria-label="Rotate view left">&#8634; Turn</button>
-    <button id="btnRotR" class="touch" aria-label="Rotate view right">Turn &#8635;</button>
-    <button id="btnMute" class="touch" aria-pressed="false">Mute</button>
-    <button id="btnCancel" class="touch">Back</button>
-    <button id="btnWait">Wait<span class="key"> (W)</span></button>
-    <button id="btnVenom">Venom<span class="long"> Arrow</span><span class="key"> (V)</span></button>
-    <button id="btnPlume"><span class="long">Destiny </span>Plume<span class="key"> (P)</span></button>
-    <button id="btnEnd">End<span class="long"> Turn</span><span class="key"> (Enter)</span></button>
+  <div id="top" class="plate"><div id="phase"></div><div id="sin"></div></div>
+  <div id="log"></div>
+  <div id="tools">
+    <button id="btnRotL" aria-label="Turn the view left"><svg class="ico" viewBox="0 0 11 11" aria-hidden="true"><path d="M3 0h5v1h-5zM2 1h1v1h-1zM8 1h1v1h-1zM1 2h1v1h-1zM9 2h1v1h-1zM1 3h1v1h-1zM0 4h5v1h-5zM1 5h3v1h-3zM9 5h1v1h-1zM2 6h1v1h-1zM9 6h1v1h-1zM9 7h1v1h-1zM2 8h1v1h-1zM8 8h1v1h-1zM3 9h5v1h-5z"/></svg><span>Turn</span></button>
+    <button id="btnRotR" aria-label="Turn the view right"><svg class="ico" viewBox="0 0 11 11" aria-hidden="true"><path d="M3 0h5v1h-5zM2 1h1v1h-1zM8 1h1v1h-1zM1 2h1v1h-1zM9 2h1v1h-1zM1 3h1v1h-1zM0 4h5v1h-5zM1 5h3v1h-3zM9 5h1v1h-1zM2 6h1v1h-1zM9 6h1v1h-1zM9 7h1v1h-1zM2 8h1v1h-1zM8 8h1v1h-1zM3 9h5v1h-5z"/></svg><span>Turn</span></button>
+    <div id="zoomBtns"><button id="btnZoomIn" aria-label="Zoom in"><svg class="ico" viewBox="0 0 11 11" aria-hidden="true"><path d="M4 1h3v1h-3zM4 2h3v1h-3zM4 3h3v1h-3zM1 4h9v1h-9zM1 5h9v1h-9zM1 6h9v1h-9zM4 7h3v1h-3zM4 8h3v1h-3zM4 9h3v1h-3z"/></svg><span>Zoom</span></button><button id="btnZoomOut" aria-label="Zoom out"><svg class="ico" viewBox="0 0 11 11" aria-hidden="true"><path d="M1 4h9v1h-9zM1 5h9v1h-9zM1 6h9v1h-9z"/></svg><span>Zoom</span></button></div>
+    <button id="btnMute" aria-pressed="false"><svg class="ico" viewBox="0 0 11 11" aria-hidden="true"><path d="M5 0h1v1h-1zM4 1h2v1h-2zM8 1h1v1h-1zM3 2h3v1h-3zM9 2h1v1h-1zM1 3h5v1h-5zM7 3h1v1h-1zM9 3h1v1h-1zM1 4h5v1h-5zM7 4h1v1h-1zM9 4h1v1h-1zM1 5h5v1h-5zM7 5h1v1h-1zM9 5h1v1h-1zM3 6h3v1h-3zM9 6h1v1h-1zM4 7h2v1h-2zM8 7h1v1h-1zM5 8h1v1h-1z"/></svg><span>Mute</span></button>
+    <button id="btnCancel"><svg class="ico" viewBox="0 0 11 11" aria-hidden="true"><path d="M4 0h1v1h-1zM3 1h2v1h-2zM2 2h7v1h-7zM1 3h9v1h-9zM2 4h7v1h-7zM3 5h2v1h-2zM8 5h2v1h-2zM4 6h1v1h-1zM8 6h2v1h-2zM8 7h2v1h-2zM3 8h6v1h-6zM3 9h5v1h-5z"/></svg><span>Back</span></button>
   </div>
   <div id="help">Click unit &rarr; tile to move &rarr; enemy to attack<br/>High ground: &plusmn;15% damage, archers +1 range from 2 up<br/>Q/E rotate &middot; Esc cancel &middot; M mute</div>
-  <div id="tip" class="box" hidden></div>
+  <div id="coach" class="plate" hidden><div class="t"></div><div class="row"><small class="n"></small><span><button id="coachNext">Next</button><button id="coachSkip">Skip training</button></span></div></div>
+  <div id="sheet">
+    <div id="panel" hidden><div class="portrait"></div><div class="info plate"></div></div>
+    <div id="actions" hidden>
+      <button id="btnWait"><svg class="ico" viewBox="0 0 11 11" aria-hidden="true"><path d="M1 0h9v1h-9zM2 1h1v1h-1zM8 1h1v1h-1zM2 2h1v1h-1zM4 2h3v1h-3zM8 2h1v1h-1zM3 3h1v1h-1zM5 3h1v1h-1zM7 3h1v1h-1zM4 4h1v1h-1zM6 4h1v1h-1zM4 5h1v1h-1zM6 5h1v1h-1zM3 6h1v1h-1zM7 6h1v1h-1zM2 7h1v1h-1zM5 7h1v1h-1zM8 7h1v1h-1zM2 8h1v1h-1zM4 8h3v1h-3zM8 8h1v1h-1zM1 9h9v1h-9z"/></svg><span>Wait</span><kbd class="key">W</kbd></button>
+      <button id="btnVenom" aria-pressed="false"><svg class="ico" viewBox="0 0 11 11" aria-hidden="true"><path d="M5 0h1v1h-1zM4 1h3v1h-3zM4 2h3v1h-3zM3 3h5v1h-5zM2 4h7v1h-7zM2 5h2v1h-2zM5 5h4v1h-4zM1 6h2v1h-2zM4 6h6v1h-6zM1 7h2v1h-2zM4 7h6v1h-6zM1 8h9v1h-9zM2 9h7v1h-7zM3 10h5v1h-5z"/></svg><span>Venom Arrow</span><kbd class="key">V</kbd></button>
+      <button id="btnPlume"><svg class="ico" viewBox="0 0 11 11" aria-hidden="true"><path d="M10 0h1v1h-1zM3 1h5v1h-5zM9 1h1v1h-1zM2 2h7v1h-7zM1 3h2v1h-2zM4 3h6v1h-6zM1 4h1v1h-1zM3 4h7v1h-7zM1 5h9v1h-9zM1 6h9v1h-9zM1 7h9v1h-9zM2 8h7v1h-7zM1 9h1v1h-1zM3 9h5v1h-5zM0 10h1v1h-1z"/></svg><span>Destiny Bead</span><kbd class="key">B</kbd></button>
+    </div>
+    <button id="btnEnd">End Turn<kbd class="key">Enter</kbd></button>
+  </div>
+  <div id="tip" class="plate" hidden></div>
 </div>
-<div id="coach" class="box" hidden><div class="t"></div><div class="row"><small class="n"></small><span><button id="coachNext">Next</button><button id="coachSkip">Skip training</button></span></div></div>
 <div id="battle" class="box" hidden></div>
 <div id="banner"></div>
 <div id="paradise" hidden></div>

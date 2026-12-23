@@ -87,6 +87,9 @@ function refresh() {
     }
   } else if (h?.team === 'enemy') for (const i of G.moveRange(s.grid, s.units, h).keys()) m.set(i, 'threat');
   view.highlight(m, sel ? G.idx(s.grid, sel.x, sel.y) : null);
+  marked = [...m].filter(([, k]) => k !== 'range').map(([i]) => i);
+  UI.$('actions').hidden = !sel;
+  placeActions();
   if (h && mode !== 'battle') {
     let pv = sel && !sel.acted && h.team === 'enemy' && G.inRange(s.grid, sel, h) ? preview(sel, h) : undefined;
     if (touch && mode === 'idle' && acts(h)) pv = `${pv ?? `${sel!.name} mends ${h.name}`}<br/><b style="color:var(--gold)">Tap again to ${h.team === 'enemy' ? 'strike' : 'mend'}</b>`;
@@ -97,11 +100,29 @@ function refresh() {
   (UI.$('btnWait') as HTMLButtonElement).disabled = !idle || !sel || sel.acted;
   (UI.$('btnVenom') as HTMLButtonElement).disabled = !idle || !canVenom(sel);
   UI.$('btnVenom').classList.toggle('on', aim === 'venom');
+  UI.$('btnVenom').setAttribute('aria-pressed', `${aim === 'venom'}`);
   (UI.$('btnPlume') as HTMLButtonElement).disabled = !idle || !sel || sel.hero || s.plumeUsed;
   (UI.$('btnEnd') as HTMLButtonElement).disabled = !idle;
   (UI.$('btnCancel') as HTMLButtonElement).disabled = !idle || !sel;
   (UI.$('btnZoomIn') as HTMLButtonElement).disabled = view.zoomLevel >= ZOOM_MAX;
   (UI.$('btnZoomOut') as HTMLButtonElement).disabled = view.zoomLevel <= 1;
+}
+
+const sheet = matchMedia('(pointer: coarse), (max-width: 1100px), (max-height: 500px)'); // same tier as in index.html: there the actions sit in the bottom sheet
+let marked: number[] = []; // tiles that answer a click now: the stack keeps off them if it can
+/** Desktop: the action stack stands beside the selected unit. Measured at its tile, not at the sprite, so it is ready while the unit still walks. */
+function placeActions(keep = false) {
+  if (!sel || sheet.matches) return;
+  const u0 = { ...sel, id: '' }, at = (p: { x: number; y: number }) => view.screenOf({ ...u0, x: p.x, y: p.y });
+  UI.placeActions(at(sel), s.units.filter(u => u !== sel && G.alive(u)).map(at), marked.map(i => at({ x: i % W(), y: Math.floor(i / W()) })), cv.clientWidth / cv.width, keep);
+}
+let turning = false;
+function rotate(dir: number) {
+  view.rotate(dir);
+  if (turning) return;
+  turning = true;
+  const follow = () => { if (turning) { placeActions(true); requestAnimationFrame(follow); } }; // only during the 1 s turn; onViewChange ends it
+  follow();
 }
 
 function checkOutcome() {
@@ -187,7 +208,7 @@ async function plume() {
   if (mode !== 'idle' || !sel || sel.hero || s.plumeUsed) return;
   const u = sel;
   mode = 'busy';
-  const ok = await UI.screen(`<h2>Destiny Plume</h2><p>Thrust Hel's plume into ${u.name}'s heart?\nThey gain terrible strength, the band is made whole and Hel's quota is filled.\nPoison and stagger cannot touch them.\nWhen this battle ends, ${u.name} dies forever.\n\n(Plume used ${c.plumeUses} time(s) so far.)</p>`,
+  const ok = await UI.screen(`<h2>Destiny Bead</h2><p>Thread Hel's bead through ${u.name}'s heart?\nThey gain terrible strength, the band is made whole and Hel's quota is filled.\nPoison and stagger cannot touch them.\nWhen this battle ends, ${u.name} dies forever.\n\n(Beads spent so far: ${c.plumeUses}.)</p>`,
     [{ label: 'Do it', value: 'y' }, { label: 'Not yet', value: 'n' }]);
   if (ok !== 'y' || !G.usePlume(c, s, u)) { mode = 'idle'; return refresh(); }
   sel = null; hovered = null; view.hover(null); // no arrow, no marks in the dark; the chosen is selected again afterwards
@@ -198,9 +219,9 @@ async function plume() {
   await view.plumeCinematic(u.id, skipped => { // 9 s, or until a tap / click / Space / Enter
     sfx('plume');
     if (!skipped) { cls.add('white'); cls.toggle('low', view.screenOf(u).y < innerHeight / 2); } // the banner reads on white, clear of the chosen
-    UI.banner('DESTINY PLUME');
+    UI.banner('DESTINY BEAD');
   });
-  UI.log(`${u.name} is bound by the plume. Their fate is sealed.`);
+  UI.log(`${u.name} is bound by the bead. Their fate is sealed.`);
   await sleep(300); // a beat on the glowing chosen; the tap that skipped cannot land on anything
   const talk = UI.dialogue((story.plume as Record<string, { who: string; text: string; mood?: string }[]>)[u.name] ?? []); // the chosen's words, then Wylfred's whisper
   cls.remove('cine', 'white', 'low'); // the HUD stays hidden while they talk
@@ -356,9 +377,9 @@ async function campaign() {
     const chosen = s.units.find(u => u.plumed && G.alive(u)); // fell in the battle: nothing left to say farewell to
     if (chosen) await farewell(chosen); // before the outro: there the band already speaks of the chosen as dead
     await UI.dialogue(scene(st.outro, c, r.lost), cue => { if (cue === 'spear') view.spear(true); });
-    await UI.screen(`<h2>${st.title} &mdash; cleared</h2><p>Sin offered to Hel: ${s.plumeFilled ? 'filled by the plume' : r.sin} / ${s.quota}
+    await UI.screen(`<h2>${st.title} &mdash; cleared</h2><p>Sin offered to Hel: ${s.plumeFilled ? 'filled by the bead' : r.sin} / ${s.quota}
       ${r.met ? 'Hel is sated.' : 'Hel is not sated.'} ${c.stage >= G.STAGES.length ? '' : r.met ? 'A bone relic hardens thy band: +1 ATK, +3 HP to all.' : 'Her hound shall hunt thee in the next battle.'}</p>
-      ${UI.fatesHtml(r.fates)}<small>Only the Plume costs lives: the fallen rise again for the next battle.</small>`, [{ label: 'Onward', value: '' }]);
+      ${UI.fatesHtml(r.fates)}<small>Only a Bead costs lives: the fallen rise again for the next battle.</small>`, [{ label: 'Onward', value: '' }]);
     if (G.ending(c.plumeUses) === 'gameover') {
       const e = story.endings.gameover;
       await UI.screen(`<h2>${e.title}</h2><p>Four souls given; Hel claims the fifth.\n${e.text}</p>`, [{ label: 'Rise again', value: '' }]);
@@ -377,7 +398,7 @@ async function campaign() {
       localStorage.removeItem(SAVE);
       const e = story.endings[G.ending(c.plumeUses)];
       UI.$('hud').hidden = true;
-      await UI.screen(`<h1>${e.title}</h1><p>${fill(e.text, c)}</p><small>Destiny Plume used ${c.plumeUses} time(s).</small>`, [{ label: 'Return to title', value: '' }]);
+      await UI.screen(`<h1>${e.title}</h1><p>${fill(e.text, c)}</p><small>Beads of sin spent: ${c.plumeUses}.</small>`, [{ label: 'Return to title', value: '' }]);
       location.reload();
       return;
     }
@@ -402,7 +423,7 @@ async function training() {
     await sleep(1200);
     await UI.dialogue([
       { who: '', text: 'Before the real war, a quiet yard. Four sparring partners, three weak foes, and every rule you will need.' },
-      { who: '', text: 'Follow the lesson strip at the top. It waits for you: nothing here is timed except the battle phase, and nobody is lost for good.' },
+      { who: '', text: 'Follow the lesson strip. It waits for you: nothing here is timed except the battle phase, and nobody is lost for good.' },
     ]);
     const result = new Promise<'win' | 'lose'>(r => (stageDone = r));
     UI.banner('ALLY PHASE');
@@ -421,7 +442,7 @@ async function training() {
   if (!trainSkipped) {
     UI.banner('TRAINING COMPLETE');
     await sleep(1200);
-    await UI.screen(`<h2>Training complete</h2><p>You know the whole loop: look, move, strike together, heal, poison, crush, and the price of the plume.</p>
+    await UI.screen(`<h2>Training complete</h2><p>You know the whole loop: look, move, strike together, heal, poison, crush, and the price of the bead.</p>
       <small>The war begins now. Replay this from the title screen any time.</small>`, [{ label: 'Begin the war', value: '' }]);
   }
   markTrainingDone(localStorage);
@@ -445,7 +466,7 @@ function devCampaign(): G.Campaign | null {
 async function title() {
   // the first tap / click / key starts sound (pointerup from a finger and touchend count as the gesture on mobile browsers)
   for (const ev of ['pointerup', 'touchend', 'keydown']) addEventListener(ev, initAudio, { capture: true });
-  await UI.screen('<h1>THE CURSED PLUME</h1><p>A tactical saga of grudges, sin, and the price of vengeance.</p>', [{ label: `${touch ? 'Tap' : 'Click'} to begin`, value: '' }]);
+  await UI.screen('<h1>BEADS OF SIN</h1><p>A tactical saga of grudges, sin, and the price of vengeance.</p>', [{ label: `${touch ? 'Tap' : 'Click'} to begin`, value: '' }]);
   initAudio(); // first user gesture: only now may sound start
   sfx('click');
   await painted; // sprite sheets are cached on first use
@@ -455,9 +476,9 @@ async function title() {
   const saved = load();
   let choice: string;
   for (;;) {
-    choice = await UI.screen('<h1>THE CURSED PLUME</h1>', [
+    choice = await UI.screen('<h1>BEADS OF SIN</h1>', [
       { label: 'New Game', value: 'new' },
-      ...(saved ? [{ label: 'Continue', value: 'cont', sub: `Stage ${saved.stage + 1} · plume used ${saved.plumeUses}×` }] : []),
+      ...(saved ? [{ label: 'Continue', value: 'cont', sub: `Stage ${saved.stage + 1} · beads spent ${saved.plumeUses}×` }] : []),
       { label: 'Training Grounds', value: 'train', sub: 'learn every combat rule' },
     ]);
     if (choice === 'train') { await training(); continue; }
@@ -506,7 +527,7 @@ function tap(x: number, y: number) {
   if (i === null) return;
   const u = unitAt(i), confirm = mode === 'idle' && acts(u) && i === hovered;
   const head = u ? view.screenOf(u) : { x, y };
-  mouse = { x: head.x - 40, y: head.y };
+  mouse = head;
   hovered = i;
   view.hover(i);
   if (mode !== 'idle' || (acts(u) && !confirm)) { if (mode === 'idle') sfx('click'); return refresh(); }
@@ -534,7 +555,7 @@ cv.addEventListener('pointermove', e => {
   }
   if (!d || downs.size > 1) return;
   if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10) d.moved = true;
-  if (d.moved) { view.panBy(e.clientX - d.x, e.clientY - d.y); d.x = e.clientX; d.y = e.clientY; }
+  if (d.moved) { view.panBy(e.clientX - d.x, e.clientY - d.y); d.x = e.clientX; d.y = e.clientY; placeActions(true); }
 });
 cv.addEventListener('pointerup', e => {
   const d = downs.get(e.pointerId);
@@ -549,12 +570,12 @@ cv.addEventListener('pointercancel', e => downs.delete(e.pointerId));
 UI.$('btnZoomIn').onclick = () => { view.zoomBy(1); refresh(); };
 UI.$('btnZoomOut').onclick = () => { view.zoomBy(-1); refresh(); };
 cv.addEventListener('pointerleave', e => { if (e.pointerType === 'touch') return; hovered = null; view.hover(null); if (s) refresh(); });
-view.onViewChange = () => { if (touch) { if (s) refresh(); } else hoverAt(mouse.x, mouse.y); }; // re-pick under the still cursor
+view.onViewChange = () => { turning = false; placeActions(); if (touch) { if (s) refresh(); } else hoverAt(mouse.x, mouse.y); }; // re-pick under the still cursor
 cv.addEventListener('contextmenu', e => { e.preventDefault(); if (!touch) cancel(); }); // a finger's long press is not a right click
 const mute = () => {
   const m = toggleMute();
   UI.log(m ? 'Sound muted.' : 'Sound on.');
-  UI.$('btnMute').textContent = m ? 'Sound' : 'Mute';
+  UI.$('btnMute').querySelector('span')!.textContent = m ? 'Sound' : 'Mute';
   UI.$('btnMute').setAttribute('aria-pressed', `${m}`);
 };
 UI.$('btnWait').onclick = wait;
@@ -562,22 +583,23 @@ UI.$('btnVenom').onclick = venom;
 UI.$('btnPlume').onclick = () => void plume();
 UI.$('btnEnd').onclick = () => void endTurn();
 UI.$('btnCancel').onclick = cancel;
-UI.$('btnRotL').onclick = () => view.rotate(-1);
-UI.$('btnRotR').onclick = () => view.rotate(1);
+UI.$('btnRotL').onclick = () => rotate(-1);
+UI.$('btnRotR').onclick = () => rotate(1);
 UI.$('btnMute').onclick = mute;
 addEventListener('keydown', e => {
   if (e.code === 'KeyM') return mute();
   if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && view.skipPlume()) return e.preventDefault();
-  if (e.code === 'KeyQ') view.rotate(-1);
-  if (e.code === 'KeyE') view.rotate(1);
+  if (e.code === 'KeyQ') rotate(-1);
+  if (e.code === 'KeyE') rotate(1);
   if (battleKeys) return battleKeys(e);
   if (mode !== 'idle') return;
   if (e.code === 'Escape') cancel();
   if (e.code === 'KeyW') wait();
   if (e.code === 'KeyV') venom();
-  if (e.code === 'KeyP') void plume();
-  if (e.code === 'Enter' && !e.repeat) void endTurn();
+  if (e.code === 'KeyB') void plume();
+  if (e.code === 'Enter' && !e.repeat && !(e.target instanceof HTMLButtonElement)) void endTurn(); // Enter on a button reached with Tab presses that button
 });
+UI.$('hud').addEventListener('mousedown', e => e.preventDefault()); // a clicked button takes no focus, so Enter stays End Turn
 
 if (import.meta.env.DEV && location.hash === '#gallery') void Promise.all([import('./render/gallery'), painted]).then(([m]) => m.gallery());
 else void title();
