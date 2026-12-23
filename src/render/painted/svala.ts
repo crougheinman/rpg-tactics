@@ -62,16 +62,16 @@ const flat: Partial<Rig> = { rot: 1, shut: 1, fx: -1, head: [0, 1], hand: [10, 2
 
 export const svala: PaintedSpec = {
   mask,
-  // blacks, hair, robe purples, silver, skin, staff browns, teals
-  inks: { K: [21, 16], m: [13, 21], i: [15, 2], d: [14, 1], c: [13, 1], A: [13, 7], U: [13, 30], '0': [14, 29], l: [11, 4], h: [14, 2], t: [15, 6], j: [12, 3], x: [15, 7], V: [20, 20], Z: [14, 28], G: [15, 10], X: [21, 21], F: [12, 10], J: [12, 11], n: [15, 4],
+  // blacks, hair, robe purples, silver, skin, staff browns, teals; 1-4 = the hair's t / x, j, h / l and G as they stand on the robe (dyed when she is a foe)
+  inks: { K: [21, 16], m: [13, 21], i: [15, 2], d: [14, 1], c: [13, 1], A: [13, 7], U: [13, 30], '0': [14, 29], l: [11, 4], h: [14, 2], t: [15, 6], j: [12, 3], x: [15, 7], V: [20, 20], Z: [14, 28], G: [15, 10], X: [21, 21], '1': [15, 23], '2': [11, 17], '3': [14, 23], '4': [19, 24], F: [12, 10], J: [12, 11], n: [15, 4],
     H: [17, 12], P: [15, 15], S: [13, 19], T: [11, 20], a: [11, 1], b: [12, 1], e: [11, 2], f: [12, 2], p: [10, 5], v: [10, 6], z: [11, 7], w: [13, 6], C: [12, 8], E: [8, 9], q: [11, 5], M: [10, 14], N: [13, 14], s: [11, 6], r: [12, 5] },
   blacks: ['K', 'm', 'i', 'd', 'c'],
   patch: {
     U: [5, 10, ['cccc', 'cccc', 'ccccc', 'ccccc', 'ccccc', 'cclcc', 'chlcc', 'chcc', 'chcc', 'clcc', 'cccc', 'cccc']], // hair under the hair: what a swinging ponytail uncovers
     T: [5, 8, ['dhhlcc', '.hthcc', '.hhtlc', '..chhc', 'h.lthc', '..chtc', '..ccht', '...cht', '...clh', '..cclh', '...ccc', '...cc']],
     H: [1, 9, ['...c', '..dt', '.dh.x', 'dh..c', '...hcd', '...hc', '....c', '....c', '', '', '', '', '....t', '....tc']],
-    B: [16, 10, ['cccccccccccc', '..j', '..t', 'dxVx', 'djxx......d', 'djxjc.....d', 'dtjji.....d']],
-    K: [21, 12, ['jmhjjjjjd', 'jmhjxxjjd', 't.......txd', 'x.......Gxd', 'x........xd', 'x', 'X', 'K']],
+    B: [16, 10, ['cccccccccccc', '..2', '..1', 'd1V1', 'd211......d', 'd212c.....d', 'd122i.....d']],
+    K: [21, 12, ['2m322222d', '2m321122d', '1.......11d', '1.......41d', '1........1d', '1', 'X', 'K']],
     L: [26, 13, ['mZm', 'mZm', 'i.m']],
     R: [26, 17, ['m0m', 'm0m', 'm0m']],
   },
@@ -105,7 +105,7 @@ export const svala: PaintedSpec = {
     legs();
     if (Y > 2 && !lying) { // the robe pools around her
       const pool: Px[] = [];
-      for (let y = 31 - Y, w = 0; y < 30; y++) for (let x = 8 - (w = (y - 25) * (0.5 - p.rot)); x < 22 + w; x++) pool.push([R(x), y, ink('jxxtlhtx'[(R(x) + (y >> 1)) & 7])]);
+      for (let y = 31 - Y, w = 0; y < 30; y++) for (let x = 8 - (w = (y - 25) * (0.5 - p.rot)); x < 22 + w; x++) pool.push([R(x), y, ink('21113311'[(R(x) + (y >> 1)) & 7])]);
       solid(pool);
     }
     // the skirt hangs from the hips; its hem stays at its height, swings
@@ -135,7 +135,7 @@ export const svala: PaintedSpec = {
       const o: Pt = [SHOULDER[0] + X, SHOULDER[1] + cy], a = Math.atan2(H[1] + 0.5 - o[1], H[0] - o[0]), len = Math.hypot(H[0] - o[0], H[1] + 0.5 - o[1]);
       solid(bar(H, p.ang, (u, v) => { const q = u < -11 + 0.7 * p.tip ? '.' : STAFF[R(18 - u - p.tip)]?.[R(v) + 3] ?? '.'; return q === '.' ? -1 : ink(q); }).filter(([, y]) => y < 30));
       if (f > 0) spell(k, f, [H[0] + (13 - p.tip) * c, H[1] + (13 - p.tip) * s], true);
-      solid(bar(o, a, (u, v) => (u >= -1 && u < len && Math.abs(v) < 1.3 + u / len ? ink(u > len - 1.6 ? 'X' : v * Math.sign(c + 0.3) < -0.5 ? 'V' : v < 0.8 ? 'x' : 't') : -1)));
+      solid(bar(o, a, (u, v) => (u >= -1 && u < len && Math.abs(v) < 1.3 + u / len ? ink(u > len - 1.6 ? 'X' : v * Math.sign(c + 0.3) < -0.5 ? 'V' : '1') : -1)));
       solid(HAND.flatMap((row, j) => [...row].map((q, i): Px => [H[0] + i - 1, H[1] + j, ink(q)])));
     }
   },

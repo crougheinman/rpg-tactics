@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CLASSES } from '../core/game';
+import { CLASSES, chooseFaction, createStage, newCampaign } from '../core/game';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, FH, FRAMES, FW, PAINTED_SPRITES, paintedKey, paintedLook, spriteFrames, stillFor, stillOf } from './art';
-import { PAINTED_SPECS, paintedFrames, staticFrames } from './painted';
+import { FOE_CLOTH, PAINTED_SPECS, crimson, foeCloth, paintedFrames, staticFrames } from './painted';
 import { Ix, RGB, dist, flipX } from './pixel';
 
 /** Pixels of an 8-bit RGBA, non-interlaced PNG data URI (what the stills are), without a DOM. */
@@ -23,8 +23,9 @@ const load = async (key: string) => stillFor(key, await rgbaOf(key)); // facing 
 const pngs = import.meta.glob<string>('../../public/sprites/*.png', { query: '?inline', import: 'default', eager: true });
 
 describe('painted sprites', () => {
-  it('every entry has a file and every file an entry; every entry has a line in PAINTED_SPECS', () => {
-    expect(Object.keys(pngs).map(p => p.slice('../../public/'.length)).sort()).toEqual(Object.values(PAINTED_SPRITES).map(p => p[0]).sort());
+  it('every entry has a file and every file an entry (one each, but for the foes in the ally\'s file); every entry has a line in PAINTED_SPECS', () => {
+    expect(Object.keys(pngs).map(p => p.slice('../../public/'.length)).sort()).toEqual(Object.entries(PAINTED_SPRITES).filter(([k]) => !FOE_CLOTH[k]).map(([, p]) => p[0]).sort());
+    for (const k of Object.keys(FOE_CLOTH)) expect([PAINTED_SPRITES[k], PAINTED_SPECS[k]]).toEqual([PAINTED_SPRITES[k.slice(4)], PAINTED_SPECS[k.slice(4)]]);
     expect(Object.keys(PAINTED_SPECS).sort()).toEqual(Object.keys(PAINTED_SPRITES).sort());
   });
   it('stillOf keeps the exact colours and drops transparent pixels', () => {
@@ -56,13 +57,20 @@ describe.each(Object.entries(PAINTED_SPRITES))('painted still of %s', (key, [, d
 
 describe('painted foes', () => {
   const code = spriteFrames('brute', 1, 'enemy', 'Draugr');
-  it('are picked by side and name: generic foes yes, a cast member on the enemy side or a foe\'s name among the allies no', () => {
+  it('are picked by side and name: generic foes and the rivals of stage 3 yes, the rest of the cast on the enemy side or a foe\'s name among the allies no', () => {
     const painted = (team: 'ally' | 'enemy', name: string) => paintedKey(team, name) in PAINTED_SPRITES;
     for (const n of [CLASSES.brute.name, CLASSES.warlock.name, CLASSES.skirmisher.name, CLASSES.stalker.name]) expect([n, painted('enemy', n), painted('ally', n)]).toEqual([n, true, false]);
-    for (const n of ['Wylfred', 'Ylva', 'Orm', 'Hild', 'Bersi', 'Svala']) expect([n, painted('ally', n), painted('enemy', n)]).toEqual([n, true, false]);
+    for (const n of ['Wylfred', 'Ylva', 'Orm', 'Hild', 'Bersi', 'Svala']) expect([n, painted('ally', n), painted('enemy', n)]).toEqual([n, true, n === 'Bersi' || n === 'Svala']);
+    for (const f of ['a', 'b'] as const) { // the recruit turned down is there, under a painted name
+      const c = newCampaign();
+      chooseFaction(c, f);
+      const foes = createStage(c, 2).units.filter(u => u.team === 'enemy');
+      expect(foes.map(u => u.name)).toContain(f === 'a' ? 'Svala' : 'Bersi');
+      expect(foes.filter(u => !painted('enemy', u.name))).toEqual([]);
+    }
     expect([CLASSES.archer.name, 'Gondul', ''].some(n => painted('enemy', n))).toBe(false);
   });
-  it.each(Object.keys(PAINTED_SPRITES).filter(k => k.startsWith('foe:')))('%s, unanimated: the file\'s own left-facing pixels on the mirrored anchor, over the code foe\'s death and ko', async key => {
+  it.each(Object.keys(PAINTED_SPRITES).filter(k => k.startsWith('foe:') && !FOE_CLOTH[k]))('%s, unanimated: the file\'s own left-facing pixels on the mirrored anchor, over the code foe\'s death and ko', async key => {
     const [, dx, dy] = PAINTED_SPRITES[key], file = stillOf(await rgbaOf(key)).img, { img, pal } = await load(key), { frames } = paintedLook(key, { img, pal }, code);
     expect([...img.px]).toEqual([...flipX(file).px]);
     file.px.forEach((v, p) => { if (v >= 0) expect(frames[0].px[p - dx + dy * FW]).toBe(v); }); // mirrored back: dx counts the other way
@@ -73,6 +81,36 @@ describe('painted foes', () => {
     const [key] = Object.keys(PAINTED_SPRITES).filter(k => k.startsWith('foe:')), foe = await load(key), ally = await load('Wylfred');
     expect(paintedLook(key, { ...foe, frames: [foe.img] }, code)).toEqual({ pal: foe.pal, frames: [flipX(foe.img)] });
     expect(paintedLook('Wylfred', { ...ally, frames: [ally.img] }, code)).toEqual({ pal: ally.pal, frames: [ally.img] });
+  });
+});
+
+describe('an ally\'s still as a foe', () => {
+  const hue = ([r, g, b]: number[]) => { const hi = Math.max(r, g, b), d = hi - Math.min(r, g, b); return d ? 60 * (hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4) : 0; };
+  const luma = ([r, g, b]: number[]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  it('crimson dyes saturated blues, teals and indigos in their order of brightness, and nothing else', () => {
+    const blues: RGB[] = [[52, 56, 100], [82, 108, 150], [107, 142, 182], [125, 162, 199]], dyed = blues.map(c => crimson(c, 0.36));
+    for (const c of [...dyed, crimson([19, 156, 154], 0.36), crimson([61, 55, 114], 0.36)]) { expect(Math.abs(hue(c) - 345)).toBeLessThan(3); expect(c[0]).toBeGreaterThan(1.8 * c[1]); }
+    expect(dyed.map(luma)).toEqual(dyed.map(luma).sort((a, b) => a - b));
+    const kept: RGB[] = [[0, 1, 5], [5, 1, 27], [252, 190, 153], [212, 126, 91], [232, 170, 62], [91, 44, 32], [149, 178, 195], [93, 109, 138], [236, 249, 242], [128, 128, 128]]; // outline, skin, gold, leather, steel, white
+    for (const c of kept) expect(crimson(c, 0.36)).toEqual(c);
+  });
+  it.each(Object.entries(FOE_CLOTH))('%s: only cloth changes, the silhouette and the ally do not; the sheet is the ally\'s mirrored', async (key, [parts, minSat]) => {
+    const rgba = await rgbaOf(key), before = rgba.slice(), mask = PAINTED_SPECS[key]!.mask, out = foeCloth(rgba, mask, parts, minSat);
+    let dyed = 0;
+    for (let p = 0; p < FW * FH; p++) {
+      const [a, b] = [rgba, out].map(s => [...s.slice(p * 4, p * 4 + 4)]), k = mask[Math.floor(p / FW)][p % FW];
+      expect(b[3]).toBe(a[3]);
+      if (`${a}` === `${b}`) { if (parts.includes(k) && a[3]) expect(crimson(a.slice(0, 3) as RGB, minSat)).toEqual(a.slice(0, 3)); continue; }
+      dyed++;
+      expect([parts.includes(k), hue(a) >= 150 && hue(a) <= 260, Math.max(...a.slice(0, 3)) - Math.min(...a.slice(0, 3)) >= 30]).toEqual([true, true, true]);
+    }
+    expect(dyed).toBeGreaterThan(30);
+    expect(rgba).toEqual(before);
+    expect(foeCloth(rgba, mask, parts, minSat)).toEqual(out);
+    const [, dx, dy] = PAINTED_SPRITES[key], shape = (f: Ix) => f.px.map(v => +(v >= 0)).join('');
+    const sheet = async (k: string) => { const s = await load(k); return paintedLook(k, { ...s, frames: paintedFrames(s.img, PAINTED_SPECS[k]!, dx, dy) }, spriteFrames('brute', 1, 'enemy', 'Draugr')).frames; };
+    const foe = await sheet(key), ally = await sheet(key.slice(4));
+    foe.forEach((f, i) => expect(shape(f)).toBe(shape(flipX(ally[i])))); // all 180, death and ko too
   });
 });
 

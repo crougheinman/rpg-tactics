@@ -5,7 +5,7 @@
 import { ClassId, hashStr, rng } from '../core/game';
 import { DARK, INK, Ix, MASTER, MASTER_RGB, RGB, SKIN_F, WHITE, blit, cleanup, despeckle, flipX, hexRgb, limitPalette, nearest, outline, ramp, remap } from './pixel';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, CX, EIN, EIO, ELIN, EOUT, FH, FOOT_X, FRAMES, FW, IDLE, Key, Pt, frames30, smooth, track } from './keys';
-import { PAINTED_SPECS, paintedFrames, staticFrames } from './painted';
+import { FOE_CLOTH, PAINTED_SPECS, foeCloth, paintedFrames, staticFrames } from './painted';
 
 export * from './keys';
 
@@ -650,9 +650,9 @@ export interface Sheet { canvas: HTMLCanvasElement; hit: Uint8Array; pal: RGB[] 
 const sheets = new Map<string, Sheet>();
 
 /** Units drawn from a painted 32x32 still (public/) instead of the code sprite, by paintedKey: an ally's name, or 'foe:' + the name of a unit on the enemy
- * side (generic foes are named after their class; a cast member who fights as a foe has no 'foe:' entry and stays a code sprite). [file, dx, dy]: the shift
+ * side (generic foes are named after their class; Bersi and Svala, the recruit turned down in stage 3, reuse the ally's file, see FOE_CLOTH). [file, dx, dy]: the shift
  * that puts its soles on the code sprites' anchor (boots centred on column 14, lowest row 31). Its own colours, no master palette; PAINTED_SPECS (painted/)
- * animates it. A foe's file faces left, as in the game; it is mirrored on load (stillFor), so shift and spec see a figure facing right like the allies, and
+ * animates it. A foe's own file faces left, as in the game; it is mirrored on load (stillFor), so shift and spec see a figure facing right like the allies, and
  * the finished frames are mirrored back (paintedLook). Delete the entry and the file to go back to the code sprite. */
 export const PAINTED_SPRITES: Record<string, [string, number, number]> = {
   Bersi: ['sprites/bersi.png', -2, 0], // fills all 32 rows
@@ -661,10 +661,12 @@ export const PAINTED_SPRITES: Record<string, [string, number, number]> = {
   Svala: ['sprites/svala.png', -2, 1],
   Wylfred: ['sprites/wylfred.png', -2, 1],
   Ylva: ['sprites/ylva.png', -3, 1],
+  'foe:Bersi': ['sprites/bersi.png', -2, 0],
   'foe:Draugr': ['sprites/draugr.png', -1, 1],
   'foe:Hel-Hound': ['sprites/hel-hound.png', -1, 0], // the middle of its four paws on column 14
   'foe:Reaver Archer': ['sprites/reaver-archer.png', -1, 2],
   'foe:Seidr Witch': ['sprites/seidr-witch.png', -1, 1],
+  'foe:Svala': ['sprites/svala.png', -2, 1],
 };
 export const paintedKey = (team: Team, name: string) => (team === 'enemy' ? 'foe:' : '') + name;
 const faceRight = (key: string, img: Ix) => (key.startsWith('foe:') ? flipX(img) : img); // its own inverse: also turns a finished foe frame back to the left
@@ -683,8 +685,9 @@ export function stillOf(rgba: ArrayLike<number>): { img: Ix; pal: RGB[] } {
   return { img: { w: FW, h: FH, px }, pal };
 }
 
-/** Pure: the still behind a PAINTED_SPRITES key, facing right (what the engine and the specs work on). */
+/** Pure: the still behind a PAINTED_SPRITES key, facing right (what the engine and the specs work on). An ally's file serving a foe faces right already and gets foe colours. */
 export function stillFor(key: string, rgba: ArrayLike<number>): { img: Ix; pal: RGB[] } {
+  if (FOE_CLOTH[key]) return stillOf(foeCloth(rgba, PAINTED_SPECS[key]!.mask, ...FOE_CLOTH[key]));
   const s = stillOf(rgba);
   return { ...s, img: faceRight(key, s.img) };
 }

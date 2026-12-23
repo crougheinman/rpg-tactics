@@ -40,7 +40,7 @@ const mask = [
   '...........LLLLL................',
 ];
 const REST = 1.03, GRIP: Pt = [10, 24], SHOULDER: Pt = [10, 19]; // spear angle and joints of the still
-const SLEEVE = ['emg', 'emd', 'gLh', 'dLh', 'gLh', 'dLL'], GLOVE = ['cCC', 'BcC', 'bBc']; // 3 px across, shoulder to wrist; the fist
+const SLEEVE = ['eng', 'end', 'gLh', 'dLh', 'gLh', 'dLL'], GLOVE = ['cCC', 'BcC', 'bBc']; // 3 px across, shoulder to wrist; the fist
 
 const g = (x: number, y: number): Pt => [GRIP[0] + x, GRIP[1] + y];
 
@@ -64,8 +64,8 @@ const flat: Partial<Rig> = { rot: 1, shut: 1, bob: 2, head: [0, 1], hand: g(-1, 
 
 export const bersi: PaintedSpec = {
   mask,
-  // black, near-blacks, navies, steels dark to light, leathers, gold, tabard blues, skin
-  inks: { K: [8, 12], K2: [8, 7], K3: [14, 28], e: [12, 20], f: [13, 19], q: [9, 21], m: [14, 17], g: [10, 12], d: [9, 12], t: [12, 30], u: [12, 13], l: [20, 29], L: [9, 22], h: [13, 29], w: [24, 15],
+  // black, near-blacks, navies, steels dark to light, leathers, gold, tabard blues, skin; n = m's navy on the arm (as a foe his tabard is dyed, his sleeve not)
+  inks: { K: [8, 12], K2: [8, 7], K3: [14, 28], e: [12, 20], f: [13, 19], q: [9, 21], m: [14, 17], n: [9, 20], g: [10, 12], d: [9, 12], t: [12, 30], u: [12, 13], l: [20, 29], L: [9, 22], h: [13, 29], w: [24, 15],
     b: [11, 30], r: [18, 28], B: [11, 28], c: [10, 24], C: [10, 23], G: [12, 26], y: [17, 26], k: [17, 18], v: [18, 13], o: [13, 11] },
   blacks: ['K', 'K2', 'K3'],
   patch: {
@@ -73,7 +73,7 @@ export const bersi: PaintedSpec = {
     B: [14, 8, ['KdggKmkkkkkK...K', 'KfggKmkkkkkmK..K', 'KfggKmkkkkkm...K', '.......kkk.....K', '...............K', '...KK........K..', '...K............', '...K............']],
     U: [27, 13, ['KKKKKK']], // the hem's outline behind the legs
     K: [22, 11, ['K']],
-    A: [18, 7, ['KgmeK', 'KgmeK']],
+    A: [18, 7, ['KgneK', 'KgneK']],
     S: [26, 10, ['...K', 'K']],
     V: [20, 23, ['K']],
     L: [22, 10, ['..KmmfK', '..KmmfK', '..KmmfK', '..KmmfK', '.KmmfK', 'KdutK', '..BK', '..BK', '...l']],

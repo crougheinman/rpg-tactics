@@ -73,7 +73,7 @@ export function gallery() {
       ? fig(sizes(() => portrait(name, cls, team)), `painted: portraits/${slug}.webp`)
       : fig('<div style="width:220px;height:80px;color:#a8987c;font-size:12px;padding-top:30px">no painted portrait: the game shows the SVG</div>', '')}</div>`;
   };
-  const strip: [ClassId, Team, string][] = [...NAMED.slice(0, 5), ...FOE_NAMED].map(([n, c, t]) => [c, t, n]);
+  const strip: [ClassId, Team, string][] = [...NAMED, ...FOE_NAMED].map(([n, c, t]) => [c, t, n]);
   const el = document.createElement('div');
   el.style.cssText = 'position:fixed;inset:0;overflow:auto;z-index:50;padding:16px;background:#2a2119;user-select:text';
   el.innerHTML = h(`Master palette (${MASTER.length})`) + `<div>${MASTER.map(c => `<span style="display:inline-block;margin:2px;text-align:center;font-size:10px;color:#a8987c"><span style="display:block;width:40px;height:28px;background:${c}"></span>${c}</span>`).join('')}</div>`
