@@ -47,7 +47,7 @@
   #battle .ub.out { filter: grayscale(1); opacity: .35; }
   #battle .ub kbd { color: var(--gold); font-weight: bold; }
   #battle .chain { font-size: 28px; color: var(--gold); height: 36px; }
-  #battle .timer > i { background: var(--ink); }
+  #battle .timer > i { background: var(--ink); transition: none; } /* set every frame: a transition (steps(6) over .2 s) restarts each time and never gets past its first step */
   #crush { margin-top: 8px; font-weight: bold; letter-spacing: .15em; }
   #crush.ready { border-color: var(--gold); color: var(--gold); animation: pulse .5s steps(15) infinite alternate; }
   @keyframes pulse { to { background-color: #6b5420; } }

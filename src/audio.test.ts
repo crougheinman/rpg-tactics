@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { envelope, sfx } from './audio';
+import { envelope, laughBursts, sfx } from './audio';
 
 describe('audio envelope guard', () => {
   it('never yields NaN, Infinity or negative AudioParam values, and decays after the attack', () => {
@@ -14,6 +14,17 @@ describe('audio envelope guard', () => {
       expect(e.end).toBeGreaterThan(e.attackEnd);
     }
     expect(envelope(1, 0.3, 0.01, 0.5, 440)).toEqual({ start: 1, peak: 0.3, attackEnd: 1.01, end: 1.5, freq: 440, to: undefined });
+  });
+  it.each([['laugh', 9], ['laughSoft', 5]] as const)("Hel's %s: finite, ordered, non-overlapping bursts that speed up", (name, n) => {
+    const b = laughBursts(n);
+    expect(b).toHaveLength(n);
+    b.forEach((x, i) => {
+      for (const v of [x.t, x.f, x.dur]) expect(Number.isFinite(v)).toBe(true);
+      expect(x.dur).toBeGreaterThan(0);
+      if (i) expect(x.t).toBeGreaterThanOrEqual(b[i - 1].t + b[i - 1].dur);
+    });
+    expect(b.at(-1)!.dur).toBeLessThan(b[0].dur);
+    expect(() => sfx(name)).not.toThrow();
   });
   it('is silent until initAudio runs from a user gesture (no AudioContext is created by sfx)', () => {
     expect(() => sfx('hit')).not.toThrow(); // no AudioContext exists in node: would throw if sfx created one

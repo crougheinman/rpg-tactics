@@ -82,7 +82,8 @@
       {
         "who": "Hel",
         "text": "Ahahaha! Hahahaha! Do try, little wolf! Hahahahaha!",
-        "mood": "grin"
+        "mood": "grin",
+        "sfx": "laugh"
       }
     ],
     "Orm": [
@@ -109,7 +110,8 @@
       {
         "who": "Hel",
         "text": "Ahahaha! Quiet! Hahahaha! Nothing of mine is ever quiet!",
-        "mood": "grin"
+        "mood": "grin",
+        "sfx": "laugh"
       }
     ],
     "Hild": [
@@ -136,7 +138,8 @@
       {
         "who": "Hel",
         "text": "Peace! Ahahahaha! Peace! Hahahahaha! There is none left to give!",
-        "mood": "grin"
+        "mood": "grin",
+        "sfx": "laugh"
       }
     ],
     "Bersi": [
@@ -163,7 +166,8 @@
       {
         "who": "Hel",
         "text": "Ahahaha! Swear! Ahahahahaha! You swear to the wrong goddess, boy! Hahahaha!",
-        "mood": "grin"
+        "mood": "grin",
+        "sfx": "laugh"
       }
     ],
     "Svala": [
@@ -190,8 +194,196 @@
       {
         "who": "Hel",
         "text": "Ahahaha! End it? Hahahahaha! You ARE the bargain! Ahahahahaha!",
-        "mood": "grin"
+        "mood": "grin",
+        "sfx": "laugh"
       }
     ]
+  },
+  "plumeDeath": {
+    "Orm": {
+      "farewell": [
+        {
+          "who": "Orm",
+          "text": "So this is the light I was promised. It is warm, Wylfred. You never told me it was warm.",
+          "mood": "smile"
+        },
+        {
+          "who": "Wylfred",
+          "text": "I told you nothing, old man. I could not.",
+          "mood": "pained"
+        },
+        {
+          "who": "Orm",
+          "text": "No matter. I would have said yes anyway. Go on, finish it, and do not look back at me.",
+          "mood": "smile"
+        },
+        {
+          "who": "Wylfred",
+          "text": "I will carry your name to the end, Orm. I swear it.",
+          "mood": "pained"
+        },
+        {
+          "who": "Orm",
+          "text": "Ha. Then I am already half forgiven. Farewell, boy.",
+          "mood": "smile"
+        }
+      ],
+      "hel": [
+        {
+          "who": "Hel",
+          "text": "(silently laughing) Hee... hee... What a beautiful goodbye, little wolf. Old Orm's soul is mine now.",
+          "mood": "grin",
+          "sfx": "laughSoft"
+        }
+      ]
+    },
+    "Ylva": {
+      "farewell": [
+        {
+          "who": "Ylva",
+          "text": "It is so quiet here. No wind, no snow... I can finally hear my own breath.",
+          "mood": "smile"
+        },
+        {
+          "who": "Wylfred",
+          "text": "Ylva... I should have let you walk away.",
+          "mood": "pained"
+        },
+        {
+          "who": "Ylva",
+          "text": "And miss the hunt? Never. Hit the mark for me, Wylfred. One last arrow.",
+          "mood": "smile"
+        },
+        {
+          "who": "Wylfred",
+          "text": "Every arrow I loose will carry you.",
+          "mood": "pained"
+        },
+        {
+          "who": "Ylva",
+          "text": "Good. Then go. I will wait where the grass is green.",
+          "mood": "smile"
+        }
+      ],
+      "hel": [
+        {
+          "who": "Hel",
+          "text": "(silently laughing) Hee hee hee... Another arrow for my quiver, Wylfred. How generous you are.",
+          "mood": "grin",
+          "sfx": "laughSoft"
+        }
+      ]
+    },
+    "Hild": {
+      "farewell": [
+        {
+          "who": "Hild",
+          "text": "Wylfred, look. There is no pain here. Is this the light I always prayed to?",
+          "mood": "smile"
+        },
+        {
+          "who": "Wylfred",
+          "text": "Hild, forgive me. I took your life for my grudge.",
+          "mood": "pained"
+        },
+        {
+          "who": "Hild",
+          "text": "You took nothing. I gave it. Promise me you will not turn bitter, for my sake.",
+          "mood": "smile"
+        },
+        {
+          "who": "Wylfred",
+          "text": "I cannot promise that. I can promise to be kind where I am able.",
+          "mood": "pained"
+        },
+        {
+          "who": "Hild",
+          "text": "That is enough. It is more than most men offer. Go gently.",
+          "mood": "smile"
+        }
+      ],
+      "hel": [
+        {
+          "who": "Hel",
+          "text": "(silently laughing) Hehehe... her light tastes so sweet. My thanks, Wylfred.",
+          "mood": "grin",
+          "sfx": "laughSoft"
+        }
+      ]
+    },
+    "Bersi": {
+      "farewell": [
+        {
+          "who": "Bersi",
+          "text": "Hah. So the afterlife is bright after all. I expected mud and a long march.",
+          "mood": "grin"
+        },
+        {
+          "who": "Wylfred",
+          "text": "You held the line for me, Bersi. Always.",
+          "mood": "pained"
+        },
+        {
+          "who": "Bersi",
+          "text": "That is what a wall is for. Do not thank it, boy. Just do not let it fall for nothing.",
+          "mood": "grin"
+        },
+        {
+          "who": "Wylfred",
+          "text": "It will not be for nothing. I swear it on my father's name.",
+          "mood": "pained"
+        },
+        {
+          "who": "Bersi",
+          "text": "Then I can rest. Stand tall, Wylfred. I will be at your back.",
+          "mood": "grin"
+        }
+      ],
+      "hel": [
+        {
+          "who": "Hel",
+          "text": "(silently laughing) Hehe... a wall, taken down for a plume. Delicious, Wylfred.",
+          "mood": "grin",
+          "sfx": "laughSoft"
+        }
+      ]
+    },
+    "Svala": {
+      "farewell": [
+        {
+          "who": "Svala",
+          "text": "The fen is gone. No water, no ravens... only light. How strange, and how kind.",
+          "mood": "grin"
+        },
+        {
+          "who": "Wylfred",
+          "text": "Svala, you owed me nothing.",
+          "mood": "pained"
+        },
+        {
+          "who": "Svala",
+          "text": "I owed the fen, and the fen sent me to you. It was a fair price, sharp wolf.",
+          "mood": "grin"
+        },
+        {
+          "who": "Wylfred",
+          "text": "I will remember your song.",
+          "mood": "pained"
+        },
+        {
+          "who": "Svala",
+          "text": "Sing it for me when you win. Now off with you.",
+          "mood": "grin"
+        }
+      ],
+      "hel": [
+        {
+          "who": "Hel",
+          "text": "(silently laughing) Hee hee hee... the fen witch will sing for me in my hall now.",
+          "mood": "grin",
+          "sfx": "laughSoft"
+        }
+      ]
+    }
   }
 }

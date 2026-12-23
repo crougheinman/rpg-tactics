@@ -79,18 +79,56 @@ function noise(t: number, dur: number, vol: number, freq: number, type: BiquadFi
   s.start(e.start);
 }
 
-let rumble: GainNode | null = null; // the plume's 5 s rumble has its own bus, so the explosion (or a skip) can cut it
-export type Sfx = 'hit' | 'chain' | 'heal' | 'rumble' | 'plume' | 'crush' | 'click' | 'death' | 'hurt';
+/** Timing of Hel's laugh: n 'ha's that speed up, the pitch arcing up and then falling away. Pure, so it can be checked. */
+export function laughBursts(n = 9) {
+  const out: { t: number; f: number; dur: number }[] = [];
+  let t = 0;
+  for (let i = 0; i < n; i++) {
+    const dur = 0.2 - 0.008 * i;
+    out.push({ t, f: 300 + 110 * Math.sin((Math.PI * i) / Math.max(1, n - 1)) - 5 * i, dur });
+    t += dur + 0.11 - 0.006 * i;
+  }
+  return out;
+}
+
+let rumble: GainNode | null = null; // the plume's 5 s rumble (and the 5 s of leaving runes) has its own bus, so the explosion, the fall or a skip can cut it
+export type Sfx = 'laugh' | 'laughSoft' | 'leave' | 'toll' | 'hit' | 'chain' | 'heal' | 'rumble' | 'plume' | 'crush' | 'click' | 'death' | 'hurt';
 export function sfx(name: Sfx, n = 0) {
   if (!ctx) return;
   const t = ctx.currentTime;
   switch (name) {
+    case 'laughSoft': // the same laugh kept behind the teeth: five short bursts, a third as loud, more breath than voice
+    case 'laugh': // Hel: a cold, rising-then-falling ha-ha-ha, each 'ha' a breathy vowel (saw through two formant filters) + a puff of noise, in the hall's reverb
+      for (const b of laughBursts(name === 'laugh' ? 9 : 5)) {
+        const loud = name === 'laugh' ? 1 : 0.3, e = envelope(t + b.t, 0.2 * loud, 0.02, b.dur, b.f, b.f * 0.8), o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(e.freq, e.start);
+        o.frequency.exponentialRampToValueAtTime(e.to!, e.end);
+        g.gain.setValueAtTime(FLOOR, e.start);
+        g.gain.linearRampToValueAtTime(e.peak, e.attackEnd);
+        g.gain.exponentialRampToValueAtTime(FLOOR, e.end);
+        for (const fr of [850, 1450]) { const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fr; bp.Q.value = 5; o.connect(bp).connect(g); }
+        g.connect(master); g.connect(verb);
+        o.start(e.start); o.stop(e.end + 0.05);
+        noise(t + b.t, b.dur * 0.6, name === 'laugh' ? 0.1 : 0.05, 3000);
+      }
+      break;
     case 'click': tone(880, t, 0.06, 'square', 0.05, master); break;
     case 'hit': noise(t, 0.12, 0.5, 1800); tone(180, t, 0.12, 'triangle', 0.3, master, { to: 60 }); break;
     case 'hurt': noise(t, 0.2, 0.4, 600, 'lowpass'); tone(120, t, 0.2, 'sawtooth', 0.15, master, { to: 50 }); break;
     case 'chain': noise(t, 0.1, 0.4, 2600); tone(midi(72 + Math.min(n, 12) * 2), t, 0.25, 'square', 0.08, master, { lp: 3000 }); break;
     case 'heal': [72, 76, 79, 84].forEach((m, i) => tone(midi(m), t + i * 0.07, 0.6, 'sine', 0.12, verb)); break;
-    case 'death': tone(220, t, 0.9, 'sawtooth', 0.12, master, { to: 40, lp: 900 }); break;
+    case 'death': rumble?.gain.setTargetAtTime(0, t, 0.3); tone(220, t, 0.9, 'sawtooth', 0.12, master, { to: 40, lp: 900 }); break;
+    case 'leave': // 5 s: thin chimes climbing out of a falling hum, as the runes leave the body
+      rumble = ctx.createGain();
+      rumble.connect(master); rumble.connect(verb);
+      tone(midi(57), t, 5.2, 'sine', 0.1, rumble, { to: midi(45), attack: 0.8 });
+      [69, 72, 76, 74, 77, 81, 79, 84, 83, 88].forEach((m, i) => tone(midi(m), t + i * 0.48, 1.4, 'sine', 0.05, rumble!, { attack: 0.03 }));
+      break;
+    case 'toll': // one low bell under the death banner
+      rumble?.gain.setTargetAtTime(0, t, 0.1);
+      [[82, 0.35], [164.8, 0.16], [196, 0.09], [330, 0.05]].forEach(([f, v]) => { tone(f, t, 2.4, 'sine', v, master); tone(f, t, 2.4, 'sine', v, verb); });
+      break;
     case 'rumble': // 5 s, rising: the ground shaking before the plume's explosion
       rumble = ctx.createGain();
       rumble.connect(master);

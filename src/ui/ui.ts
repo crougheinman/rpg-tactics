@@ -1,6 +1,7 @@
 // DOM overlay: HUD, unit panel, dialogue, screens, battle-phase panel, popups.
 import { BattlePhase, DURATION } from '../core/battle';
 import { CLASSES, ClassId, Fate, GAUGE_MAX, MAX_AP, Stage, Unit, hashStr, quotaMet, stageSin, statusTags } from '../core/game';
+import { Sfx, sfx } from '../audio';
 import { portrait } from '../render/portrait';
 
 export const $ = (id: string) => document.getElementById(id)!;
@@ -115,7 +116,7 @@ const advance = () => new Promise<void>(res => {
 });
 
 /** While talking, body.talking hides the HUD/battle/popups and dims the map (CSS) so only the dialogue box stays lit. */
-export async function dialogue(lines: { who: string; text: string; mood?: string }[]) {
+export async function dialogue(lines: { who: string; text: string; mood?: string; sfx?: Sfx }[]) {
   const d = $('dialogue'), spk = { L: $('spkL'), R: $('spkR') }, sides = ['L', 'R'] as const;
   let last: 'L' | 'R' = 'R'; // the first speaker lands on the left
   d.hidden = false;
@@ -129,6 +130,7 @@ export async function dialogue(lines: { who: string; text: string; mood?: string
     }
     if (side) last = side;
     for (const s of sides) { spk[s].hidden = !l.who || !spk[s].dataset.who; spk[s].classList.toggle('on', s === side); }
+    if (l.sfx) sfx(l.sfx); // e.g. Hel's laugh as her line appears
     (d.querySelector('.name') as HTMLElement).textContent = l.who;
     (d.querySelector('.text') as HTMLElement).innerHTML = l.who ? esc(l.text) : `<i>${esc(l.text)}</i>`;
     await advance();
