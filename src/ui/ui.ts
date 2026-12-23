@@ -6,8 +6,8 @@ import { portrait } from '../render/portrait';
 export const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
 
-const CAST: Record<string, ClassId> = { Wylfred: 'swordsman', Ylva: 'archer', Orm: 'mage', Hild: 'priest', Bersi: 'knight', Svala: 'mage' };
-const face = (name: string, cls?: ClassId, team?: Unit['team'], seed?: number) => portrait(name, cls ?? CAST[name], team, seed);
+const CAST: Record<string, ClassId> = { Wylfred: 'swordsman', Ylva: 'archer', Orm: 'mage', Hild: 'priest', Bersi: 'knight', Svala: 'mage', Gondul: 'knight' };
+export const face = (name: string, cls?: ClassId, team?: Unit['team'], seed?: number) => portrait(name, cls ?? CAST[name], team, seed);
 
 const pips = (n: number, max: number) => Array.from({ length: max }, (_, i) => `<span class="pip${i < n ? ' on' : ''}"></span>`).join('');
 const bar = (v: number, max: number, cls = '') => `<div class="bar ${cls}"><i style="transform:scaleX(${Math.max(0, Math.min(1, v / max))})"></i></div>`;

@@ -288,6 +288,8 @@ async function campaign() {
       c = load() ?? G.newCampaign();
       continue;
     }
+    const omen = scene(st.omen ?? [], c);
+    if (omen.length) await UI.screen(`<div class="omen">${UI.face('Gondul')}</div><h2>Omen</h2>${omen.map(l => `<p>${l.text}</p>`).join('')}`, [{ label: 'Onward', value: '' }]);
     if (c.stage === 1 && !c.faction) {
       const ch = story.choice;
       const f = (await UI.screen(`<h2>The Crossroads</h2><p>${ch.prompt}</p>`, ch.options.map(o => ({ label: o.label, value: o.id, sub: o.desc })))) as 'a' | 'b';

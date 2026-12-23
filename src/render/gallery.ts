@@ -53,7 +53,7 @@ export function gallery() {
     + h('Classes: ally then foe') + classes.map(c => sheet('', c, FOES.includes(c) ? 'enemy' : 'ally', hashStr(`e1${c}`)) + sheet('', c, FOES.includes(c) ? 'ally' : 'enemy', hashStr(`e2${c}`))).join('')
     + h('Variety: three seeds per class, in-game size') + (['ally', 'enemy'] as Team[]).map(t => `<div>${classes.map(c => [1, 2, 3].map(i => fig(img(frame0(c, hashStr(`v${i}${c}`), t), 1), '')).join('')).join('')}</div>`).join('')
     + h('Terrain per stage: tops at 4x, patch and sides at 3x, props 1x + 3x') + tiles
-    + h('Portraits: panel 72 / dialogue 110 / 2x') + [['Hel', 'swordsman', 'enemy'] as [string, ClassId, Team], ...NAMED].map(([n, c, t]) => face(n, c, t)).join('');
+    + h('Portraits: panel 72 / dialogue 110 / 2x') + ([['Hel', 'swordsman', 'enemy'], ['Gondul', 'knight', 'ally'], ...NAMED] as [string, ClassId, Team][]).map(([n, c, t]) => face(n, c, t)).join('');
   document.body.appendChild(el);
   // live animation loops: idle -> walk -> attack -> hit, 6 fps, reusing the cached sheets
   const seq = [0, 0, 1, 1, 0, 0, 1, 1, 2, 3, 4, 5, 2, 3, 4, 5, 6, 7, 7, 8, 9, 9];

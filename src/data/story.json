@@ -23,6 +23,23 @@
         [
           { "if": { "plume": "0" }, "who": "Hild", "text": "Then bear it sitting down. There is broth, and four bowls, and I will not carry thine to thee." },
           { "if": { "plume": ">=1" }, "who": "Hel", "text": "One. Mark how light the first one weighs, little mortal. The next weighs less." }
+        ],
+        { "who": "", "text": "The smoke parts above the ridge. A winged shape stands there with her spear at rest, looking down upon the steading as one looks upon a grave." },
+        [
+          { "if": { "plume": "0" }, "who": "Gondul", "text": "Nine winters, and the hearthstone is still black. Go home, son of this house, while thou hast hands to build with." },
+          { "if": { "plume": ">=1" }, "who": "Gondul", "text": "The name is {fallen}. I came to bear that soul up, and found the road already trodden downward." }
+        ],
+        { "who": "Wylfred", "text": "Come down, Valkyrie! Come down and answer for my father!" },
+        { "who": "", "text": "The smoke closes. Where she stood there is only a feather, white upon the ash." },
+        [
+          { "who": "Orm", "text": "I swept one like it from thy father's threshold, the morning after. I should have told thee, lad." },
+          { "who": "Hild", "text": "Orm spoke once of a white feather on thy father's threshold. He meant to tell thee, and waited too long." }
+        ]
+      ],
+      "omen": [
+        [
+          { "if": { "plume": "0" }, "who": "", "text": "That night Wylfred dreams his father's doorway, and the snow blowing in. The Valkyrie stands without, and does not knock. His father looks once toward the bed where his children sleep, takes down his sword, and goes out to her. No one drags him. Wylfred wakes with the white feather closed in his fist." },
+          { "if": { "plume": ">=1" }, "who": "", "text": "That night Wylfred dreams his father's doorway, and the snow blowing in. His father looks once toward the bed where his children sleep, and goes out to the Valkyrie. No one drags him. {fallen} sits in the place he left by the fire, and will not look up. Wylfred wakes with the white feather closed in his fist." }
         ]
       ]
     },
@@ -38,6 +55,7 @@
           { "if": { "fallen": "Ylva" }, "who": "Orm", "text": "No arrow sang ahead of us this morning, lad. I kept listening for it." },
           { "if": { "fallen": "Orm" }, "who": "Ylva", "text": "I filled Orm's bowl last night, from habit. No one would touch it." }
         ],
+        { "who": "Hel", "text": "Burn the white one, little mortal. That bird robbed my house once, and I have waited nine winters on the debt." },
         [
           { "if": { "plume": "0" }, "who": "Hel", "text": "So many sins unspent, so many throats unopened. Hasten, Wylfred. My hall is hungry." },
           { "if": { "plume": ">=1" }, "who": "Hel", "text": "I have set {fallen} at my board, and not a crumb is eaten. Send company, Wylfred. So quiet a guest shames the house." }
@@ -64,13 +82,48 @@
           { "if": { "plume": "0" }, "who": "Wylfred", "text": "Four behind me, and all four breathing. See that it stays so." },
           { "if": { "plume": "1" }, "who": "Wylfred", "text": "Looking back is what killed my mother." },
           { "if": { "plume": ">=2" }, "who": "Wylfred", "text": "Then grieve as ye walk. I have a gate to reach." }
+        ],
+        { "who": "", "text": "Across the black water the mist draws back. The Valkyrie walks among the hanged with her spear laid by, closing their eyes one by one." },
+        { "who": "Wylfred", "text": "Gondul. Take up thy spear. I would not have it said I slew thee empty-handed." },
+        [
+          { "if": { "plume": "0" }, "who": "Gondul", "text": "I have no quarrel with thee. But what is that at thy belt? I know every raven that flies, and it fell from none of mine." },
+          { "if": { "plume": ">=1" }, "who": "Gondul", "text": "What is that at thy belt? Nay, I know it. It smells of {fallen}." }
+        ],
+        [
+          { "if": { "plume": ">=2" }, "who": "Gondul", "text": "I reached for them upon the downward road, and Hel had the stronger grip. It was thou who lent it her." },
+          { "who": "Gondul", "text": "Hel gives nothing. That quill drinks a friend for every field, and when there are no friends it drinks the hand that holds it." }
+        ],
+        [
+          { "if": { "plume": ">=2" }, "who": "Wylfred", "text": "Thou didst take first. I had it all of thee." },
+          { "who": "Wylfred", "text": "Thou wouldst speak to me of cost? My mother wasted and my sister starved for what thou tookest." }
+        ],
+        [
+          { "if": { "plume": ">=2" }, "who": "Gondul", "text": "I was given a name that night, and it was not thy father's. I begin to wish I had obeyed." },
+          { "who": "Gondul", "text": "I heard them through the snow, and was forbidden to come down. The name I was given that night was not thy father's." }
+        ],
+        [
+          { "if": { "faction": "a" }, "who": "Bersi", "text": "She wears a man's brooch, Wylfred. Bronze, and mended by no smith." },
+          { "if": { "faction": "b" }, "who": "Svala", "text": "That is a man's brooch at her breast. There is no seidr on it, only wear, as from a thumb." },
+          { "who": "", "text": "Upon her breastplate the Valkyrie wears a man's brooch of bronze, its pin mended with wire." }
+        ],
+        { "who": "Wylfred", "text": "That was my father's. My sister mended the pin, and wept because it was crooked." },
+        [
+          { "if": { "plume": ">=2" }, "who": "Gondul", "text": "I keep his last words also. They were for his son, and I have looked for him across this water, and I do not see him." },
+          { "who": "Gondul", "text": "I keep his last words also. He bade me give them to his son, and never into Hel's hand. Choose which thou wilt be when thou comest to the gate." }
+        ]
+      ],
+      "omen": [
+        [
+          { "if": { "plume": "0" }, "who": "", "text": "The last night before the gate. Far off upon the bridge a light goes to and fro, like a lamp in the hand of one who waits up for a late traveller. Hel's plume lies cold in Wylfred's belt. The white feather is warm." },
+          { "if": { "plume": "1" }, "who": "", "text": "The last night before the gate. Far off upon the bridge a light goes to and fro, and stops, and a woman's voice says one name over, as if to learn it. {fallen}. The white feather has gone grey along one edge." },
+          { "if": { "plume": ">=2" }, "who": "", "text": "The last night before the gate. There is no light upon the bridge. The white feather has gone black to the quill, and Wylfred can no longer tell which of the two was Hel's." }
         ]
       ]
     },
     {
       "title": "III. Gate of Gjallar",
       "intro": [
-        { "who": "", "text": "The bridge to the hall of the slain is roofed in gold and floored with ice. Upon it waits one whose oath was turned away at the crossroads." },
+        { "who": "", "text": "The bridge to the hall of the slain is roofed in gold and floored with ice. One whose oath was refused at the crossroads bars the way, and above the gate stands Gondul, wings half spread, her spear at rest." },
         { "who": "Hel", "text": "Behold, the one thou didst not choose. They have chosen thee as foe. How the threads tangle." },
         [
           { "if": { "faction": "a", "plume": "0" }, "who": "Svala", "text": "Thou hast all thy band still, and not one sold. I begin to think I took the wrong oath." },
@@ -91,12 +144,23 @@
           { "if": { "plume": ">=1" }, "who": "Hild", "text": "Ask me for healing and I will give it. Ask me not to fear thee, and I cannot." }
         ],
         [
+          { "if": { "plume": "0" }, "who": "Gondul", "text": "Thou hast come, and no one was sold to bring thee. Turn back now, son of the steading, and I will count that the bravest thing done here." },
+          { "if": { "plume": "1" }, "who": "Gondul", "text": "I went down to Hel's door for {fallen}, and it would not open to me. I would have thee know that I went." },
+          { "if": { "plume": ">=2" }, "who": "Gondul", "text": "I kept watch upon this gate for a son, and Hel has sent me a champion. I know what that makes of me." }
+        ],
+        [
+          { "if": { "plume": "0" }, "who": "Gondul", "text": "But if thou must come through, come as thou art. I have kept his words nine winters, and can keep them an hour more." },
+          { "if": { "plume": "1" }, "who": "Gondul", "text": "Lay the black feather down, even now. It will not bring one back, but it may spare the next." },
+          { "if": { "plume": ">=2" }, "who": "Gondul", "text": "When thou sittest cold beside her, remember {fallen}. No one else in that hall will say the names." }
+        ],
+        { "who": "Hel", "text": "Hear how softly she speaks. It is how she drew thy father from his door." },
+        [
           { "if": { "plume": "0" }, "who": "Wylfred", "text": "I came for one death, and find I have four lives to mind. Stay close." },
           { "if": { "plume": ">=1" }, "who": "Wylfred", "text": "Then let the thread be cut." }
         ]
       ],
       "outro": [
-        { "who": "", "text": "The gate stands open. Beyond it, in the hush of falling ash, a winged shape lowers her spear." },
+        { "who": "", "text": "The gate stands open. Beyond it, in the hush of falling ash, the Valkyrie waits alone, and there is no host at her back." },
         [
           { "if": { "plume": "0" }, "who": "Hild", "text": "Go in, Wylfred. We will hold the door, and keep thy bowl warm." },
           { "if": { "plume": "1" }, "who": "Orm", "text": "Go on, lad. Ask her for what thou truly wantest." },
@@ -106,9 +170,19 @@
         ],
         { "if": { "plume": ">=2" }, "who": "Hel", "text": "Go in, my champion. {fallen} have kept thee a seat beside mine." },
         [
-          { "if": { "plume": "0" }, "who": "Wylfred", "text": "She does not look like a thief. Nine winters, and I never thought of that." },
-          { "if": { "plume": "1" }, "who": "Wylfred", "text": "I had nine winters of words for her. All I have left is a name. {fallen}." },
+          { "if": { "plume": "0" }, "who": "Gondul", "text": "He told me what to say to thee, and I have said it over every night since. Now I have lost the beginning." },
+          { "if": { "plume": "1" }, "who": "Gondul", "text": "Ask, Wylfred. I see it is no longer the thing thou camest for." },
+          { "if": { "plume": ">=2" }, "who": "Gondul", "text": "I had words for thee. They were for the living, and I shall have to keep them." }
+        ],
+        [
+          { "if": { "plume": "0" }, "who": "Wylfred", "text": "Nine winters I have called thee thief. Thou lookest only tired." },
+          { "if": { "plume": "1" }, "who": "Wylfred", "text": "I had nine winters of words for thee. All I have left is a name. {fallen}." },
           { "if": { "plume": ">=2" }, "who": "Wylfred", "text": "I hear them calling. Let them call." }
+        ],
+        [
+          { "if": { "plume": "0" }, "who": "", "text": "The Valkyrie looks past him, and counts four living faces at the door. Then the winged shape lowers her spear." },
+          { "if": { "plume": "1" }, "who": "", "text": "At the name the winged shape bows her head, and lowers her spear. She does not come to meet him." },
+          { "if": { "plume": ">=2" }, "who": "", "text": "The winged shape sees what is walking toward her, and lowers her spear until the point is level with his heart." }
         ]
       ]
     }
@@ -129,7 +203,7 @@
     ]
   },
   "endings": {
-    "best": { "title": "The Unbroken Oath", "text": "Wylfred faces the Valkyrie with no soul spent to Hel. She lowers her spear and speaks his father's last words, words of a man who chose to fall so his kin might live. The grudge drains from him like meltwater. Hel's plume crumbles to ash in his fist, and he walks home with the living." },
+    "best": { "title": "The Unbroken Oath", "text": "Wylfred faces the Valkyrie with no soul spent to Hel. She lays her spear upon the stone and speaks his father's last words, words of a man who chose to fall so his kin might live. The grudge drains from him like meltwater. Hel's plume crumbles to ash in his fist, and he walks home with the living." },
     "atonement": { "title": "Atonement", "text": "{fallen} was given to Hel, and that weight bends Wylfred's back. Before the Valkyrie he sets down his sword and asks not for vengeance but for the soul he traded. She cannot grant it. He spends his remaining years tending the barrows, speaking one name each dawn." },
     "dark": { "title": "Hel's Champion", "text": "Wylfred's blade finds the Valkyrie's heart, and the gate of the slain swings wide. Hel laughs, for {fallen} wait within, cold and grey and calling his name. Vengeance is his. So is the throne of ice beside the Queen." },
     "gameover": { "title": "The Thread Is Cut", "text": "Wylfred falls, and the raven-plume drifts from his hand. Somewhere in the cold, a queen sighs at a wasted toy." }

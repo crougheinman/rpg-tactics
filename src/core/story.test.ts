@@ -5,8 +5,9 @@ import { Beat, Line, fallen, fill, scene } from './story';
 
 const FACTIONS = ['a', 'b'] as const;
 const COMPANIONS = ['Ylva', 'Orm', 'Hild'], RECRUIT = { a: 'Bersi', b: 'Svala' };
+const GONDUL = ['0 outro', '1 outro', '2 intro', '2 outro']; // scenes she speaks in, whatever was sacrificed
 const scenes: [string, Beat[]][] = [
-  ...story.stages.flatMap((s, i): [string, Beat[]][] => [[`${i} intro`, s.intro], [`${i} outro`, s.outro]]),
+  ...story.stages.flatMap((s, i): [string, Beat[]][] => [[`${i} intro`, s.intro], [`${i} outro`, s.outro], ...(s.omen ? [[`${i} omen`, s.omen] as [string, Beat[]]] : [])]),
   ['recruit', story.choice.recruit],
 ];
 const all = scenes.flatMap(([at, beats]) => beats.flat().map((l: Line) => ({ at, l })));
@@ -50,7 +51,7 @@ describe('story.json', () => {
     };
     for (const { at, l } of all) {
       const msg = `${at}: ${l.text}`;
-      expect(['', 'Hel', 'Wylfred', ...names], msg).toContain(l.who);
+      expect(['', 'Hel', 'Gondul', 'Wylfred', ...names], msg).toContain(l.who);
       expect(l.text.trim(), msg).not.toBe('');
       expect(Object.keys(l).filter(k => !['who', 'text', 'if'].includes(k)), msg).toEqual([]);
       for (const [k, v] of Object.entries(l.if ?? {})) expect(ok[k]?.(v!), `${msg} [${k}]`).toBe(true);
@@ -69,7 +70,16 @@ describe('story.json', () => {
         n++;
       }
     }
-    expect(n).toBe(2 * 5 * 7 * (16 + 32)); // every fallen set, with nobody or any one of them just lost
+    expect(n).toBe(2 * 5 * scenes.length * (16 + 32)); // every fallen set, with nobody or any one of them just lost
+  });
+
+  it('Gondul answers the sacrifice count: 0, 1 and 2 never sound alike, and she names the dead', () => {
+    const says = (at: string, gone: string[]) => scene(scenes.find(([k]) => k === at)![1], camp(gone, 'a')).filter(l => l.who === 'Gondul').map(l => l.text);
+    for (const at of ['1 outro', '2 intro', '2 outro']) {
+      const [clean, one, two] = [[], ['Orm'], ['Orm', 'Ylva']].map(g => says(at, g).join(' '));
+      expect(new Set([clean, one, two]).size, at).toBe(3);
+      if (at !== '2 outro') expect([one, two].map(t => t.includes('Orm')), at).toEqual([true, true]);
+    }
   });
 
   it('every playable campaign: full scenes, only people present speak, and every line is reachable', () => {
@@ -79,8 +89,9 @@ describe('story.json', () => {
     const play = (at: string, c: Campaign, lost?: string[]) => {
       const lines = scene(scenes.find(([k]) => k === at)![1], c, lost);
       const rival = at === '2 intro' ? [c.faction === 'a' ? 'Svala' : 'Bersi'] : []; // the unchosen one bars the bridge
-      const present = ['', 'Hel', ...c.roster.map(r => r.name), ...rival];
-      expect(lines.length, at).toBeGreaterThanOrEqual(at === 'recruit' ? 1 : 2);
+      const present = ['', 'Hel', 'Gondul', ...c.roster.map(r => r.name), ...rival];
+      expect(lines.length, at).toBeGreaterThanOrEqual(at === 'recruit' || at.endsWith('omen') ? 1 : 2);
+      if (GONDUL.includes(at)) expect(lines.some(l => l.who === 'Gondul'), `Gondul in ${at}`).toBe(true);
       for (const l of lines) {
         expect(present, `${at}: ${l.text}`).toContain(l.who);
         expect(l.text, at).not.toMatch(/\{|^\W/);
@@ -99,9 +110,11 @@ describe('story.json', () => {
       play(`${c.stage} intro`, c);
       for (const victim of [null, ...c.roster.filter(r => !r.hero).map(r => r.id)]) {
         const d = structuredClone(c), s = createStage(d, d.stage);
+        expect(s.units.some(u => u.name === 'Gondul')).toBe(false); // she speaks, she never fights
         if (victim) expect(usePlume(d, s, s.units.find(u => u.id === victim)!)).toBe(true);
         const { lost } = endStage(d, s);
         play(`${d.stage - 1} outro`, d, lost);
+        if (d.stage < STAGES.length) play(`${d.stage - 1} omen`, d);
         if (d.stage === 1) { chooseFaction(d, f); play('recruit', d); }
         walk(d, f);
       }

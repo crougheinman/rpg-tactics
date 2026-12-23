@@ -10,7 +10,7 @@ import {
 
 export type Team = 'ally' | 'enemy';
 export type Pt = [number, number];
-export type Head = 'bare' | 'band' | 'helm' | 'hood' | 'circlet' | 'tiara' | 'horns' | 'crown';
+export type Head = 'bare' | 'band' | 'helm' | 'hood' | 'circlet' | 'tiara' | 'horns' | 'crown' | 'valkyrie'; // valkyrie: portrait only (Gondul is never a unit)
 
 const hex = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 export const mix = (a: string, b: string, t: number) => {
@@ -53,6 +53,7 @@ const CAST: Record<string, Partial<Look>> = {
   Bersi: { fem: false, old: false, beard: true, scar: true, mood: 0.8, skin: '#d2a283', hair: '#5a3a2c', eye: '#7a5a3a', style: 0, cloth: '#3e66c8', head: 'helm' },
   Svala: { fem: true, old: false, scar: false, mood: 0.6, skin: '#f0cfb8', hair: '#2e2a3a', eye: '#4fa6b8', style: 2, cloth: '#3e5ab8', head: 'circlet' },
   Hel: { fem: true, old: false, beard: false, scar: false, mood: 0.7, skin: '#ece6e2', hair: '#16141c', eye: '#7fe8f0', style: 1, cloth: '#1b1a24', metal: '#4a4458', trim: '#8a7fa8', accent: '#6fd6e0', head: 'crown' },
+  Gondul: { fem: true, old: false, beard: false, scar: false, mood: -0.4, skin: '#f6e6dc', hair: '#c3cde0', eye: '#d09a2c', style: 1, cloth: '#dfe4ee', metal: '#dde3ee', trim: '#d9bf7a', accent: '#a9bce6', head: 'valkyrie' },
 };
 
 export function look(name: string, cls: ClassId, team: Team, seed = hashStr(name)): Look {

@@ -40,7 +40,14 @@ export function portrait(name: string, cls: ClassId = 'swordsman', team: Team = 
   const capeCol = mix(L.accent, team === 'ally' && !hel ? '#1c2434' : '#1a1018', 0.45);
   const covered = L.head === 'helm' || L.head === 'hood';
 
-  // ---- behind the head: cape, veil, long or tied hair
+  // ---- behind the head: wings and spear, cape, veil, long or tied hair
+  if (L.head === 'valkyrie') {
+    for (const [a, b, w, bd] of [[[30, 92], [-4, 60], 7, -5], [[32, 88], [-2, 42], 7, -6], [[34, 84], [4, 24], 7, -7], [[36, 80], [15, 9], 6.5, -6],
+      [[74, 92], [104, 62], 7, 5], [[74, 88], [104, 44], 7, 6], [[72, 84], [98, 27], 7, 7]] as [Pt, Pt, number, number][]) P(strand(a, b, w, bd), grad('#a7b3cc', 'soft'), 0.6);
+    P('M85.6 106L82.8 24H85L88.6 106Z', grad('#7a5c40'), 0.6);
+    P('M83.8 1C88.6 8 89 15 85.4 24H82.6C79 15 79.4 8 83.8 1Z', grad(L.metal, 'metal'), 0.7);
+    S('M81.6 25.4L86.6 25.2', L.trim, 2.2);
+  }
   if (armored) P('M-6 106L-2 84C10 72 30 66 52 66C74 66 94 72 106 84L106 106Z', grad(capeCol, 'soft'));
   if (L.head === 'horns' && cls === 'warlock') P('M40 26C24 40 18 70 14 106H34C34 80 38 56 46 34Z', mix(L.cloth, '#000000', 0.2), 0.6, ' opacity=".85"');
   if (!covered && (L.style === 1 || hel)) {
@@ -79,6 +86,11 @@ export function portrait(name: string, cls: ClassId = 'swordsman', team: Team = 
     P('M68 72C84 74 96 82 102 94L104 106H84C82 94 76 86 68 80Z', grad(mix(L.cloth, '#1c2028', 0.35), 'soft'));
     for (const x of [22, 27, 32]) P(strand([x + 2, 72], [x - 2, 56], 2, -1), x === 27 ? L.accent : '#ece6d6', 0.5);
     o.push(`<circle cx="44" cy="86" r="2.4" fill="${L.trim}" stroke="${OUT}" stroke-width=".6"/><circle cx="44" cy="86" r="1.1" fill="${L.accent}"/>`);
+  }
+  if (L.head === 'valkyrie') { // the bronze brooch of Wylfred's father, its pin mended with wire (stage 2 dialogue points at it)
+    o.push(`<circle cx="57" cy="83.5" r="4.4" fill="none" stroke="${OUT}" stroke-width="3.6"/><circle cx="57" cy="83.5" r="4.4" fill="none" stroke="#b0703a" stroke-width="2.2"/>`);
+    S('M51 87.6L63.6 79', '#e0a868', 1.2);
+    S('M59.6 80L62 83.2M61 79.2L63.2 82.2', '#d8dce4', 0.7);
   }
   if (L.style === 3) for (let i = 0; i < 9; i++) P(`M${f(39 - i * 0.7)} ${f(54 + i * 5.6)}m-3.4 0a3.4 3.2 0 1 0 6.8 0a3.4 3.2 0 1 0-6.8 0`, grad(L.hair), 0.6);
 
@@ -162,6 +174,14 @@ export function portrait(name: string, cls: ClassId = 'swordsman', team: Team = 
       P('M37.6 46L43.6 47.6L45.4 61L39.6 58Z', grad(L.metal, 'metal'), 0.6);
       wing([40, 34], [14, 4], 4.5, -4); wing([40, 38], [10, 17], 4, -3); wing([41, 42], [12, 30], 3.4, -2);
       wing([74, 30], [92, 10], 3.2, 3); wing([75, 34], [96, 22], 2.8, 2);
+      break;
+    case 'valkyrie': // open winged helm: the dome sits on the hair, fringe and long locks stay free
+      P('M39.5 35C37.5 24 42 16 52 12.6C64 9 75.5 15 77.4 27C77.8 30 77.4 33 76.4 35.4C72 30.4 66 28 59.6 28C52 28 45 30.6 39.5 35Z', grad(L.metal, 'metal'));
+      P('M54 28.4L57.6 11L62 28.2L58.4 36Z', grad(L.trim), 0.6);
+      S('M40 35Q56 25.4 76 34.6', L.trim, 2);
+      o.push(`<circle cx="58" cy="28.8" r="1.7" fill="${L.accent}" stroke="${OUT}" stroke-width=".5"/>`);
+      wing([42, 34], [14, 1], 5, -6); wing([42, 37], [9, 12], 4.6, -5); wing([42, 40], [8, 24], 4, -4); wing([43, 43], [13, 36], 3.2, -3);
+      wing([75, 31], [93, 3], 3.8, 5); wing([76, 34], [97, 14], 3.4, 4); wing([76, 37], [96, 26], 2.8, 3);
       break;
     case 'hood':
       P('M34 76C26 56 28 30 44 16C58 6 76 10 82 26C86 38 84 52 78 62L74 56C76 46 74 34 66 27C58 22 48 24 43 31C38 40 38 56 42 72Z', grad(L.cloth));
