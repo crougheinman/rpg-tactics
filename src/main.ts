@@ -2,6 +2,7 @@
 import { initAudio, setMood, sfx, toggleMute } from './audio';
 import { BattlePhase, Hit } from './core/battle';
 import * as G from './core/game';
+import { fill, scene } from './core/story';
 import story from './data/story.json';
 import { Mark, View } from './render/scene';
 import * as UI from './ui/ui';
@@ -262,7 +263,7 @@ async function campaign() {
     UI.banner(st.title);
     if (c.stalker) UI.log("Hel's hound has caught your scent: last quota was missed.");
     await sleep(1200);
-    await UI.dialogue(st.intro);
+    await UI.dialogue(scene(st.intro, c));
     const result = new Promise<'win' | 'lose'>(r => (stageDone = r));
     UI.banner('ALLY PHASE');
     mode = 'idle';
@@ -277,7 +278,7 @@ async function campaign() {
     UI.banner('VICTORY');
     await sleep(1200);
     const r = G.endStage(c, s);
-    await UI.dialogue(st.outro);
+    await UI.dialogue(scene(st.outro, c, r.lost));
     await UI.screen(`<h2>${st.title} &mdash; cleared</h2><p>Sin offered to Hel: ${s.plumeFilled ? 'filled by the plume' : r.sin} / ${s.quota}
       ${r.met ? 'Hel is sated.' : 'Hel is not sated.'} ${c.stage >= G.STAGES.length ? '' : r.met ? 'A bone relic hardens thy band: +1 ATK, +3 HP to all.' : 'Her hound shall hunt thee in the next battle.'}</p>
       ${UI.fatesHtml(r.fates)}<small>Only the Plume costs lives: the fallen rise again for the next battle.</small>`, [{ label: 'Onward', value: '' }]);
@@ -291,27 +292,29 @@ async function campaign() {
       const ch = story.choice;
       const f = (await UI.screen(`<h2>The Crossroads</h2><p>${ch.prompt}</p>`, ch.options.map(o => ({ label: o.label, value: o.id, sub: o.desc })))) as 'a' | 'b';
       G.chooseFaction(c, f);
-      const who = G.RECRUITS[f].name;
-      await UI.dialogue([{ who, text: ch.recruitLine[f] }]);
+      await UI.dialogue(scene(ch.recruit, c));
     }
     if (c.stage >= G.STAGES.length) {
       localStorage.removeItem(SAVE);
       const e = story.endings[G.ending(c.plumeUses)];
       UI.$('hud').hidden = true;
-      await UI.screen(`<h1>${e.title}</h1><p>${e.text}</p><small>Destiny Plume used ${c.plumeUses} time(s).</small>`, [{ label: 'Return to title', value: '' }]);
+      await UI.screen(`<h1>${e.title}</h1><p>${fill(e.text, c)}</p><small>Destiny Plume used ${c.plumeUses} time(s).</small>`, [{ label: 'Return to title', value: '' }]);
       location.reload();
       return;
     }
   }
 }
 
-/** Dev-only jump: #stage=3&plume=2&faction=b starts that stage with that many plume uses (relics assumed earned). */
+/** Dev-only jump: #stage=3&plume=2&faction=b starts that stage with that many plume uses (relics assumed earned).
+ *  The first `plume` companions are gone; &fallen=hild,svala names them instead. */
 function devCampaign(): G.Campaign | null {
   if (!import.meta.env.DEV || !location.hash) return null;
   const q = new URLSearchParams(location.hash.slice(1)), n = Math.min(3, Math.max(1, Number(q.get('stage') ?? 1))) - 1;
   const d = G.newCampaign();
   if (n > 0) G.chooseFaction(d, q.get('faction') === 'b' ? 'b' : 'a');
-  Object.assign(d, { stage: n, relics: n, plumeUses: Number(q.get('plume') ?? 0) });
+  const mates = d.roster.filter(r => !r.hero).map(r => r.id), plume = Number(q.get('plume') ?? 0);
+  const gone = q.get('fallen')?.split(',').filter(id => mates.includes(id));
+  Object.assign(d, { stage: n, relics: n, plumeUses: gone?.length ?? plume, roster: d.roster.filter(r => !(gone ?? mates.slice(0, plume)).includes(r.id)) });
   return d;
 }
 

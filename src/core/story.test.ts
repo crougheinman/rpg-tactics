@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import story from '../data/story.json';
+import { Campaign, STAGES, chooseFaction, createStage, endStage, ending, newCampaign, usePlume } from './game';
+import { Beat, Line, fallen, fill, scene } from './story';
+
+const FACTIONS = ['a', 'b'] as const;
+const COMPANIONS = ['Ylva', 'Orm', 'Hild'], RECRUIT = { a: 'Bersi', b: 'Svala' };
+const scenes: [string, Beat[]][] = [
+  ...story.stages.flatMap((s, i): [string, Beat[]][] => [[`${i} intro`, s.intro], [`${i} outro`, s.outro]]),
+  ['recruit', story.choice.recruit],
+];
+const all = scenes.flatMap(([at, beats]) => beats.flat().map((l: Line) => ({ at, l })));
+
+/** Campaign with these companions already given to the Plume. */
+const camp = (gone: string[] = [], faction: 'a' | 'b' | null = null, plumeUses = gone.length): Campaign => {
+  const c = newCampaign();
+  if (faction) chooseFaction(c, faction);
+  c.roster = c.roster.filter(r => !gone.includes(r.name));
+  return { ...c, plumeUses };
+};
+
+describe('scene', () => {
+  const said = (l: Partial<Line>, c: Campaign, lost?: string[]) => scene([{ who: '', text: 'x', ...l }], c, lost).length === 1;
+  it('checks each condition, and all of them together', () => {
+    const c = camp(['Ylva', 'Orm'], 'a');
+    expect(['0', '1', '2', '>=1', '>=2', '>=3'].filter(plume => said({ if: { plume } }, c))).toEqual(['2', '>=1', '>=2']);
+    expect([said({ if: { fallen: 'Orm' } }, c), said({ if: { fallen: 'Hild' } }, c)]).toEqual([true, false]);
+    expect([said({ if: { lost: 'Orm' } }, c, ['Orm']), said({ if: { lost: 'Ylva' } }, c, ['Orm']), said({ if: { lost: 'Orm' } }, c)]).toEqual([true, false, false]);
+    expect([said({ if: { faction: 'a' } }, c), said({ if: { faction: 'b' } }, c)]).toEqual([true, false]);
+    expect(said({ if: { faction: 'a', plume: '0' } }, c)).toBe(false);
+  });
+  it('silences the dead and falls through to the next alternative', () => {
+    const beats = [[{ who: 'Hild', text: 'h' }, { who: 'Ylva', text: 'y' }], { who: 'Hild', text: 'again' }];
+    expect(scene(beats, camp()).map(l => l.text)).toEqual(['h', 'again']);
+    expect(scene(beats, camp(['Hild'])).map(l => l.text)).toEqual(['y']);
+  });
+  it('derives the fallen from the roster (so old saves work) and names them', () => {
+    const save = JSON.parse(JSON.stringify(camp(['Ylva', 'Bersi'], 'a'))) as Campaign;
+    expect(fallen(save)).toEqual(['Ylva', 'Bersi']);
+    expect(fallen(camp())).toEqual([]);
+    expect([['Orm'], ['Orm', 'Ylva'], ['Ylva', 'Orm', 'Hild']].map(g => fill('{fallen}.', camp(g)))).toEqual(['Orm.', 'Ylva and Orm.', 'Ylva, Orm and Hild.']);
+  });
+});
+
+describe('story.json', () => {
+  it('every line is well-formed', () => {
+    const names = [...COMPANIONS, 'Bersi', 'Svala'];
+    const ok: Record<string, (v: string) => boolean> = {
+      plume: v => /^(>=)?\d$/.test(v), fallen: v => names.includes(v), lost: v => names.includes(v), faction: v => v === 'a' || v === 'b',
+    };
+    for (const { at, l } of all) {
+      const msg = `${at}: ${l.text}`;
+      expect(['', 'Hel', 'Wylfred', ...names], msg).toContain(l.who);
+      expect(l.text.trim(), msg).not.toBe('');
+      expect(Object.keys(l).filter(k => !['who', 'text', 'if'].includes(k)), msg).toEqual([]);
+      for (const [k, v] of Object.entries(l.if ?? {})) expect(ok[k]?.(v!), `${msg} [${k}]`).toBe(true);
+    }
+  });
+
+  it('no dead speaker and no empty scene for any stage x plume count x fallen set x faction', () => {
+    let n = 0;
+    for (const f of FACTIONS) for (let bits = 0; bits < 16; bits++) for (let plume = 0; plume <= 4; plume++) for (const [at, beats] of scenes) {
+      const gone = [...COMPANIONS, RECRUIT[f]].filter((_, i) => bits >> i & 1);
+      for (const lost of [[], ...gone.map(g => [g])]) {
+        const lines = scene(beats, camp(gone, f, plume), lost);
+        const allDead = gone.length === 4 && at === 'recruit'; // that scene has only the recruit in it
+        if (!allDead && !(at === 'recruit' && gone.includes(RECRUIT[f]))) expect(lines.length, `${at} ${f} ${gone} x${plume}`).toBeGreaterThan(0);
+        expect(lines.filter(l => gone.includes(l.who)), `${at} ${f} ${gone} x${plume}`).toEqual([]);
+        n++;
+      }
+    }
+    expect(n).toBe(2 * 5 * 7 * (16 + 32)); // every fallen set, with nobody or any one of them just lost
+  });
+
+  it('every playable campaign: full scenes, only people present speak, and every line is reachable', () => {
+    const heard = new Set<string>(), raw = (l: { who: string; text: string }, c: Campaign) =>
+      all.filter(a => a.l.who === l.who && fill(a.l.text, c) === l.text).forEach(a => heard.add(a.l.text));
+    let paths = 0;
+    const play = (at: string, c: Campaign, lost?: string[]) => {
+      const lines = scene(scenes.find(([k]) => k === at)![1], c, lost);
+      const rival = at === '2 intro' ? [c.faction === 'a' ? 'Svala' : 'Bersi'] : []; // the unchosen one bars the bridge
+      const present = ['', 'Hel', ...c.roster.map(r => r.name), ...rival];
+      expect(lines.length, at).toBeGreaterThanOrEqual(at === 'recruit' ? 1 : 2);
+      for (const l of lines) {
+        expect(present, `${at}: ${l.text}`).toContain(l.who);
+        expect(l.text, at).not.toMatch(/\{|^\W/);
+        raw(l, c);
+      }
+    };
+    const walk = (c: Campaign, f: 'a' | 'b') => {
+      if (c.stage >= STAGES.length) {
+        paths++;
+        const e = ending(c.plumeUses), text = fill(story.endings[e].text, c);
+        expect(e).not.toBe('gameover');
+        for (const name of fallen(c)) expect(text).toContain(name);
+        expect(text).not.toContain('{');
+        return;
+      }
+      play(`${c.stage} intro`, c);
+      for (const victim of [null, ...c.roster.filter(r => !r.hero).map(r => r.id)]) {
+        const d = structuredClone(c), s = createStage(d, d.stage);
+        if (victim) expect(usePlume(d, s, s.units.find(u => u.id === victim)!)).toBe(true);
+        const { lost } = endStage(d, s);
+        play(`${d.stage - 1} outro`, d, lost);
+        if (d.stage === 1) { chooseFaction(d, f); play('recruit', d); }
+        walk(d, f);
+      }
+    };
+    for (const f of FACTIONS) walk(newCampaign(), f);
+    expect(paths).toBe(2 * 60); // per faction: 1 clean run, 11 with one sacrifice, 9+9+12 with two, 3*3*2 with three
+    expect(all.map(a => a.l.text).filter(t => !heard.has(t))).toEqual([]);
+  });
+});

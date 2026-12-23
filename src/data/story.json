@@ -10,31 +10,106 @@
         { "who": "Ylva", "text": "Draugr upon the ridge, Wylfred. The dead walk where thy father's hall once stood." }
       ],
       "outro": [
-        { "who": "Orm", "text": "The barrow-dead lie still again. Yet I mislike the smell of that feather in thy belt, lad." },
-        { "who": "Wylfred", "text": "Keep thy counsel, old man. It is mine to bear." }
+        [
+          { "if": { "plume": "0" }, "who": "Orm", "text": "The barrow-dead lie still again. Yet I mislike the smell of that feather in thy belt, lad." },
+          { "if": { "lost": "Ylva" }, "who": "Hild", "text": "Ylva's bow lies there still strung, and no hand to loose it. What hast thou done, Wylfred?" },
+          { "if": { "lost": "Orm" }, "who": "Ylva", "text": "Orm called thee lad. Who is left to call thee so now?" },
+          { "if": { "lost": "Hild" }, "who": "Orm", "text": "Hild bound every wound we ever bore, lad. There was no one to bind hers." }
+        ],
+        [
+          { "if": { "plume": "0" }, "who": "Wylfred", "text": "Keep thy counsel, old man. It is mine to bear." },
+          { "if": { "plume": ">=1" }, "who": "Wylfred", "text": "I did not think it would be so quick." }
+        ],
+        [
+          { "if": { "plume": "0" }, "who": "Hild", "text": "Then bear it sitting down. There is broth, and four bowls, and I will not carry thine to thee." },
+          { "if": { "plume": ">=1" }, "who": "Hel", "text": "One. Mark how light the first one weighs, little mortal. The next weighs less." }
+        ]
       ]
     },
     {
       "title": "II. Fen of the Hanged",
       "intro": [
-        { "who": "Hild", "text": "Here the jarl hanged his debtors, and the fen keeps them still. Walk soft." },
-        { "who": "Hel", "text": "So many sins unspent, so many throats unopened. Hasten, Wylfred. My hall is hungry." },
-        { "who": "Wylfred", "text": "Forward. Whoever bars the road to the Valkyrie bars it with his life." }
+        [
+          { "who": "Hild", "text": "Here the jarl hanged his debtors, and the fen keeps them still. Walk soft." },
+          { "who": "Ylva", "text": "Here the jarl hanged his debtors. Hild would have had a prayer for them. I have only arrows." }
+        ],
+        [
+          { "if": { "plume": "0" }, "who": "Orm", "text": "Five at the fire last night, and I heard Wylfred laugh. I have marked the day." },
+          { "if": { "fallen": "Ylva" }, "who": "Orm", "text": "No arrow sang ahead of us this morning, lad. I kept listening for it." },
+          { "if": { "fallen": "Orm" }, "who": "Ylva", "text": "I filled Orm's bowl last night, from habit. No one would touch it." }
+        ],
+        [
+          { "if": { "plume": "0" }, "who": "Hel", "text": "So many sins unspent, so many throats unopened. Hasten, Wylfred. My hall is hungry." },
+          { "if": { "plume": ">=1" }, "who": "Hel", "text": "I have set {fallen} at my board, and not a crumb is eaten. Send company, Wylfred. So quiet a guest shames the house." }
+        ],
+        [
+          { "if": { "plume": "0" }, "who": "Wylfred", "text": "Forward. Whoever bars the road to the Valkyrie bars it with his life." },
+          { "if": { "plume": ">=1" }, "who": "Wylfred", "text": "Do not speak that name to me. Forward." }
+        ]
       ],
       "outro": [
-        { "who": "Ylva", "text": "Thou didst not look back once, Wylfred. Not at the dead, not at us." },
-        { "who": "Wylfred", "text": "Looking back is what killed my mother." }
+        [
+          { "if": { "plume": "0" }, "who": "Ylva", "text": "Thou didst look back, Wylfred. Twice, in the reeds, to count us. I saw." },
+          { "if": { "plume": "1", "lost": "Ylva" }, "who": "Orm", "text": "Ylva ever walked ahead to see what waited. Now she knows, and cannot tell us." },
+          { "if": { "plume": "1", "lost": "Orm" }, "who": "Ylva", "text": "Orm warned thee of that feather, and he is the one it took. Didst thou choose him for that?" },
+          { "if": { "plume": "1", "lost": "Hild" }, "who": "Ylva", "text": "Hild blessed my arrows this morning. She did not know what else the day would want of her." },
+          { "if": { "plume": "1", "lost": "Bersi" }, "who": "Hild", "text": "Bersi asked only that thy cause stay honest. He held the line for it, and thou wert the breach." },
+          { "if": { "plume": "1", "lost": "Svala" }, "who": "Orm", "text": "Svala came to warm her hands at thy grudge, lad. It was not her hands thou gavest it." },
+          { "if": { "plume": ">=2" }, "who": "Hild", "text": "{fallen}. I say the names at dusk now, so that someone does." },
+          { "if": { "plume": ">=2" }, "who": "Orm", "text": "Two gone, and I the oldest still walking. That is ill arithmetic, lad." },
+          { "if": { "fallen": "Ylva" }, "who": "Orm", "text": "No one was given this day. Ylva would have had a sharp word for thee, and a smile behind it." },
+          { "who": "Ylva", "text": "Thou didst not look back once, Wylfred. Not at the dead, not at us." }
+        ],
+        [
+          { "if": { "plume": "0" }, "who": "Wylfred", "text": "Four behind me, and all four breathing. See that it stays so." },
+          { "if": { "plume": "1" }, "who": "Wylfred", "text": "Looking back is what killed my mother." },
+          { "if": { "plume": ">=2" }, "who": "Wylfred", "text": "Then grieve as ye walk. I have a gate to reach." }
+        ]
       ]
     },
     {
       "title": "III. Gate of Gjallar",
       "intro": [
-        { "who": "", "text": "The bridge to the hall of the slain is roofed in gold and floored with ice. Upon it waits one who once marched beside you." },
+        { "who": "", "text": "The bridge to the hall of the slain is roofed in gold and floored with ice. Upon it waits one whose oath was turned away at the crossroads." },
         { "who": "Hel", "text": "Behold, the one thou didst not choose. They have chosen thee as foe. How the threads tangle." },
-        { "who": "Wylfred", "text": "Then let the thread be cut." }
+        [
+          { "if": { "faction": "a", "plume": "0" }, "who": "Svala", "text": "Thou hast all thy band still, and not one sold. I begin to think I took the wrong oath." },
+          { "if": { "faction": "a" }, "who": "Svala", "text": "I hear thy dead behind the gate, Wylfred. They know thy step, and they do not call it welcome." },
+          { "if": { "faction": "b", "plume": "0" }, "who": "Bersi", "text": "Thou hast kept thy people whole. I am sorry, then, that I swore to hold this bridge." },
+          { "if": { "faction": "b" }, "who": "Bersi", "text": "I offered thee my shield once. I see now what becomes of shields in thy keeping." }
+        ],
+        [
+          { "if": { "plume": "0" }, "who": "Hel", "text": "Two fields won, and my feather still clean. Thou art the dullest bargain I ever struck." },
+          { "if": { "plume": "1" }, "who": "Hel", "text": "Only one, and still thou mournest. Give me another and the mourning stops. That much I can promise." },
+          { "if": { "plume": ">=2" }, "who": "Hel", "text": "The gate knows thee already, sweet Wylfred. Thine own friends hold it open from within." }
+        ],
+        [
+          { "if": { "plume": "0" }, "who": "Ylva", "text": "Whatever waits in there, thou goest to it with all of us. Let Hel chew on that." },
+          { "if": { "faction": "a", "plume": ">=1" }, "who": "Bersi", "text": "I stand with thee this last time, Wylfred, but not for thee. For {fallen}." },
+          { "if": { "faction": "b", "plume": ">=1" }, "who": "Svala", "text": "Thy grudge has eaten {fallen}, and still it asks what is for supper. I stand well back from it now." },
+          { "if": { "plume": ">=1" }, "who": "Ylva", "text": "I sleep with my boots on now. It is not for fear of the draugr." },
+          { "if": { "plume": ">=1" }, "who": "Hild", "text": "Ask me for healing and I will give it. Ask me not to fear thee, and I cannot." }
+        ],
+        [
+          { "if": { "plume": "0" }, "who": "Wylfred", "text": "I came for one death, and find I have four lives to mind. Stay close." },
+          { "if": { "plume": ">=1" }, "who": "Wylfred", "text": "Then let the thread be cut." }
+        ]
       ],
       "outro": [
-        { "who": "", "text": "The gate stands open. Beyond it, in the hush of falling ash, a winged shape lowers her spear." }
+        { "who": "", "text": "The gate stands open. Beyond it, in the hush of falling ash, a winged shape lowers her spear." },
+        [
+          { "if": { "plume": "0" }, "who": "Hild", "text": "Go in, Wylfred. We will hold the door, and keep thy bowl warm." },
+          { "if": { "plume": "1" }, "who": "Orm", "text": "Go on, lad. Ask her for what thou truly wantest." },
+          { "if": { "plume": "1" }, "who": "Ylva", "text": "Lay the sword down before thou speakest to her. Orm would have said it better." },
+          { "if": { "plume": ">=2" }, "who": "Ylva", "text": "I go no farther. If I leave this place, it will not be at thy back." },
+          { "if": { "plume": ">=2" }, "who": "", "text": "Wylfred looks behind him, once. What is left of his band has stopped at the threshold." }
+        ],
+        { "if": { "plume": ">=2" }, "who": "Hel", "text": "Go in, my champion. {fallen} have kept thee a seat beside mine." },
+        [
+          { "if": { "plume": "0" }, "who": "Wylfred", "text": "She does not look like a thief. Nine winters, and I never thought of that." },
+          { "if": { "plume": "1" }, "who": "Wylfred", "text": "I had nine winters of words for her. All I have left is a name. {fallen}." },
+          { "if": { "plume": ">=2" }, "who": "Wylfred", "text": "I hear them calling. Let them call." }
+        ]
       ]
     }
   ],
@@ -44,12 +119,19 @@
       { "id": "a", "label": "The Ashen Shields", "desc": "Bersi, a stubborn knight who holds the line like a mountain." },
       { "id": "b", "label": "The Fen Ravens", "desc": "Svala, a seidr-woman whose spells burn with borrowed fury." }
     ],
-    "recruitLine": { "a": "My shield is thine, Wylfred, so long as thy cause stays honest.", "b": "Thy grudge burns bright. I shall warm my hands upon it." }
+    "recruit": [
+      [
+        { "if": { "faction": "a", "plume": "0" }, "who": "Bersi", "text": "My shield is thine, Wylfred, so long as thy cause stays honest." },
+        { "if": { "faction": "a" }, "who": "Bersi", "text": "I know whose soul bought thy last field. My shield is thine, Wylfred, but mine eye is on thy hand." },
+        { "if": { "faction": "b", "plume": "0" }, "who": "Svala", "text": "Thy grudge burns bright. I shall warm my hands upon it." },
+        { "if": { "faction": "b" }, "who": "Svala", "text": "There is an empty place at thy fire, and it is still warm. I shall sit there, and watch that feather." }
+      ]
+    ]
   },
   "endings": {
     "best": { "title": "The Unbroken Oath", "text": "Wylfred faces the Valkyrie with no soul spent to Hel. She lowers her spear and speaks his father's last words, words of a man who chose to fall so his kin might live. The grudge drains from him like meltwater. Hel's plume crumbles to ash in his fist, and he walks home with the living." },
-    "atonement": { "title": "Atonement", "text": "One friend was given to Hel, and that weight bends Wylfred's back. Before the Valkyrie he sets down his sword and asks not for vengeance but for the soul he traded. She cannot grant it. He spends his remaining years tending the barrows, speaking a name each dawn." },
-    "dark": { "title": "Hel's Champion", "text": "Wylfred's blade finds the Valkyrie's heart, and the gate of the slain swings wide. Hel laughs, for every friend he fed her waits within, cold and grey and calling his name. Vengeance is his. So is the throne of ice beside the Queen." },
+    "atonement": { "title": "Atonement", "text": "{fallen} was given to Hel, and that weight bends Wylfred's back. Before the Valkyrie he sets down his sword and asks not for vengeance but for the soul he traded. She cannot grant it. He spends his remaining years tending the barrows, speaking one name each dawn." },
+    "dark": { "title": "Hel's Champion", "text": "Wylfred's blade finds the Valkyrie's heart, and the gate of the slain swings wide. Hel laughs, for {fallen} wait within, cold and grey and calling his name. Vengeance is his. So is the throne of ice beside the Queen." },
     "gameover": { "title": "The Thread Is Cut", "text": "Wylfred falls, and the raven-plume drifts from his hand. Somewhere in the cold, a queen sighs at a wasted toy." }
   },
   "defeat": "Wylfred has fallen. Hel's laughter echoes in the fog..."

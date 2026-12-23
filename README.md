@@ -46,6 +46,7 @@ npm run build    # tsc --noEmit && vite build
 - **Only the Plume costs lives:** allies knocked out in battle recover for the next stage; a Plume-bound ally is gone for good.
   The stage-end summary lists each ally as Unharmed / Fallen, recovered / Plume-sacrificed.
 - Endings by total plume uses (0 best / 1 atonement / 2+ dark; protagonist death or 4+ = game over → reload stage).
+- Dialogue and endings react to who was sacrificed and how often (`src/core/story.ts`).
 - Faction choice after stage 1; the unchosen recruit fights you in stage 3.
 - localStorage save at every stage start, Continue on the title screen.
 - Code layout: `src/core` (pure logic, tested), `src/render` (Three.js + canvas/SVG art), `src/ui`, `src/audio.ts`, `src/main.ts`, `src/data/story.json`.
@@ -65,4 +66,4 @@ Chained campaign without Plume (missed quotas bring the hound): 91 / 49 / 25.
 
 ## Dev hooks (`npm run dev` only)
 
-`#stage=3&plume=2&faction=b` jumps to a stage; `__dev.win()` / `__dev.lose()` in the console end the current stage.
+`#stage=3&plume=2&faction=b` jumps to a stage (`&fallen=hild,svala` picks who was sacrificed); `__dev.win()` / `__dev.lose()` in the console end the current stage.
