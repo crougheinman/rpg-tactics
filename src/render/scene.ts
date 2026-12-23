@@ -316,11 +316,11 @@ export class View {
     // Decoration only: never picked, never blocking (and see-through when someone stands on the tile).
     const away = [...units.map(u => [u.x, u.y]), ...ALLY_SPAWN, ...ENEMY_SPAWN], placed: number[][] = [], kinds = STAGE_PROPS[stage] ?? [];
     const order = [...Array(n).keys()].sort((a, b) => hashStr(`${seed}p${a}`) - hashStr(`${seed}p${b}`));
-    const perch = gondulTile(stage, grid);
+    const perch = gondulTile(stage, grid), her = gondulSheet();
     this.gondul = null;
     this.drop = 0;
-    if (perch !== null) {
-      const tex = pixelTex(gondulSheet().canvas), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.3 }));
+    if (perch !== null && her) {
+      const tex = pixelTex(her.canvas), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.3 }));
       s.scale.set(GW * PX, GH * PX, 1);
       this.world.add(s);
       this.gondul = { s, tex, tile: perch, hover: { row: 'idle', f: 0, low: false } };

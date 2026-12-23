@@ -69,36 +69,42 @@ const W = 64, O = 16; // working canvas (room for swings and falls), the still's
 const R = Math.round;
 type Img = Int16Array;
 
-/** Pure: the 6 x ANIM_LEN frames (ANIM order) of the painted figure over the still's own palette, shifted by (dx, dy) onto the sprite anchor. */
-export function paintedFrames(still: Ix, spec: PaintedSpec, dx = 0, dy = 0): Ix[] {
-  const N = still.w, ink = (k: string) => still.px[spec.inks[k][1] * N + spec.inks[k][0]], parts: Record<string, Px[]> = {}, BLACK = ink('K'), blacks = (spec.blacks ?? ['K']).map(ink);
-  spec.mask.forEach((row, y) => [...row].forEach((k, x) => { if (k !== '.' && still.px[y * N + x] >= 0) (parts[k] ??= []).push([x, y, still.px[y * N + x]]); }));
-  for (const [k, [y0, x0, rows]] of Object.entries(spec.patch)) rows.forEach((row, j) => [...row].forEach((c, i) => {
-    if (c !== '.' && spec.mask[y0 + j][x0 + i] !== k) (parts[k] ??= []).push([x0 + i, y0 + j, ink(c)]);
+/** The parts a mask cuts a still into (with what they hide), and the pens that put them on a w x h canvas with the still's origin at (ox, oy). begin(): a new, empty frame. `reach`: how far a bar can go. */
+export function pens(still: Ix, { mask, inks, patch }: Pick<PaintedSpec, 'mask' | 'inks' | 'patch'>, w = W, h = W, ox = O, oy = O, reach = 17) {
+  const N = still.w, ink = (k: string) => still.px[inks[k][1] * N + inks[k][0]], parts: Record<string, Px[]> = {}, BLACK = ink('K');
+  mask.forEach((row, y) => [...row].forEach((k, x) => { if (k !== '.' && still.px[y * N + x] >= 0) (parts[k] ??= []).push([x, y, still.px[y * N + x]]); }));
+  for (const [k, [y0, x0, rows]] of Object.entries(patch)) rows.forEach((row, j) => [...row].forEach((c, i) => {
+    if (c !== '.' && mask[y0 + j][x0 + i] !== k) (parts[k] ??= []).push([x0 + i, y0 + j, ink(c)]);
   }));
 
   let img: Img;
-  const set: Kit['set'] = (x, y, c) => { x += O; y += O; if (x >= 0 && y >= 0 && x < W && y < W) img[y * W + x] = c; };
-  const stamp: Kit['stamp'] = (k, ox, oy, at = () => [0, 0]) => {
-    const px = (parts[k] ?? []).map(([x, y, c]): Px => { const [sx, sy] = at(x, y); return [x + ox + R(sx), y + oy + R(sy), c]; }), on = new Set(px.map(([x, y]) => y * W + x));
+  const begin = () => (img = new Int16Array(w * h).fill(-1));
+  const set: Kit['set'] = (x, y, c) => { x += ox; y += oy; if (x >= 0 && y >= 0 && x < w && y < h) img[y * w + x] = c; };
+  const stamp: Kit['stamp'] = (k, dx, dy, at = () => [0, 0]) => {
+    const px = (parts[k] ?? []).map(([x, y, c]): Px => { const [sx, sy] = at(x, y); return [x + dx + R(sx), y + dy + R(sy), c]; }), on = new Set(px.map(([x, y]) => y * W + x));
     for (const [x, y, c] of px) if (!on.has((y + 1) * W + x) && on.has((y + 2) * W + x)) set(x, y + 1, c);
     for (const [x, y, c] of px) set(x, y, c);
   };
   const solid: Kit['solid'] = px => { for (const [x, y] of px) for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) set(x + i, y + j, BLACK); for (const [x, y, c] of px) set(x, y, c); };
   const bar: Kit['bar'] = (o, a, tex) => {
     const out: Px[] = [], c = Math.cos(a), s = Math.sin(a);
-    for (let y = Math.floor(o[1]) - 17; y <= o[1] + 18; y++) for (let x = Math.floor(o[0]) - 17; x <= o[0] + 18; x++) {
+    for (let y = Math.floor(o[1]) - reach; y <= o[1] + reach + 1; y++) for (let x = Math.floor(o[0]) - reach; x <= o[0] + reach + 1; x++) {
       const t = tex((x - o[0]) * c + (y - o[1]) * s, (y - o[1]) * c - (x - o[0]) * s);
       if (t >= 0) out.push([x, y, t]);
     }
     return out;
   };
+  return { parts, begin, ink, set, stamp, solid, bar };
+}
+
+/** Pure: the 6 x ANIM_LEN frames (ANIM order) of the painted figure over the still's own palette, shifted by (dx, dy) onto the sprite anchor. */
+export function paintedFrames(still: Ix, spec: PaintedSpec, dx = 0, dy = 0): Ix[] {
+  const N = still.w, { parts, begin, ink, set, stamp, solid, bar } = pens(still, spec), blacks = (spec.blacks ?? ['K']).map(ink);
   const { hip, boot, kneel } = spec.legs;
   const leg = (k: 'L' | 'R', [fx, lift]: Pt, x0: number) => stamp(k, 0, 0, (_, y) => [x0 + (R(fx) - x0) * Math.min(1, Math.max(0, (y - hip) / (boot - hip))), y >= boot ? -R(lift) : 0]);
 
   const draw = (p: Rig): Img => {
-    img = new Int16Array(W * W).fill(-1);
-    const X = R(p.lean), Y = R(p.bob), cy = Y + R(p.br);
+    const img = begin(), X = R(p.lean), Y = R(p.bob), cy = Y + R(p.br);
     const legs = () => {
       leg('R', p.ff, X * 0.5);
       if (p.kneel > 0.5 && p.rot < 0.15) parts.L?.forEach(([x, y, c]) => set(kneel[0] - y + R(p.nf[0]), kneel[1] + x, c)); // a quarter turn, shin and boot on the ground behind the knee

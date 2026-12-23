@@ -1,211 +1,199 @@
-// Gondul's field sprite: the Valkyrie who hovers over the Gate of Gjallar in stage 3. Scenery, never a unit. Painted with the direct pixel painter of art.ts
-// (materials, parts in z-order, ink on the silhouette), but on her own 64 x 56 frame: a pair of feathered wings and a long spear do not fit the units' 32 x 32
-// grid. Her soles never touch the ground: every row hovers. Pure except gondulSheet().
+// Gondul's field sprite: the Valkyrie who hovers over the Gate of Gjallar in stage 3. Scenery, never a unit. A painted 48 x 48 still (public/sprites/gondul.png,
+// PixelLab, facing left toward the party) cut into parts and animated from its own pixels like the units' stills (painted/engine.ts, whose pens draw it), but on
+// her own frame size: wings and a long spear do not fit the units' 32 x 32 grid. All coordinates are the still's, nothing is mirrored. Her soles never touch the
+// ground: every row hovers. Pure except gondulSheet() and preloadGondul().
 import { ALLY_SPAWN, ENEMY_SPAWN, Grid, idx, pathDist } from '../core/game';
-import { ACC, CLOTH, GLOW, HAIR, INKM, LEATH, METAL, Ramp, SKIN, TRIM, UNDER, WHT, BONE, at, begin, inkInside, part, put, resolve, seg, stamp, thick } from './art';
+import { loadStill, stillOf } from './art';
 import { ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, EIN, ELIN, EOUT, Key, Pt, frames30, smooth, track } from './keys';
-import { DARK, INK, MASTER_RGB, blit, cleanup, despeckle, flipX, outline, remap } from './pixel';
+import { PaintedSpec, Px, pens } from './painted/engine';
+import { Ix, RGB, blit } from './pixel';
 
-export const GW = 64, GH = 56;
+export const GONDUL_PNG = 'sprites/gondul.png', G_STILL = 48;
+export const GW = 70, GH = 58;
 /** The units' six rows plus the idle hover with the spear lowered (what the stage 3 outro holds). */
 export const G_ROWS = [...ANIM_ROWS, 'lowered'] as const;
 export const G_FRAMES = G_ROWS.length * ANIM_LEN;
-const GX = 31, GROUND = 53; // body centre column; the row of the ground beneath her (the shadow's)
-/** Sprite anchor, as SPRITE_FOOT / FOOT_X of the units: the spot on the ground she floats over. */
-export const G_ANCHOR: Pt = [(GX + 0.5) / GW, (GH - GROUND) / GH];
-
-/** Pixels from that spot to the tip of her wings in the idle hover. */
-export const G_TOP = 48;
+/** Where the still's origin sits in the frame at the bottom of the hover (room for the lowered spear on the left, the spread wing on the right, the rise above). */
+export const G_ORIGIN: Pt = [14, 6];
+const GX = 38, GROUND = 55; // body centre column; the row of the ground beneath her (the shadow's)
+/** Sprite anchor, as SPRITE_FOOT / FOOT_X of the units (x for a figure facing right; hers is 1 - x): the spot on the ground she floats over. */
+export const G_ANCHOR: Pt = [1 - (GX + 0.5) / GW, (GH - GROUND) / GH];
+/** Pixels from that spot to the tip of her spear at the top of the idle hover. */
+export const G_TOP = 50;
 
 export interface GPose {
-  lift: number; lean: number; hd: number; // px above the lowest hover, body shift (+ forward), extra head drop
-  wing: number; fold: number; // wing beat (-1 swept down .. 1 raised), 0 spread .. 1 folded in
-  hand: Pt; off: Pt; spear: number; // spear hand and free hand from the chest, spear angle (0 = level forward, + = down)
-  sway: number; legs: number; fx: number; face: number; // hair / hem drift, shins trailing back, glint on the point, 0 calm / 1 shout / 2 shut
-}
-const R = Math.round, D = Math.PI / 180, add = (a: Pt, dx: number, dy: number): Pt => [a[0] + dx, a[1] + dy];
-
-const RAMPS: Ramp[] = []; // neutral on purpose: white and silver with gold, neither ally blue / teal nor foe crimson
-RAMPS[INKM] = [INK, INK, INK]; RAMPS[SKIN] = [15, 15, 16]; RAMPS[HAIR] = [36, 10, 9]; RAMPS[CLOTH] = [7, 6, 5]; RAMPS[METAL] = [36, 10, 9]; RAMPS[TRIM] = [22, 22, 21];
-RAMPS[WHT] = [7, 7, 36]; RAMPS[ACC] = [7, 36, 36]; RAMPS[BONE] = [36, 36, 10]; RAMPS[LEATH] = [21, 20, 20]; RAMPS[UNDER] = [10, 9, 8]; RAMPS[GLOW] = [7, 7, 7];
-/** Contours: white feathers part in steel, not in the gown's parchment. */
-const LINE = DARK.map((d, i) => (i === 7 ? 10 : i === 5 || i === 20 ? 20 : i === 10 ? 9 : d));
-const SLATE = 8; // the contour of the wings behind the figure: white on white needs a harder line than the next tone
-
-// head box 12 wide, facing right, the face in its right half (as the units' heads); U = dark steel (helm), M = bright steel, T = gold
-const FACE = ['..SSSSSSSSSS', '..SSSSSSSSSS', '..SSSSSSSSSS', '...sSSSSSSS.', '....sSSSSS..', '.....ssss...'];
-const HELM = [
-  '.....UUU....',
-  '...UUUUUUu..',
-  '..UUUUUUTUu.',
-  '.UUUUUUUTTUu',
-  '.UUUUUUTTTTu',
-  'UUUUTTTTTTTT',
-  'UUTTu.......',
-  'uUTTu.......',
-  '.uUUu.......',
-  '..uUu.......',
-  '...u........',
-];
-const HELM_WING = ['W.......', 'WW......', 'wWW.W...', '.wWWWW..', '..wWWWW.', 'WWWwWWWW', '.wWWWwWw', '...wwWw.'];
-const HELM_WING_FAR = ['...B', '..BB', '.BBb', '.BBb', 'BBb.'];
-const CHEST = ['.TTTTT.', 'MMMTMMm', 'MMMMMMm', 'mMMMMm.', '.MMMMm.', '.TTTTt.'];
-
-/** One feather: a 3 px blade from o along (angle, up positive, out = side), tapering at the tip; edge: the tone of its leading edge. */
-function feather(o: Pt, side: number, a: number, len: number, m: number, edge = 0) {
-  const dx = side * Math.cos(a), dy = -Math.sin(a), nx = -dy * side, ny = dx * side; // n: toward the trailing (lower) edge
-  part(() => {
-    for (let t = 0; t <= len; t += 0.5) {
-      const x = o[0] + dx * t, y = o[1] + dy * t;
-      if (t < len - 1.5) put(x + 2 * nx, y + 2 * ny, m, 2);
-      if (t < len - 0.5) put(x + nx, y + ny, m, 1);
-      put(x, y, m, edge);
-    }
-  });
-}
-/** A wing: arm from the shoulder up to the wrist, a fan of primaries, secondaries hanging from the arm, two rows of coverts over their roots. */
-function wing(s: Pt, side: number, beat: number, fold: number, size: number, far: boolean) {
-  const m = far ? BONE : ACC, m2 = far ? BONE : WHT, mixF = (a: number, b: number) => a + (b - a) * fold;
-  const arm = mixF(48 + 20 * beat, 66) * D, wrist = at(s, side > 0 ? -arm : Math.PI + arm, 11 * size);
-  const N = 7, ang = (i: number) => mixF(52 + 24 * beat - i * (19 + 3 * beat), -62 - i * 5) * D, len = (i: number) => [14, 16, 16, 15, 14, 12, 11][i] * size * (1 - 0.1 * fold);
-  const along = (t: number): Pt => [s[0] + (wrist[0] - s[0]) * t, s[1] + (wrist[1] - s[1]) * t];
-  for (let i = 0; i < 4; i++) feather(along(i * 0.28), side, mixF(-84 + 8 * beat + i * 3, -88) * D, (9 + i * 0.8) * size, m, 1); // secondaries, without the lit edge
-  for (let i = N - 1; i >= 0; i--) feather(wrist, side, ang(i), len(i), m);
-  for (let i = 4; i >= 0; i--) feather(wrist, side, ang(i * 1.4), 6.5 * size, m2);
-  part(() => { thick(add(s, 0, 1), add(wrist, 0, 2), m2, true); thick(add(s, 0, -1), wrist, m2); }); // the arm, a solid band of small feathers
+  lift: number; lean: number; head: Pt; // px above the lowest hover, shift of the whole figure (+ backward), head shift
+  wing: number; hand: Pt; spear: number; // degrees both wings are swept down from the painted, raised pose; spear hand; spear angle (0 = level forward, + = down)
+  sway: number; drag: number; legs: number; // cape hem: px blown back, px trailing below; boots trailing below
+  shut: number; fx: number; // eyes shut; glint on the spear point
 }
 
-let front = 0; // the first part id that is not a wing
-/** Paints one frame; returns the head box origin. */
-function figure(P: GPose): Pt {
-  const bx = GX + P.lean, by = 17 - P.lift, hx = bx - 6, hy = by + P.hd, cy = by + 11; // cy: chest
-  const hand: Pt = [bx + P.hand[0], cy + P.hand[1]], off: Pt = [bx + P.off[0], cy + P.off[1]], a = P.spear;
-  wing([bx + 2, cy], 1, P.wing, P.fold, 0.86, true);
-  wing([bx - 4, cy + 1], -1, P.wing, P.fold, 1, false);
-  front = part(() => {});
+/** F far wing (f: all of it, for the beat), W near wing, S spear, H head with the winged helm, A spear arm, B body, D far side of the cape, C cape, G gown, L boots. */
+const cut: Pick<PaintedSpec, 'mask' | 'inks' | 'patch'> = {
+  mask: [
+    '................................................',
+    '............SS..................................',
+    '...........SSSS............................W....',
+    '...........SSSS............................WW...',
+    '...........SSSS...........................WWW...',
+    '..........SSSSSF.........................WWWW...',
+    '..........SSSSSFF....H..................WWWWW...',
+    '..........SSSSSFF...HH........H........WWWWWW...',
+    '..........SSSSSFFFHHHH.......HHH......WWWWWWWW..',
+    '...........SSSSFFFHHHHHH....HHH......WWWWWWWWW..',
+    '..........SSSSSFFFHHHHHHHH.HHHH.....WWWWWWWWWW..',
+    '..........SSSSSFFFFHHHHHHHHHHHHH..WWWWWWWWWWW...',
+    '..........SSSSSFFFFHHHHHHHHHHH...WWWWWWWWWWW....',
+    '............SSFFFFHHHHHHHHHHHH..WWWWWWWWWWWWW...',
+    '...........SSSFFFFHHHHHHHHHHHH.WWWWWWWWWWWWW....',
+    '............SSFFFFHHHHHHHHHHH..WWWWWWWWWWWWW....',
+    '............SSSFFFHHHHHHHHHH...WWWWWWWWWWWW.....',
+    '...........SSS.FFFHHHHHHHHHH..WWWWWWWWWWWWWW....',
+    '............SS.FFFHHHHHHHHBBBWWWWWWWWWWWWWW.....',
+    '............SS..FFHHHHHHHBBBBWWWWWWWWWWWWW......',
+    '............SS..AAAABBBBBBBBBBWWWWWWWWWWW.......',
+    '............SS..AAAABBBBBBBBBBBWWWWWWWWW........',
+    '............SS..AAABBBBBBBBBBBBWWWWWWWW.........',
+    '............SSAAAAABBBBBBBBBBBBWWWWWWW..........',
+    '...........ASAAAAAABBBBBBBBBBBBBWWW.............',
+    '...........AAAAAAAABBBBBBBBBBBBCC...............',
+    '...........AAAAAAAABBBBBBBBBBBBCC...............',
+    '............SSDDDDBBBBBBBBBBBBBCCC..............',
+    '............SS.DDDDBBBBBBBBBBBBCCCC.............',
+    '............SSDDDDDBBBBBBBBBBCCCCCCC............',
+    '............SSDDDDBBBBBBBBBBBBCCCCCCC...........',
+    '............SSDDDDBBBBBBBBBBBCCCCCCCCC..........',
+    '............SSDDDDBBBBBBBBBBBCCCCCCCCCC.........',
+    '............SSDDDDBBBBBBGGGGGCCCCCCCCCCC........',
+    '............SSDDDDBBBBBBGGGGGCCCCCCCCCCC........',
+    '............SSDDDDBBBBBBGGGGGGCCCCCCCCCCC.......',
+    '............SSDDDDBBBBBBGGGGGGCCCCCCCCCCC.......',
+    '............SSDDDDBBBBBBBGGGGGGCCCCCCCCCC.......',
+    '............SSDDDDBBBBBBBGGGGGGGCCCCCCCCC.......',
+    '............SSSDDD.BBBLLLGGGGGGGGCC.CCCCC.......',
+    '............SSS.D....LLLLGGGGGGGG...CCCC........',
+    '............SSS.......LLLLGGGGGG....CCC.........',
+    '............SSS......LLLLLLGGGG.....CC..........',
+    '.............S......LLLLLLLLL...................',
+    '....................LLLLLLLLL...................',
+    '.........................LLL....................',
+    '................................................',
+    '................................................',
+  ],
+  // black, silver, grey, dark, white, tan, navy, blue, sky, skin: all ten colours of the still
+  inks: { K: [12, 1], b: [11, 5], c: [13, 5], d: [12, 17], e: [11, 6], f: [12, 25], g: [16, 28], h: [15, 29], i: [17, 23], j: [20, 18] },
+  patch: {
+    f: [3, 12, ['ee', 'eb', 'ebe', 'ebbe', 'ebbe', 'ebcbe', 'ebcbee', 'ebcbcee', '.ebcbbbbe', '.ebbcbbcbe', '...bbcbbcbe', '...cbbcbbcb', '..bbccbcbbce', '...bbbbccbbb', '....ccbbbcbe', '...cbbcbbbb', '.....bbcbbb', '......bbcb']], // the whole far wing, of which the blade and the helm hide the most at rest
+    W: [19, 26, ['.bb', '.bcb', '.bbcb', '.bcbbb', '..bbcb', '..bbbb']], // the root behind the shoulder
+    S: [24, 12, ['dd', 'dd', 'dd']],
+    B: [20, 18, ['K', 'K', 'K', 'K', 'K', 'K', 'K']],
+    D: [32, 13, ['K', 'K', 'K', 'K', 'K']],
+    C: [27, 28, ['ggg', 'ggg', 'ggg', 'ggg', 'gggg', 'gggg', '.ggg', '.ggg', '.ggg', '.ggg', '..ggg', '...gg']],
+    L: [36, 21, ['KhhK', 'KhhK', 'KhhK', 'Khh..ff', '....Kff']],
+  },
+};
+const SHOULDER: Pt = [17.5, 21.5], GRIP: Pt = [13, 25], UP = -Math.PI / 2; // joints and spear angle of the still
+const ARM = ['jjf', 'ihh', 'dgd', 'bbc', 'bbc'], FIST = ['jff', 'fff', 'fff']; // redrawn spear arm: 3 px across, shoulder to wrist; the fist
+const R = Math.round;
 
-  // long hair from under the helm down the back, streaming to the rear
-  part(() => {
-    for (let y = hy + 6; y <= by + 24; y++) {
-      const t = (y - hy - 6) / 18, x0 = R(hx - 5 * t - 1.2 * P.sway * t * t), w = R(6 - 4 * t * t);
-      for (let x = x0; x < x0 + w; x++) put(x, y, HAIR, x === x0 ? 0 : x === x0 + w - 1 || (w > 3 && x === x0 + 2 && y % 7 > 1) ? 2 : 1);
-    }
-  });
-  // legs: greaves with pointed toes hanging out of the gown
-  for (const far of [true, false]) part(() => {
-    const k: Pt = [bx + (far ? 2 : -1), by + 24], f: Pt = [k[0] - P.legs - (far ? 0 : 1), by + (far ? 29 : 30)];
-    thick(k, f, BONE, far); put(f[0] + 1, f[1] + 1, BONE, 2);
-  });
-  // gown: narrow at the waist, the hem cut up in front and drifting back behind
-  part(() => {
-    for (let i = 0; i <= 12; i++) {
-      const t = i / 12, drift = P.sway * t * t, x0 = R(bx - 3 - 4 * t - drift), front = bx + 2 + 2.4 * t - drift * 0.6 - P.legs * t * 0.5, x1 = R(i < 9 ? front : front - (i - 8) * 2.6);
-      for (let x = x0; x <= x1; x++) {
-        const hem = i === 12 || (i >= 8 && x > x1 - 3), u = (x - x0) / Math.max(1, front - x0);
-        put(x, by + 16 + i, hem ? TRIM : CLOTH, hem ? (u > 0.7 ? 2 : 1) : u > 0.8 || (i > 2 && Math.abs(u - 0.5) < 0.09) ? 2 : 1);
-      }
-    }
-  });
-  // steel tassets over the hips
-  part(() => stamp(['MMMTMMm', 'MMmTMMm', 'Mm.T.Mm'], bx - 3, by + 16));
-  const sh2: Pt = [bx + 2, cy + 1], sh: Pt = [bx - 3, cy + 1];
-  const steep = Math.abs(Math.sin(a)) > 0.7, spear = () => {
-    const o: Pt = steep ? [1, 0] : [0, 1], put2 = (d: number, k: number, m: number, t: number) => { const q = at(hand, a, d); put(R(q[0]) + o[0] * k, R(q[1]) + o[1] * k, m, t); };
-    part(() => seg(at(hand, a, -12), at(hand, a, 12), LEATH));
-    part(() => { // a leaf blade on a gold collar
-      for (const k of [-1, 0, 1]) put2(13, k, TRIM, k > 0 ? 2 : 1);
-      for (let d = 14; d <= 20; d++) for (const k of d > 14 && d < 18 ? [-1, 0, 1] : [0]) put2(d, k, BONE, k > 0 ? 2 : 0);
-    });
-  };
-  part(() => { thick(sh2, hand, METAL, true); });
-  if (steep) { spear(); part(() => { put(hand[0], hand[1], SKIN); put(hand[0] + 1, hand[1], SKIN, 2); put(hand[0], hand[1] + 1, SKIN, 2); put(hand[0] + 1, hand[1] + 1, SKIN, 2); }); }
-
-  part(() => stamp(CHEST, bx - 3, cy - 1));
-  part(() => stamp(FACE, hx, hy + 3));
-  part(() => stamp(HELM_WING_FAR, hx + 10, hy - 2));
-  part(() => stamp(HELM, hx, hy - 2));
-  part(() => stamp(HELM_WING, hx - 6, hy - 3));
-  if (!steep) { spear(); part(() => { put(hand[0], hand[1], SKIN); put(hand[0] + 1, hand[1], SKIN, 2); }); }
-  part(() => thick(sh, off, METAL));
-  part(() => stamp(['.TMm', 'MMMm', 'Mmm.'], bx - 5, cy - 1)); // pauldron
-  part(() => { for (let y = hy + 7; y <= hy + 14; y++) { const x = hx + 2 + (y > hy + 10 ? 1 : 0); put(x, y, HAIR, 0); if (y < hy + 13) put(x + 1, y, HAIR, y > hy + 9 ? 1 : 2); } }); // a lock over the shoulder
-  part(() => { put(off[0], off[1], SKIN); put(off[0] + 1, off[1], SKIN, 2); put(off[0], off[1] + 1, SKIN, 2); });
-  if (P.fx) part(() => { const c = at(hand, a, 19); for (const [dx, dy] of [[0, -1], [1, 0], [0, 1]]) seg([c[0] + dx * 2, c[1] + dy * 2], [c[0] + dx * 3, c[1] + dy * 3], GLOW, 0); }, true);
-  return [hx, hy];
+/** Turns pixels about `o` by `deg` (+ = clockwise) with three whole-pixel shears: every pixel lands on one of its own, so no holes, no doubles, no new colours. */
+function spin(px: Px[], [ox, oy]: Pt, deg: number): Px[] {
+  const q = (deg * Math.PI) / 180, a = Math.tan(q / 2), b = Math.sin(q);
+  return px.map(([x, y, c]) => { x -= R(a * (y - oy)); y += R(b * (x - ox)); x -= R(a * (y - oy)); return [x, y, c]; });
 }
 
-const REST: GPose = { lift: 0, lean: 0, hd: 0, wing: 0, fold: 0, hand: [9, 5], off: [-4, 7], spear: -Math.PI / 2, sway: 0, legs: 0, fx: 0, face: 0 };
-/** The spear lowered toward the party, which stands far below her perch: slope 1:2 (a clean pixel line), the free hand on the shaft behind it. */
-const LOW: Partial<GPose> = { lean: 1, hand: [7, 6], off: [0, 3], spear: Math.atan(0.5) };
+const REST: GPose = { lift: 0, lean: 0, head: [0, 0], wing: 0, hand: GRIP, spear: UP, sway: 0, drag: 0, legs: 0, shut: 0, fx: 0 };
+/** The spear lowered toward the party, which stands far below her perch: slope 1:2 (a clean pixel line). */
+const LOW: Partial<GPose> = { hand: [14, 28], spear: Math.atan(0.5) };
 /** The frame of the attack row where the spear has come to rest, lowered: `lowered` loops from here, and the way back up starts here. */
 export const G_HOLD = 17;
-const RP = (p: Pt): Pt => [R(p[0]), R(p[1])];
-const snap = (p: GPose): GPose => ({ ...p, lift: R(p.lift), lean: R(p.lean), hd: Math.max(0, R(p.hd)), hand: RP(p.hand), off: RP(p.off), sway: R(p.sway), legs: R(p.legs), spear: R(p.spear * 100) / 100, wing: R(p.wing * 40) / 40, fold: R(p.fold * 40) / 40 });
-/** One hover over ANIM_LEN frames: the wings sweep down and she rises `amp` px, then sinks as they lift; head, shins, hem and hair follow a beat later each. */
+/** One hover over ANIM_LEN frames: the wings sweep down (fast) and carry her up, then rise again (slowly) as she sinks; head, hand, boots and cape hang back a beat. */
 const hover = (i: number, amp = 3): Partial<GPose> => {
-  const p = i / ANIM_LEN;
-  return { lift: amp * smooth(p, 0), hd: smooth(p, 0.6), wing: 0.5 * Math.cos(2 * Math.PI * (p + 0.04)), sway: 1 + 1.8 * smooth(p, 0.3), legs: 1.4 * smooth(p, 0.2) };
+  const p = i / ANIM_LEN, late = (lag: number) => Math.max(0, Math.sin(2 * Math.PI * (p - lag)));
+  return { lift: amp * smooth(p, 0.1), wing: 40 * smooth(p < 0.4 ? p / 0.8 : 0.5 + (p - 0.4) / 1.2, 0), head: [0, 0.9 * late(0.1)], hand: [GRIP[0], GRIP[1] + 0.9 * late(0.12)], sway: 2.6 * smooth(p, 0.12), drag: 1.6 * late(0.1), legs: 0.9 * late(0.14) };
 };
 /** Her poses in G_ROWS order. Every row hovers; attack and hit start and end on idle frame 0, attack[G_HOLD] is lowered frame 0, death ends on ko frame 0. */
 export function gondulPoses(): GPose[] {
-  const P = (o: Partial<GPose>): GPose => snap({ ...REST, ...o }), I0 = P(hover(0));
-  const play = (keys: Key<GPose>[]) => { const s = track(I0, keys, ['fx', 'face']); return frames30(i => snap({ ...s(i), sway: s(i - 2).sway })); };
-  const idle = frames30(i => P({ ...hover(i), face: i >= 16 && i <= 18 ? 2 : 0 })), lowered = frames30(i => P({ ...hover(i), ...LOW }));
-  // glide: leaning into the drift, shins and hem trailing, the wings held flatter
-  const glide = frames30(i => { const h = hover(i, 2); return P({ ...h, lean: 2, legs: 4 + h.legs!, sway: 3 + h.sway!, wing: h.wing! * 0.7 - 0.25, lift: 1 + h.lift!, hand: [8, 4], spear: -1.35 }); });
+  const play = (keys: Key<GPose>[]) => { const s = track(REST, keys, ['fx', 'shut']); return frames30(i => ({ ...s(i), sway: s(i - 2).sway })); };
+  const low = (i: number): Partial<GPose> => { const h = hover(i); return { ...h, ...LOW, hand: [LOW.hand![0], LOW.hand![1] + h.hand![1] - GRIP[1]] }; };
+  const idle = frames30(i => ({ ...REST, ...hover(i), shut: +(i >= 16 && i <= 18) })), lowered = frames30(i => ({ ...REST, ...low(i) }));
+  const glide = frames30(i => { const h = hover(i, 2); return { ...REST, ...h, lift: 1 + h.lift!, lean: -2, wing: 12 + 0.6 * h.wing!, sway: 3 + h.sway! }; });
   // attack: the wings rise and carry her up (0-9), then the spear sweeps down (12) and stays there until G_HOLD; then back to rest
-  const up: Partial<GPose> = { lift: 4, lean: -1, wing: 0.7, hand: [9, 2], off: [-3, 6], legs: 2, sway: 0 }, hit: Partial<GPose> = { ...LOW, lift: 2, lean: 2, wing: -0.35, legs: 3, sway: 4, face: 1, fx: 1 };
-  const attack = play([[0, {}], [8, up], [9, up], [ATTACK_IMPACT, hit, EIN], [14, { ...hit, lift: 1 }], [G_HOLD - 2, { ...hit, lift: 1, lean: 1, fx: 0, sway: I0.sway }], [G_HOLD, { ...I0, ...LOW }], [21, { ...LOW, spear: -0.5, hand: [8, 4], off: [-2, 6] }], [26, {}], [29, {}]]);
-  const h0: Partial<GPose> = { lean: -2, lift: 2, hd: 1, wing: 0.65, hand: [8, 4], off: [-5, 5], spear: -1.8, legs: -1, sway: -1, face: 2 };
-  const hurt = play([[0, h0], [4, { ...h0, lean: -3, lift: 1 }, EOUT], [10, { lean: -1, lift: 1, wing: -0.2, face: 2 }], [13, { lift: 1, wing: 0.1 }], [22, {}], [29, {}]]);
-  // death / ko (sheet completeness; nothing in the game plays them): the wings close, the head sinks, she hangs just above the ground
-  const limp: Partial<GPose> = { hd: 2, wing: -0.5, fold: 0.8, hand: [8, 7], off: [-4, 8], spear: -1.35, legs: 2, sway: 0, face: 2 };
-  const death = play([[0, h0], [4, { ...h0, lean: -3, lift: 1 }, EOUT], [12, { lean: -1, lift: 3, hd: 1, wing: 0.2, face: 2 }], [22, { ...limp, hd: 3, wing: -0.6 }, EIN], [25, limp, ELIN], [29, limp]]);
-  const ko = frames30(i => P({ ...limp, lift: smooth(i / ANIM_LEN, 0), sway: 1.2 * smooth(i / ANIM_LEN, 0.2) }));
+  const up: Partial<GPose> = { lift: 3, lean: 1, wing: -8, hand: [13, 23], legs: 1, drag: 1 }, hit: Partial<GPose> = { ...LOW, lift: 2, lean: -2, wing: 46, sway: 4, fx: 1 };
+  const attack = play([[0, {}], [8, up], [9, up], [ATTACK_IMPACT, hit, EIN], [13, hit], [14, { ...hit, sway: 2 }], [15, { ...hit, lift: 1, lean: -1, wing: 24, sway: 0, fx: 0 }], [G_HOLD, LOW], [21, { hand: [13, 26], spear: -0.7, wing: 14, lift: 1 }], [25, { wing: 6, lift: 1 }], [28, {}], [29, {}]]);
+  const h0: Partial<GPose> = { lean: 2, lift: 2, head: [1, 1], wing: -8, sway: -1, legs: 1, shut: 1 };
+  const hurt = play([[0, h0], [4, { ...h0, lean: 3, lift: 1 }, EOUT], [10, { lean: 1, lift: 1, wing: 20, shut: 1 }], [14, { lift: 1, wing: 10 }], [22, {}], [29, {}]]);
+  // death / ko (sheet completeness; nothing in the game plays them): the wings sink, the head drops, she hangs just above the ground
+  const limp: Partial<GPose> = { lift: 1, head: [0, 2], wing: 58, hand: [13, 26], legs: 1, shut: 1 };
+  const death = play([[0, h0], [4, { ...h0, lean: 3, lift: 1 }, EOUT], [12, { lean: 1, lift: 3, head: [0, 1], wing: 10, shut: 1 }], [22, { ...limp, wing: 62 }, EIN], [25, limp, ELIN], [29, limp]]);
+  const ko = frames30(i => ({ ...REST, ...limp, lift: 1 + smooth(i / ANIM_LEN, 0), sway: 1.4 * smooth(i / ANIM_LEN, 0.1) }));
   return [...idle, ...glide, ...attack, ...hurt, ...death, ...ko, ...lowered];
 }
 
-/** Pure: her frames (G_ROWS x ANIM_LEN) as indexed images over `pal`, facing left as the foes do (toward the party), without the shadow. */
-export function gondulFrames() {
-  const poses = gondulPoses();
-  const lined = poses.map(p => {
-    begin(GW, GH);
-    const head = figure(p), { img, id, bare } = resolve(RAMPS), px = outline(cleanup(img), id, LINE, INK, bare);
-    id.forEach((v, q) => { if (v && v < front && [1, -1, GW, -GW].some(d => id[q + d] > front && !bare[q + d])) px.px[q] = SLATE; });
-    return { head, img: cleanup(px) };
+const CW = 104, CH = 80, OX = 26, OY = 16; // working canvas (more room than the frame) and the still's origin in it
+const GAP = (28 + OY) * CW + 14 + OX; // the one pinhole the still has itself, between spear and cape
+/** Pure: her frames (G_ROWS x ANIM_LEN) over the still's own palette, without the shadow. */
+export function gondulFrames(still: Ix) {
+  const { parts, begin, ink, set, stamp, solid, bar } = pens(still, cut, CW, CH, OX, OY, 28), poses = gondulPoses(), K = ink('K'), d = ink('d');
+  const put = (k: string, dx = 0, dy = 0) => { for (const [x, y, c] of parts[k]) set(x + dx, y + dy, c); };
+  const spear = new Map(parts.S.map(([x, y, c]) => [y * G_STILL + x, c])), near = parts.W.filter(p => p[2] !== K); // without its outline: solid() draws a new one
+  const frames = poses.map((p): Ix => {
+    const img = begin(), H: Pt = [R(p.hand[0]), R(p.hand[1])], g: Pt = [H[0] - GRIP[0], H[1] - GRIP[1]], [hx, hy] = p.head.map(R), wing = R(p.wing), sway = R(p.sway), drag = R(p.drag), asPainted = Math.abs(p.spear - UP) < 0.02;
+    if (wing || !asPainted) solid(spin(parts.f, [20, 20], -wing)); else put('F');
+    if (wing) solid(spin(near, [30, 22], wing)); else put('W');
+    if (sway || drag) { // the cape hangs from row 25 and gives more toward the hem; sampled row by row, so a stretch leaves no gaps
+      const cape = parts.C.filter(q => q[2] !== K && q[2] !== d), out: Px[] = [];
+      for (let y = 25; y <= 42 + drag; y++) { const t = (y - 25) / (17 + drag), row = 25 + R(t * 17); for (const [x, y0, c] of cape) if (y0 === row) out.push([x + R(sway * t * t), y, c]); }
+      solid(out);
+    } else put('C');
+    put('D');
+    if (asPainted) put('S', ...g); // the lower half of a lowered spear runs behind her body
+    else solid(bar([H[0] - 0.5, H[1]], Math.PI - p.spear, (u, v) => { const c = spear.get(R(GRIP[1] - u) * G_STILL + R(12.5 + (p.spear > -0.8 ? -v : v))); return c === undefined || c === K ? -1 : c; }));
+    put('L', 0, R(p.legs));
+    put('G');
+    put('B');
+    put('H', hx, hy);
+    if (p.shut) for (const [x, y, c] of [[23, 16, 'f'], [24, 16, 'f'], [23, 17, 'd'], [24, 17, 'd']] as const) set(x + hx, y + hy, ink(c));
+    if (asPainted && !g[0] && !g[1]) put('A');
+    else if (asPainted) stamp('A', 0, 0, (_, y) => { const t = Math.min(1, Math.max(0, (y - 20) / 4)); return [g[0] * t, g[1] * t]; });
+    else { // the arm redrawn from the shoulder to the hand
+      const [sx, sy] = SHOULDER, a = Math.atan2(H[1] - sy, H[0] - sx), len = Math.hypot(H[0] - sx, H[1] - sy) - 1;
+      solid(bar(SHOULDER, a, (u, v) => (u >= -1 && u < len && Math.abs(v) < 1.5 ? ink(ARM[Math.min(4, Math.max(0, Math.floor((u / len) * 5)))][Math.min(2, Math.floor(1.5 + v))]) : -1)));
+      solid(FIST.flatMap((row, j) => [...row].map((c, i): Px => [H[0] + i - 1, H[1] + j - 1, ink(c)])));
+    }
+    if (p.fx) { const c = [H[0] - 25 * Math.cos(p.spear), H[1] + 25 * Math.sin(p.spear)].map(R); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (const n of [2, 3]) set(c[0] + n * x, c[1] + n * y, ink('e')); }
+    const px = new Int16Array(GW * GH), dx = OX - G_ORIGIN[0] - R(p.lean), dy = OY - G_ORIGIN[1] + R(p.lift);
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+      const i = (y + dy) * CW + x + dx, hole = img[i] < 0 && [1, -1, CW, -CW].every(o => img[i + o] >= 0);
+      px[y * GW + x] = hole && i !== GAP ? K : img[i]; // a pinhole between two parts that moved
+    }
+    return { w: GW, h: GH, px };
   });
-  const used = new Set([INK, 9, SLATE]);
-  for (const { img } of lined) for (const v of img.px) if (v >= 0) used.add(v);
-  const kept = [...used].sort((a, b) => a - b), ink = kept.indexOf(INK), eye = kept.indexOf(9);
-  const frames = lined.map(({ img, head: [hx, hy] }, f) => {
-    const out = cleanup(despeckle(inkInside(cleanup(remap(img, kept)), ink, kept.indexOf(SLATE)), kept)), px = out.px.slice();
-    const set = (x: number, y: number, v: number) => { px[y * GW + x] = v; }, ex = hx + 7, ey = hy + 4;
-    if (poses[f].face === 2) { set(ex - 1, ey + 1, ink); set(ex, ey + 1, ink); set(ex + 3, ey + 1, ink); }
-    else { set(ex, ey, ink); set(ex, ey + 1, eye); set(ex + 3, ey, ink); set(ex + 3, ey + 1, ink); }
-    return flipX({ ...out, px });
-  });
-  return { frames, kept, pal: kept.map(i => MASTER_RGB[i]), poses };
+  return { frames, poses };
 }
 
 /** Half width of the shadow on the ground beneath her: it shrinks as she rises. */
-export const shadowRx = (lift: number) => Math.max(5, 10 - lift);
+export const shadowRx = (lift: number) => Math.max(5, 10 - R(lift));
 
-let sheet: { canvas: HTMLCanvasElement; pal: typeof MASTER_RGB } | undefined;
-/** Her canvas sheet, ANIM_LEN columns x G_ROWS rows of GW x GH, with a translucent ink shadow on the ground (darker than the units' contact shadow: the gap has to read); built once. */
-export function gondulSheet() {
-  if (sheet) return sheet;
-  const { frames, pal, poses } = gondulFrames(), SW = GW * ANIM_LEN, out = new ImageData(SW, GH * G_ROWS.length), ink = MASTER_RGB[INK], cx = GW - GX - 0.5; // mirrored
-  frames.forEach((img, f) => {
-    const ox = (f % ANIM_LEN) * GW, oy = Math.floor(f / ANIM_LEN) * GH, rx = shadowRx(poses[f].lift);
-    blit(img, pal, out.data, SW, ox, oy);
-    for (let y = GROUND - 1; y <= GROUND + 1; y++) for (let x = 0; x < GW; x++) {
-      const o = ((oy + y) * SW + ox + x) * 4;
-      if (Math.abs(x + 0.5 - cx) <= rx - 2 * Math.abs(y - GROUND) && !out.data[o + 3]) { out.data.set(ink, o); out.data[o + 3] = 130; }
-    }
-  });
-  const canvas = Object.assign(document.createElement('canvas'), { width: SW, height: out.height });
-  canvas.getContext('2d')!.putImageData(out, 0, 0);
-  return (sheet = { canvas, pal });
+let sheet: { canvas: HTMLCanvasElement; pal: RGB[] } | undefined;
+/** Her canvas sheet, ANIM_LEN columns x G_ROWS rows of GW x GH; undefined if the still could not be loaded (stage 3 then goes without her figure). */
+export const gondulSheet = () => sheet;
+/** Loads the still and builds the sheet, with a translucent shadow on the ground (darker than the units' contact shadow: the gap has to read); await it before the first stage. */
+export async function preloadGondul() {
+  try {
+    const { img, pal } = stillOf(await loadStill(GONDUL_PNG, G_STILL, G_STILL), G_STILL, G_STILL), { frames, poses } = gondulFrames(img), SW = GW * ANIM_LEN, out = new ImageData(SW, GH * G_ROWS.length);
+    frames.forEach((f, n) => {
+      const ox = (n % ANIM_LEN) * GW, oy = Math.floor(n / ANIM_LEN) * GH, rx = shadowRx(poses[n].lift);
+      blit(f, pal, out.data, SW, ox, oy);
+      for (let y = GROUND - 1; y <= GROUND + 1; y++) for (let x = 0; x < GW; x++) {
+        const o = ((oy + y) * SW + ox + x) * 4;
+        if (Math.abs(x - GX) <= rx - 2 * Math.abs(y - GROUND) && !out.data[o + 3]) out.data[o + 3] = 130;
+      }
+    });
+    const canvas = Object.assign(document.createElement('canvas'), { width: SW, height: out.height });
+    canvas.getContext('2d')!.putImageData(out, 0, 0);
+    sheet = { canvas, pal };
+  } catch (e) { console.warn('painted sprite Gondul:', e); }
 }
 
 /** What she is doing: a sheet row, the frame in it, and whether the spear is wanted lowered. */

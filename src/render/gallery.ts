@@ -55,7 +55,9 @@ export function gallery() {
       <div style="display:flex;overflow-x:auto">${labels}${img(s.canvas, 3, ';flex:none')}</div></div>`;
   };
   const valkyrie = () => { // scenery with her own frame size: the same layout as sheet(), not a unit
-    const s = gondulSheet(), rows = G_ROWS.map(k => `<div style="height:${GH * 3}px;line-height:${GH * 3}px;width:54px;color:#d8b25a;font-size:11px">${k}</div>`).join('');
+    const s = gondulSheet();
+    if (!s) return '<div>Gondul: public/sprites/gondul.png did not load</div>';
+    const rows = G_ROWS.map(k => `<div style="height:${GH * 3}px;line-height:${GH * 3}px;width:54px;color:#d8b25a;font-size:11px">${k}</div>`).join('');
     return `<div id="gondul" style="margin:10px 0"><div style="color:#c8b898;font-size:12px">Gondul (stage 3 scenery, ${GW}x${GH} frames) &middot; ${s.pal.length} colours ${swatches(s.pal)}</div>
       <div style="display:flex;gap:8px;align-items:flex-end"><canvas data-gondul width="${GW * 3}" height="${GH * 3}" style="${css}"></canvas>${img(s.canvas, 1)}</div>
       <div style="display:flex;overflow-x:auto"><div style="flex:none">${rows}</div>${img(s.canvas, 3, ';flex:none')}</div></div>`;
@@ -104,10 +106,11 @@ export function gallery() {
       const f = t % FRAMES;
       x.drawImage(s.canvas, (f % ANIM_LEN) * FW, Math.floor(f / ANIM_LEN) * FH, FW, FH, 0, 0, FW * 3, FH * 3);
     }
-    const x = el.querySelector<HTMLCanvasElement>('canvas[data-gondul]')!.getContext('2d')!, f = t % G_FRAMES;
+    const her = gondulSheet(), x = el.querySelector<HTMLCanvasElement>('canvas[data-gondul]')?.getContext('2d'), f = t % G_FRAMES;
+    if (!her || !x) return;
     x.imageSmoothingEnabled = false;
     x.clearRect(0, 0, GW * 3, GH * 3);
-    x.drawImage(gondulSheet().canvas, (f % ANIM_LEN) * GW, Math.floor(f / ANIM_LEN) * GH, GW, GH, 0, 0, GW * 3, GH * 3);
+    x.drawImage(her.canvas, (f % ANIM_LEN) * GW, Math.floor(f / ANIM_LEN) * GH, GW, GH, 0, 0, GW * 3, GH * 3);
   }, 1000 / 30);
 }
 const frame0 = (cls: ClassId, seed: number, team: Team) => {

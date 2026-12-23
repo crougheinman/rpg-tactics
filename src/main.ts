@@ -6,6 +6,7 @@ import { fill, scene } from './core/story';
 import { BATTLE_PAGES, Ev, Training, markTrainingDone, pick, trainingDone } from './core/tutorial';
 import story from './data/story.json';
 import { preloadPainted } from './render/art';
+import { preloadGondul } from './render/gondul';
 import { IMPACT_MS, Mark, View } from './render/scene';
 import { ZOOM_MAX, pinchStep } from './render/fit';
 import * as UI from './ui/ui';
@@ -13,7 +14,7 @@ import * as UI from './ui/ui';
 const SAVE = 'plume-tactics-save';
 const view = new View(UI.$('view'));
 view.covered = () => (document.body.classList.contains('talking') ? UI.$('dialogue').getBoundingClientRect().bottom : 0); // stage 3 keeps Gondul clear of the box
-const painted = preloadPainted();
+const painted = Promise.all([preloadPainted(), preloadGondul()]);
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const frame = () => new Promise(r => requestAnimationFrame(r));
 const load = (): G.Campaign | null => JSON.parse(localStorage.getItem(SAVE) ?? 'null');

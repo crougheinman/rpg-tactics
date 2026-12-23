@@ -1,22 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CLASSES, chooseFaction, createStage, newCampaign } from '../core/game';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, FH, FRAMES, FW, PAINTED_SPRITES, paintedKey, paintedLook, spriteFrames, stillFor, stillOf } from './art';
+import { GONDUL_PNG } from './gondul'; // stage 3 scenery with a pipeline of her own: gondul.test.ts
 import { FOE_CLOTH, PAINTED_SPECS, crimson, foeCloth, paintedFrames, staticFrames } from './painted';
 import { Ix, RGB, dist, flipX } from './pixel';
-
-/** Pixels of an 8-bit RGBA, non-interlaced PNG data URI (what the stills are), without a DOM. */
-async function decode(uri: string) {
-  const b = Uint8Array.from(atob(uri.slice(uri.indexOf(',') + 1)), c => c.charCodeAt(0)), v = new DataView(b.buffer), idat: BlobPart[] = [];
-  expect([...b.slice(24, 29)]).toEqual([8, 6, 0, 0, 0]);
-  for (let i = 8; i < b.length; i += 12 + v.getUint32(i)) if (String.fromCharCode(...b.slice(i + 4, i + 8)) === 'IDAT') idat.push(b.slice(i + 8, i + 8 + v.getUint32(i)));
-  const raw = new Uint8Array(await new Response(new Blob(idat).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-  const n = FW * 4, out = new Uint8Array(n * FH);
-  for (let y = 0; y < FH; y++) for (let x = 0; x < n; x++) {
-    const o = y * n + x, a = x > 3 ? out[o - 4] : 0, u = y ? out[o - n] : 0, c = x > 3 && y ? out[o - n - 4] : 0, p = a + u - c, pa = Math.abs(p - a), pu = Math.abs(p - u), pc = Math.abs(p - c);
-    out[o] = raw[y * (n + 1) + x + 1] + [0, a, u, (a + u) >> 1, pa <= pu && pa <= pc ? a : pu <= pc ? u : c][raw[y * (n + 1)]];
-  }
-  return out;
-}
+import { decode } from './png.fixture';
 
 const rgbaOf = (key: string) => decode(pngs[`../../public/${PAINTED_SPRITES[key][0]}`]);
 const load = async (key: string) => stillFor(key, await rgbaOf(key)); // facing right, as the engine gets it
@@ -24,7 +12,7 @@ const pngs = import.meta.glob<string>('../../public/sprites/*.png', { query: '?i
 
 describe('painted sprites', () => {
   it('every entry has a file and every file an entry (one each, but for the foes in the ally\'s file); every entry has a line in PAINTED_SPECS', () => {
-    expect(Object.keys(pngs).map(p => p.slice('../../public/'.length)).sort()).toEqual(Object.entries(PAINTED_SPRITES).filter(([k]) => !FOE_CLOTH[k]).map(([, p]) => p[0]).sort());
+    expect(Object.keys(pngs).map(p => p.slice('../../public/'.length)).filter(f => f !== GONDUL_PNG).sort()).toEqual(Object.entries(PAINTED_SPRITES).filter(([k]) => !FOE_CLOTH[k]).map(([, p]) => p[0]).sort());
     for (const k of Object.keys(FOE_CLOTH)) expect([PAINTED_SPRITES[k], PAINTED_SPECS[k]]).toEqual([PAINTED_SPRITES[k.slice(4)], PAINTED_SPECS[k.slice(4)]]);
     expect(Object.keys(PAINTED_SPECS).sort()).toEqual(Object.keys(PAINTED_SPRITES).sort());
   });
