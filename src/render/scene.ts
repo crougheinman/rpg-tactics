@@ -256,7 +256,12 @@ export class View {
 
   build(grid: Grid, units: Unit[], seed: number, stage = 0) {
     this.endCine();
-    for (const e of this.sprites.values()) { e.halo?.material.map?.dispose(); e.halo?.material.dispose(); }
+    // free the last build's GPU memory. Kept: the toon ramp (a gradientMap, not a map) and the one geometry that three shares between all sprites
+    this.world.traverse(o => {
+      const { geometry, material } = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial | THREE.MeshBasicMaterial[]>;
+      if (!(o instanceof THREE.Sprite)) geometry?.dispose();
+      for (const m of material ? [material].flat() : []) { m.map?.dispose(); m.dispose(); }
+    });
     this.world.clear();
     this.sprites.clear();
     this.tiles = []; this.overlays = []; this.props = [];
