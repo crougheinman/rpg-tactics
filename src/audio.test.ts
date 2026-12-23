@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { envelope, laughBursts, sfx } from './audio';
+import { HEARTBEATS, envelope, laughBursts, sfx } from './audio';
 
 describe('audio envelope guard', () => {
   it('never yields NaN, Infinity or negative AudioParam values, and decays after the attack', () => {
@@ -25,6 +25,14 @@ describe('audio envelope guard', () => {
     });
     expect(b.at(-1)!.dur).toBeLessThan(b[0].dur);
     expect(() => sfx(name)).not.toThrow();
+  });
+  it('the heartbeat under the leaving runes slows down and fades', () => {
+    HEARTBEATS.forEach((b, i) => {
+      expect(b.vol).toBeGreaterThan(0); expect(b.vol).toBeLessThanOrEqual(0.2);
+      if (i) expect(b.vol).toBeLessThan(HEARTBEATS[i - 1].vol);
+      if (i > 1) expect(b.t - HEARTBEATS[i - 1].t).toBeGreaterThan(HEARTBEATS[i - 1].t - HEARTBEATS[i - 2].t);
+    });
+    expect(() => sfx('leave')).not.toThrow();
   });
   it('is silent until initAudio runs from a user gesture (no AudioContext is created by sfx)', () => {
     expect(() => sfx('hit')).not.toThrow(); // no AudioContext exists in node: would throw if sfx created one

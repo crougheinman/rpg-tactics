@@ -1,5 +1,5 @@
 // The Destiny Plume cinematic as pure data and maths (no DOM, no Three): the 9 s timeline, the 40 runes' flight, the landing smoke, their 16x16
-// pixel glyphs, and the violet glow sheet of a Plume-bound unit. scene.ts draws it. Frames are 1/30 s steps; lengths are buffer pixels, y up.
+// pixel glyphs, and the violet glow sheet of a Plume-bound unit; and the farewell after the battle, when the runes leave the chosen again. scene.ts draws it. Frames are 1/30 s steps; lengths are buffer pixels, y up.
 import { BAYER4, Ix, MASTER_RGB, hash } from './pixel';
 import { EIN, EIO, EOUT } from './keys';
 
@@ -15,6 +15,9 @@ export interface CineState {
   lift: number; // whole pixels the chosen floats above its tile
   quake: number; // ground shake amplitude in whole pixels
   glow: number; // violet glow strength (1 = the lasting glow)
+  sway?: number; // farewell: whole pixels the floating chosen drifts sideways
+  red?: number; // farewell: 0 = its own colours, 1 = soaked in red
+  focus?: number; // farewell: 0 = the player's camera, 1 = close up on the chosen
 }
 export function cineAt(f: number): CineState {
   const up = f < FADE ? EIO(ramp(f, 12, 130)) : 1 - EIO(ramp(f, FADE, TOUCH));
@@ -66,6 +69,31 @@ export function puffAt(p: Puff, f: number) {
   if (u < 0 || u >= 1) return null;
   return { x: p.x0 + (p.x1 - p.x0) * EOUT(u), y: 2 + p.rise * u, size: Math.min(3, Math.floor(u * 4)), a: u < 0.5 ? 0.8 : u < 0.75 ? 0.6 : 0.4 };
 }
+
+// ---------- the farewell: the battle is won, the runes leave the chosen and take its life along ----------
+
+/** The camera closes in until OUT; the runes well out for 5 s until DROP; the chosen falls and lands at LAND, where the sprite's own death (30 frames) begins; it lies still until OVER. */
+export const OUT = 40, DROP = OUT + 150, LAND = DROP + 8, OVER = LAND + 56;
+export function farewellAt(f: number): CineState {
+  const up = f < DROP ? EIO(ramp(f, OUT, OUT + 80)) : 1 - EIN(ramp(f, DROP, LAND));
+  return {
+    dark: 0.9 * ramp(f, 8, 34), disc: 0, white: 0, quake: f >= LAND && f < LAND + 6 ? 2 : 0, focus: EIO(ramp(f, 6, OUT)),
+    // it hangs rather than floats: a slow breath, sinking as the runes go
+    lift: Math.round((8 + 0.8 * Math.sin((2 * Math.PI * f) / 100) - 4 * ramp(f, OUT + 60, DROP)) * up), sway: Math.round(1.4 * Math.sin((2 * Math.PI * (f - OUT)) / 120) * up),
+    red: ramp(f, OUT, DROP) ** 2.2,
+    glow: 1 - LEAVE.filter(r => r.start < f).length / LEAVE.length,
+  };
+}
+/** The same 40 runes on their way out, one after the other; the last one is gone at DROP. */
+export const LEAVE: Rune[] = RUNES.map((r, i) => { const start = OUT + Math.round((116 * i) / 39); return { ...r, start, end: start + 66 - Math.round((32 * i) / 39) }; });
+/** A leaving rune at frame f, or null: from the body's flanks at (tx, ty), clear of the face, it drifts up and outward in a (2w x 2h) view, slower and slower, fading in five steps over its second half. */
+export function leaveAt(r: Rune, f: number, w: number, h: number, tx: number, ty: number) {
+  if (f < r.start || f > r.end) return null;
+  const u = (f - r.start) / (r.end - r.start), v = ((r.edge * 7) % 1) * 2 - 1, out = Math.sign(v) || 1, side = (out * (0.2 + 0.8 * Math.abs(v))) * Math.min(w * 0.85, 120), rise = Math.min(h * 0.95, 130) * (0.45 + 0.55 * Math.cos(r.phase) ** 2);
+  return { x: tx + out * (4 + 2 * Math.abs(Math.sin(r.phase))) + side * EOUT(u) + 4 * Math.sin(f * 0.13 + r.phase) * u, y: ty - 4 + 4 * Math.cos(r.phase * 3) + rise * u ** 0.8, u, a: u < 0.5 ? 1 : Math.ceil((1 - u) * 10) / 5 };
+}
+/** The dust the falling body throws up at LAND: the landing ring of the first cinematic. */
+export const dustAt = (f: number) => SMOKE.slice(14).map(p => puffAt(p, f - LAND + TOUCH));
 
 // ---------- pixels ----------
 

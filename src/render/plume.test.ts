@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BURST, CELL, END, FADE, GLOW_PAD, PUFF, RUNES, SMOKE, TOUCH, cineAt, glowSheet, glyphs, onEdge, puffAt, runeAt } from './plume';
+import { bleed, dropAt, poolAt, redSheet } from './blood';
+import { ANIM_LEN } from './keys';
+import { FEATHER, FEATHER_INK, PASTELS, paradise } from './paradise';
+import { BURST, CELL, DROP, END, FADE, GLOW_PAD, LAND, LEAVE, OUT, OVER, PUFF, RUNES, SMOKE, TOUCH, cineAt, dustAt, farewellAt, glowSheet, glyphs, leaveAt, onEdge, puffAt, runeAt } from './plume';
 
 describe('plume cinematic', () => {
   it('runs dark and quaking for 5 s, bursts white, lands, and ends clean after 9 s', () => {
@@ -53,5 +56,86 @@ describe('plume cinematic', () => {
     for (const [x, y] of [[1, 2], [3, 2], [2, 1], [2, 3]]) expect(at(x, y)[3]).toBe(255);
     for (const [x, y] of [[0, 2], [2, 0], [1, 1], [3, 3]]) expect(at(x, y)[3]).toBe(127);
     for (let y = 0; y < 8; y++) for (let x = 8; x < 16; x++) expect(at(x, y)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('the farewell', () => {
+  it('closes in, 5 s of leaving runes, a fall, and holds the dark over the body', () => {
+    expect(DROP - OUT).toBe(150); expect(LAND + ANIM_LEN).toBeLessThan(OVER);
+    expect(farewellAt(0)).toMatchObject({ dark: 0, lift: 0, focus: 0, glow: 1 });
+    for (let f = OUT; f <= OVER; f++) { expect(farewellAt(f).focus).toBe(1); expect(farewellAt(f).dark).toBeCloseTo(0.9); }
+    for (let f = LAND; f <= OVER; f++) expect(farewellAt(f).lift).toBe(0);
+    expect(farewellAt(OUT + 90).lift).toBeGreaterThan(5); expect(farewellAt(DROP - 1).lift).toBeGreaterThan(2); expect(farewellAt(DROP).glow).toBe(0);
+    for (let f = 0; f <= OVER; f++) {
+      const s = farewellAt(f), n = farewellAt(f + 1);
+      expect(Object.values(s).every(Number.isFinite)).toBe(true);
+      for (const v of [s.lift, s.sway!, s.quake]) expect(Number.isInteger(v)).toBe(true);
+      expect(n.glow).toBeLessThanOrEqual(s.glow); expect(n.focus!).toBeGreaterThanOrEqual(s.focus!); expect(n.red!).toBeGreaterThanOrEqual(s.red!);
+      expect(s.white + s.disc).toBe(0);
+    }
+  });
+
+  it.each([[107, 67], [47, 101], [84, 47]])('40 runes well out of the body, rise, and fade before the fall (%i x %i)', (w, h) => {
+    expect(LEAVE).toHaveLength(40);
+    for (const r of LEAVE) {
+      expect(r.start).toBeGreaterThanOrEqual(OUT); expect(r.end).toBeLessThanOrEqual(DROP); expect(r.end - r.start).toBeGreaterThan(30);
+      expect(leaveAt(r, r.start - 1, w, h, 0, -10)).toBeNull(); expect(leaveAt(r, r.end + 1, w, h, 0, -10)).toBeNull();
+      const a = leaveAt(r, r.start, w, h, 0, -10)!, b = leaveAt(r, r.end, w, h, 0, -10)!;
+      expect(Math.abs(a.x)).toBeLessThan(6); expect(Math.abs(a.y + 10)).toBeLessThan(8); expect(a.a).toBe(1); // inside the figure
+      expect(b.a).toBe(0); expect(b.y).toBeGreaterThan(a.y + 12); expect(Math.abs(b.x)).toBeLessThan(w);
+      for (let f = r.start; f < r.end; f++) { const p = leaveAt(r, f, w, h, 0, -10)!, q = leaveAt(r, f + 1, w, h, 0, -10)!; expect(Math.hypot(q.x - p.x, q.y - p.y)).toBeLessThan(10); expect(q.a).toBeLessThanOrEqual(p.a); }
+    }
+    expect(Math.max(...LEAVE.map(r => r.end))).toBe(DROP);
+    const ends = LEAVE.map(r => leaveAt(r, r.end, w, h, 0, -10)!.x);
+    expect(ends.filter(x => x < 0).length).toBeGreaterThan(12); expect(ends.filter(x => x > 0).length).toBeGreaterThan(12);
+  });
+
+  it('soaks the figure in red slowly, then faster, and keeps it red', () => {
+    expect(farewellAt(OUT).red).toBe(0); expect(farewellAt(OUT + 75).red).toBeLessThan(0.3); expect(farewellAt(DROP - 6).red).toBeGreaterThan(0.85);
+    for (let f = DROP; f <= OVER; f++) expect(farewellAt(f).red).toBe(1);
+    const src = new Uint8ClampedArray([20, 20, 30, 255, 200, 220, 230, 255, 0, 0, 0, 90, 63, 106, 134, 255]), r = redSheet(src, 2, 2); // ink, white | shadow, teal
+    const at = (x: number, y: number) => [...r.slice(((1 - y) * 2 + x) * 4, ((1 - y) * 2 + x) * 4 + 4)];
+    expect(at(0, 1)).toEqual([0, 0, 0, 0]);
+    for (const [x, y] of [[0, 0], [1, 0], [1, 1]]) { const [R, G, B, A] = at(x, y); expect(R).toBeGreaterThan(3.5 * Math.max(G, B)); expect(A).toBe(255); }
+    expect(at(1, 0)[0]).toBeGreaterThan(at(1, 1)[0]); expect(at(1, 1)[0]).toBeGreaterThan(at(0, 0)[0]);
+  });
+
+  it.each([1, 77, 2 ** 31])('blood bursts at random, more often and heavier, on whole pixels, and stays by the body (seed %i)', seed => {
+    const { bursts, drops } = bleed(seed);
+    expect(bleed(seed)).toEqual({ bursts, drops }); expect(bleed(seed + 1)).not.toEqual({ bursts, drops });
+    expect(bursts.length).toBeGreaterThanOrEqual(10); expect(bursts.length).toBeLessThanOrEqual(16);
+    expect(bursts[0].at).toBeGreaterThanOrEqual(OUT); expect(bursts.at(-1)!.at).toBe(DROP); expect(bursts.at(-1)!.n).toBe(Math.max(...bursts.map(b => b.n)));
+    bursts.forEach((b, i) => { expect(b.n).toBeGreaterThanOrEqual(8); expect(b.n).toBeLessThanOrEqual(20); if (i) expect(b.at).toBeGreaterThan(bursts[i - 1].at); });
+    const half = OUT + 75, late = bursts.filter(b => b.at >= half), early = bursts.filter(b => b.at < half), size = (bs: typeof bursts) => bs.reduce((s, b) => s + b.n, 0) / bs.length;
+    expect(late.length).toBeGreaterThan(early.length); expect(size(late)).toBeGreaterThan(size(early));
+    expect(new Set(bursts.map(b => b.x)).size).toBeGreaterThan(4);
+    for (const d of drops) {
+      expect(dropAt(d, d.born - 1)).toBeNull(); expect(d.land).toBeLessThan(OVER);
+      for (let f = d.born; f <= OVER; f++) {
+        const p = dropAt(d, f)!;
+        expect(Number.isInteger(p.x) && Number.isInteger(p.y)).toBe(true); expect(Math.abs(p.x)).toBeLessThan(36); expect(p.y).toBeGreaterThanOrEqual(-5);
+        expect(p.down).toBe(f >= d.land);
+      }
+    }
+  });
+
+  it('a pool spreads only under the fallen body', () => {
+    const size = (f: number) => poolAt(f).reduce((s, r) => s + r[2], 0);
+    expect(size(LAND)).toBe(0);
+    for (let f = LAND; f < OVER; f++) { expect(size(f + 1)).toBeGreaterThanOrEqual(size(f)); for (const r of poolAt(f)) expect(r.every(Number.isInteger)).toBe(true); }
+    expect(size(OVER)).toBeGreaterThan(60); expect(size(OVER)).toBeLessThan(200);
+  });
+
+  it('throws up dust only when the body lands', () => {
+    expect(dustAt(DROP - 1).some(Boolean)).toBe(false); expect(dustAt(LAND + 5).filter(Boolean).length).toBeGreaterThan(15); expect(dustAt(OVER).some(Boolean)).toBe(false);
+  });
+
+  it('paradise is very white, only its own pastels, and the same every time', () => {
+    const [w, h] = [120, 80], a = paradise(w, h), set = new Set(PASTELS.map(String));
+    let sum = 0, blue = 0;
+    for (let i = 0; i < a.length; i += 4) { const c = [a[i], a[i + 1], a[i + 2]]; if (!set.has(String(c)) || a[i + 3] !== 255) throw new Error(`off palette ${c}`); sum += (c[0] + c[1] + c[2]) / 3; if (c[2] > c[0]) blue++; }
+    expect(sum / (w * h)).toBeGreaterThan(240); expect(blue).toBeGreaterThan(0);
+    expect(paradise(w, h)).toEqual(a);
+    for (const r of FEATHER) { expect(r).toHaveLength(FEATHER[0].length); for (const ch of r) expect(ch === '.' || ch in FEATHER_INK).toBe(true); }
   });
 });

@@ -91,6 +91,9 @@ export function laughBursts(n = 9) {
   return out;
 }
 
+/** The failing heart under the end of the runes: seconds after 'leave' starts, each beat later and softer than the one before. Pure, so it can be checked. */
+export const HEARTBEATS = [4.2, 4.7, 5.32, 6.1].map((t, i) => ({ t, vol: 0.2 - 0.03 * i }));
+
 let rumble: GainNode | null = null; // the plume's 5 s rumble (and the 5 s of leaving runes) has its own bus, so the explosion, the fall or a skip can cut it
 export type Sfx = 'laugh' | 'laughSoft' | 'leave' | 'toll' | 'hit' | 'chain' | 'heal' | 'rumble' | 'plume' | 'crush' | 'click' | 'death' | 'hurt';
 export function sfx(name: Sfx, n = 0) {
@@ -119,11 +122,12 @@ export function sfx(name: Sfx, n = 0) {
     case 'chain': noise(t, 0.1, 0.4, 2600); tone(midi(72 + Math.min(n, 12) * 2), t, 0.25, 'square', 0.08, master, { lp: 3000 }); break;
     case 'heal': [72, 76, 79, 84].forEach((m, i) => tone(midi(m), t + i * 0.07, 0.6, 'sine', 0.12, verb)); break;
     case 'death': rumble?.gain.setTargetAtTime(0, t, 0.3); tone(220, t, 0.9, 'sawtooth', 0.12, master, { to: 40, lp: 900 }); break;
-    case 'leave': // 5 s: thin chimes climbing out of a falling hum, as the runes leave the body
+    case 'leave': // 5 s: thin chimes climbing out of a falling hum, as the runes leave the body, and its heart slowing down
       rumble = ctx.createGain();
       rumble.connect(master); rumble.connect(verb);
       tone(midi(57), t, 5.2, 'sine', 0.1, rumble, { to: midi(45), attack: 0.8 });
       [69, 72, 76, 74, 77, 81, 79, 84, 83, 88].forEach((m, i) => tone(midi(m), t + i * 0.48, 1.4, 'sine', 0.05, rumble!, { attack: 0.03 }));
+      for (const b of HEARTBEATS) tone(62, t + b.t, 0.28, 'sine', b.vol, rumble, { to: 36, attack: 0.02 });
       break;
     case 'toll': // one low bell under the death banner
       rumble?.gain.setTargetAtTime(0, t, 0.1);

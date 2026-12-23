@@ -35,4 +35,13 @@ describe('painted portraits', () => {
       for (const l of lines) expect(MOODS.has(`${PAINTED.get(l.who.toLowerCase())}-${l.mood}`), `${l.who} ${l.mood}`).toBe(true);
     }
   });
+
+  it('everyone the plume can take has a farewell with Wylfred, opened and closed by the chosen, then Hel laughing silently', () => {
+    expect(Object.keys(story.plumeDeath).sort()).toEqual(['Bersi', 'Hild', 'Orm', 'Svala', 'Ylva']);
+    for (const [name, { farewell, hel }] of Object.entries(story.plumeDeath)) {
+      expect(farewell.map(l => l.who)).toEqual([name, 'Wylfred', name, 'Wylfred', name]);
+      expect(hel.map(l => [l.who, l.sfx])).toEqual([['Hel', 'laughSoft']]);
+      for (const l of [...farewell, ...hel]) expect(MOODS.has(`${PAINTED.get(l.who.toLowerCase())}-${l.mood}`), `${l.who} ${l.mood}`).toBe(true);
+    }
+  });
 });

@@ -2,6 +2,7 @@
 import { BattlePhase, DURATION } from '../core/battle';
 import { CLASSES, ClassId, Fate, GAUGE_MAX, MAX_AP, Stage, Unit, hashStr, quotaMet, stageSin, statusTags } from '../core/game';
 import { Sfx, sfx } from '../audio';
+import { FEATHER, FEATHER_INK, paradise as paintParadise } from '../render/paradise';
 import { portrait } from '../render/portrait';
 
 export const $ = (id: string) => document.getElementById(id)!;
@@ -138,6 +139,48 @@ export async function dialogue(lines: { who: string; text: string; mood?: string
   d.hidden = spk.L.hidden = spk.R.hidden = true;
   for (const s of sides) { delete spk[s].dataset.who; delete spk[s].dataset.face; spk[s].innerHTML = ''; }
   document.body.classList.remove('talking');
+}
+
+const PIXEL = 3; // CSS px per pixel of the paradise painting, about the size of a sprite pixel on a desktop
+const canvas = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+/** Fades the white paradise in over the field, or out again (1 s); body.paradise also turns the dialogue to parchment. Feathers and motes drift through it. */
+export async function paradise(on: boolean) {
+  const p = $('paradise');
+  if (on) {
+    const w = Math.ceil(innerWidth / PIXEL), h = Math.ceil(innerHeight / PIXEL), sky = canvas(w, h), f = canvas(FEATHER[0].length, FEATHER.length), g = f.getContext('2d')!;
+    sky.getContext('2d')!.putImageData(new ImageData(paintParadise(w, h), w, h), 0, 0);
+    FEATHER.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') { g.fillStyle = FEATHER_INK[ch]; g.fillRect(x, y, 1, 1); } }));
+    const url = f.toDataURL();
+    p.replaceChildren(sky);
+    // negative delays: they are already under way when the light comes up. every fourth is a feather, the rest are motes of light
+    p.insertAdjacentHTML('beforeend', Array.from({ length: 28 }, (_, i) => `<i class="${i % 4 ? 'mote' : i % 8 ? 'feather left' : 'feather'}" style="left:${(i * 61.8 + 7) % 100}%;animation-delay:${-(i * 3.7) % 14}s${i % 4 ? '' : `;background-image:url(${url})`}"></i>`).join(''));
+    p.hidden = false;
+    void p.offsetWidth; // the fade starts from the transparent state
+  }
+  document.body.classList.toggle('paradise', on);
+  await new Promise(r => setTimeout(r, 1000));
+  if (!on) { p.hidden = true; p.replaceChildren(); }
+}
+
+/** The death banner: 2 s of black with "<NAME> HAS DIED". covered runs once while nothing of the field shows. A tap / click / Space / Enter ends it early. */
+export function died(name: string, covered: () => void) {
+  const d = $('death');
+  (d.querySelector('b') as HTMLElement).textContent = `${name} has died`.toUpperCase();
+  d.hidden = false;
+  return new Promise<void>(res => {
+    let over = false;
+    const end = (e?: Event) => {
+      if (over || (e instanceof KeyboardEvent && (e.repeat || !['Space', 'Enter'].includes(e.code)))) return;
+      over = true;
+      timers.forEach(clearTimeout);
+      removeEventListener('keydown', end); d.removeEventListener('click', end);
+      covered(); // again if it already ran: harmless
+      d.hidden = true;
+      res();
+    };
+    const timers = [setTimeout(() => { addEventListener('keydown', end); d.addEventListener('click', end); }, 300), // not the tap that skipped the runes
+      setTimeout(covered, 1000), setTimeout(end, 2000)];
+  });
 }
 
 /** Full-screen card with buttons; resolves with the chosen value. */

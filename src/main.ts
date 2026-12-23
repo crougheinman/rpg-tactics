@@ -4,6 +4,7 @@ import { BattlePhase, Hit } from './core/battle';
 import * as G from './core/game';
 import { BATTLE_PAGES, Ev, Training, markTrainingDone, pick, trainingDone } from './core/tutorial';
 import story from './data/story.json';
+import { Line, resolveLines } from './core/lines';
 import { preloadPainted } from './render/art';
 import { IMPACT_MS, Mark, View } from './render/scene';
 import { ZOOM_MAX, pinchStep } from './render/fit';
@@ -27,6 +28,8 @@ const visibleDt = () => {
 };
 
 let c: G.Campaign, s: G.Stage;
+/** A stage's lines with the dead left out: anyone the Plume took earlier (or took this stage, until their farewell) is in the band only if still on the roster or bound in this stage. */
+const spoken = (lines: Line[]) => resolveLines(lines, name => c.roster.some(r => r.name === name) || s.units.some(u => u.plumed && u.name === name));
 let sel: G.Unit | null = null, origin: { x: number; y: number } | null = null;
 let mode: 'idle' | 'busy' | 'battle' = 'busy';
 let aim: 'venom' | null = null;
@@ -207,6 +210,29 @@ async function plume() {
   refresh();
 }
 
+/** The battle is won and the plume was used: before the summary its chosen says farewell to Wylfred in a white paradise, the runes leave the body, it dies,
+ *  and Hel laughs under her breath. Presentation only: G.endStage has already taken the chosen out of the band. */
+async function farewell(u: G.Unit) {
+  type Lines = Parameters<typeof UI.dialogue>[0];
+  const talk = (story.plumeDeath as unknown as Record<string, { farewell: Lines; hel: Lines }>)[u.name];
+  if (!talk) return;
+  const cls = document.body.classList;
+  sel = null; aim = null; hovered = null; view.hover(null);
+  refresh();
+  cls.add('cine'); // no HUD, no hover until Hel speaks
+  sfx('heal');
+  await UI.paradise(true);
+  await UI.dialogue(talk.farewell);
+  void UI.paradise(false); // the light goes out over the close-up
+  sfx('leave');
+  await view.plumeFarewell(u.id, () => { u.hp = 0; sfx('death'); }); // 8.5 s, or until a tap / click / Space / Enter
+  sfx('toll');
+  await UI.died(u.name, () => view.endFarewell()); // the camera goes back while the screen is black
+  const laugh = UI.dialogue(talk.hel);
+  cls.remove('cine'); // the HUD stays hidden while she talks
+  await laugh;
+}
+
 async function battle(leader: G.Unit, target: G.Unit) {
   mode = 'battle';
   aim = null;
@@ -312,7 +338,7 @@ async function campaign() {
     if (c.stalker) UI.log("Hel's hound has caught your scent: last quota was missed.");
     if (touch) UI.log('Tap a unit, then a tile to move; tap a foe to see the odds, again to strike. Drag to pan.');
     await sleep(1200);
-    await UI.dialogue(st.intro);
+    await UI.dialogue(spoken(st.intro));
     const result = new Promise<'win' | 'lose'>(r => (stageDone = r));
     UI.banner('ALLY PHASE');
     mode = 'idle';
@@ -327,7 +353,9 @@ async function campaign() {
     UI.banner('VICTORY');
     await sleep(1200);
     const r = G.endStage(c, s);
-    await UI.dialogue(st.outro);
+    await UI.dialogue(spoken(st.outro)); // before the farewell: the chosen may still have a line in it
+    const chosen = s.units.find(u => u.plumed && G.alive(u)); // fell in the battle: nothing left to say farewell to
+    if (chosen) await farewell(chosen);
     await UI.screen(`<h2>${st.title} &mdash; cleared</h2><p>Sin offered to Hel: ${s.plumeFilled ? 'filled by the plume' : r.sin} / ${s.quota}
       ${r.met ? 'Hel is sated.' : 'Hel is not sated.'} ${c.stage >= G.STAGES.length ? '' : r.met ? 'A bone relic hardens thy band: +1 ATK, +3 HP to all.' : 'Her hound shall hunt thee in the next battle.'}</p>
       ${UI.fatesHtml(r.fates)}<small>Only the Plume costs lives: the fallen rise again for the next battle.</small>`, [{ label: 'Onward', value: '' }]);
@@ -508,7 +536,7 @@ cv.addEventListener('pointerup', e => {
   const d = downs.get(e.pointerId);
   downs.delete(e.pointerId);
   if (!d || d.moved || !s) return;
-  if (view.skipPlume()) return;
+  if (view.skipPlume() || document.body.classList.contains('cine')) return;
   if (e.pointerType === 'touch') return tap(e.clientX, e.clientY);
   const i = view.pick(e.clientX, e.clientY);
   if (i !== null) click(i);

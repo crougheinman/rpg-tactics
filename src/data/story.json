@@ -7,7 +7,7 @@
         { "who": "Hel", "text": "Little mortal, thou reekest of grudge. Sweet. Take this plume of my raven, and when thou art weary of fair fighting, give a soul unto me.", "mood": "grin" },
         { "who": "Wylfred", "text": "I want no gift of thine, Queen of the Cold Hall. I want only the Valkyrie's blood upon the snow.", "mood": "angry" },
         { "who": "Hel", "text": "Then spill blood enough to feed me, and we shall both be sated. Fall short, and my hounds shall follow thee.", "mood": "grin" },
-        { "who": "Ylva", "text": "Draugr upon the ridge, Wylfred. The dead walk where thy father's hall once stood.", "mood": "pained" }
+        { "who": "Ylva", "text": "Draugr upon the ridge, Wylfred. The dead walk where thy father's hall once stood.", "mood": "pained", "gone": [{ "who": "", "text": "The ridge is silent but for the wind. The dead stand where his father's hall once stood." }] }
       ],
       "outro": [
         { "who": "Orm", "text": "The barrow-dead lie still again. Yet I mislike the smell of that feather in thy belt, lad.", "mood": "angry" },
@@ -18,16 +18,16 @@
     {
       "title": "II. Fen of the Hanged",
       "intro": [
-        { "who": "Hild", "text": "Here the jarl hanged his debtors, and the fen keeps them still. Walk soft." },
+        { "who": "Hild", "text": "Here the jarl hanged his debtors, and the fen keeps them still. Walk soft.", "gone": [{ "who": "", "text": "Here the jarl hanged his debtors, and the fen keeps them still. Hild would have told him to walk soft. Wylfred walks soft anyway." }] },
         { "who": "Hel", "text": "So many sins unspent, so many throats unopened. Hasten, Wylfred. My hall is hungry.", "mood": "grin" },
         { "who": "Wylfred", "text": "Forward. Whoever bars the road to the Valkyrie bars it with his life.", "mood": "grin" },
-        { "who": "Ylva", "text": "Spoken like thy father's son. Lead on, Wylfred; we are at thy back.", "mood": "smile" }
+        { "who": "Ylva", "text": "Spoken like thy father's son. Lead on, Wylfred; we are at thy back.", "mood": "smile", "gone": [{ "who": "", "text": "Behind him the band is quieter than it was. No one says they are at his back. They are." }] }
       ],
       "outro": [
-        { "who": "Ylva", "text": "Thou didst not look back once, Wylfred. Not at the dead, not at us.", "mood": "pained" },
-        { "who": "Wylfred", "text": "Looking back is what killed my mother.", "mood": "pained" },
-        { "who": "Hild", "text": "Then we shall look back for thee. Someone ought to.", "mood": "smile" },
-        { "who": "Wylfred", "text": "...Then keep close, and tell me what thou seest.", "mood": "smile" }
+        { "who": "Ylva", "text": "Thou didst not look back once, Wylfred. Not at the dead, not at us.", "mood": "pained", "gone": [{ "who": "", "text": "No one is left to ask why he never looks back at the dead." }] },
+        { "who": "Wylfred", "text": "Looking back is what killed my mother.", "mood": "pained", "needs": "Ylva", "gone": [{ "who": "Wylfred", "text": "(to himself) Looking back is what killed my mother.", "mood": "pained" }] },
+        { "who": "Hild", "text": "Then we shall look back for thee. Someone ought to.", "mood": "smile", "gone": [{ "who": "", "text": "Where Hild would have answered, only the cold does." }] },
+        { "who": "Wylfred", "text": "...Then keep close, and tell me what thou seest.", "mood": "smile", "needs": "Hild", "gone": [{ "who": "Wylfred", "text": "...Then I will look back for all of you.", "mood": "pained" }] }
       ]
     },
     {
