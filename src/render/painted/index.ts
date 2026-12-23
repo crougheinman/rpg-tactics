@@ -4,6 +4,7 @@
 import { bersi } from './bersi';
 import { draugr } from './draugr';
 import { PaintedSpec } from './engine';
+import { helHound } from './hel-hound';
 import { hild } from './hild';
 import { reaverArcher } from './reaver-archer';
 import { seidrWitch } from './seidr-witch';
@@ -22,6 +23,7 @@ export const PAINTED_SPECS: Record<string, PaintedSpec | undefined> = {
   Wylfred: wylfred,
   Ylva: ylva,
   'foe:Draugr': draugr,
+  'foe:Hel-Hound': helHound,
   'foe:Reaver Archer': reaverArcher,
   'foe:Seidr Witch': seidrWitch,
 };

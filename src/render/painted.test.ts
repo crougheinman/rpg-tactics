@@ -58,9 +58,9 @@ describe('painted foes', () => {
   const code = spriteFrames('brute', 1, 'enemy', 'Draugr');
   it('are picked by side and name: generic foes yes, a cast member on the enemy side or a foe\'s name among the allies no', () => {
     const painted = (team: 'ally' | 'enemy', name: string) => paintedKey(team, name) in PAINTED_SPRITES;
-    for (const n of [CLASSES.brute.name, CLASSES.warlock.name, CLASSES.skirmisher.name]) expect([n, painted('enemy', n), painted('ally', n)]).toEqual([n, true, false]);
+    for (const n of [CLASSES.brute.name, CLASSES.warlock.name, CLASSES.skirmisher.name, CLASSES.stalker.name]) expect([n, painted('enemy', n), painted('ally', n)]).toEqual([n, true, false]);
     for (const n of ['Wylfred', 'Ylva', 'Orm', 'Hild', 'Bersi', 'Svala']) expect([n, painted('ally', n), painted('enemy', n)]).toEqual([n, true, false]);
-    expect([CLASSES.archer.name, CLASSES.stalker.name, 'Gondul', ''].some(n => painted('enemy', n))).toBe(false);
+    expect([CLASSES.archer.name, 'Gondul', ''].some(n => painted('enemy', n))).toBe(false);
   });
   it.each(Object.keys(PAINTED_SPRITES).filter(k => k.startsWith('foe:')))('%s, unanimated: the file\'s own left-facing pixels on the mirrored anchor, over the code foe\'s death and ko', async key => {
     const [, dx, dy] = PAINTED_SPRITES[key], file = stillOf(await rgbaOf(key)).img, { img, pal } = await load(key), { frames } = paintedLook(key, { img, pal }, code);

@@ -662,6 +662,7 @@ export const PAINTED_SPRITES: Record<string, [string, number, number]> = {
   Wylfred: ['sprites/wylfred.png', -2, 1],
   Ylva: ['sprites/ylva.png', -3, 1],
   'foe:Draugr': ['sprites/draugr.png', -1, 1],
+  'foe:Hel-Hound': ['sprites/hel-hound.png', -1, 0], // the middle of its four paws on column 14
   'foe:Reaver Archer': ['sprites/reaver-archer.png', -1, 2],
   'foe:Seidr Witch': ['sprites/seidr-witch.png', -1, 1],
 };
