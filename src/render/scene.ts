@@ -444,6 +444,8 @@ export class View {
 
   /** A quarter turn over 30 steps (1 s), eased; pressing again mid-turn continues from where the camera is. */
   rotate(dir: number) { this.yawFrom = this.yaw; this.yawTo += (dir * Math.PI) / 2; this.yawF = 0; }
+  /** Back to the opening view at once, ending a turn under way (the title page turns the field; the stage after it starts as ever). */
+  home() { this.yaw = this.yawTo = Math.PI / 4; this.yawF = ANIM_LEN; this.onViewChange?.(); }
   /** Called once when a Q/E turn has settled and after a resize (main re-picks the tile under the cursor). */
   onViewChange?: () => void;
   /** t seconds of shake (t * 30 frames, amplitude fading out; a 0.25 shake is 7 frames). */

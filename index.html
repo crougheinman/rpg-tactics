@@ -260,6 +260,54 @@
     #crush { grid-column: 2; grid-row: 4; margin-top: 6px; min-height: 44px; }
     .spk { --s: min(78vh, 34vw); }
   }
+  /* ---- Title page: the name over the idling training yard, the menu as beads on a cord. Logic and the ropes: src/ui/title.ts ---- */
+  #title { --edge: #0b0704; --disc: polygon(33.33% 0, 66.67% 0, 66.67% 6.67%, 80% 6.67%, 80% 13.33%, 86.67% 13.33%, 86.67% 20%, 93.33% 20%, 93.33% 33.33%, 100% 33.33%, 100% 66.67%, 93.33% 66.67%, 93.33% 80%, 86.67% 80%, 86.67% 86.67%, 80% 86.67%, 80% 93.33%, 66.67% 93.33%, 66.67% 100%, 33.33% 100%, 33.33% 93.33%, 20% 93.33%, 20% 86.67%, 13.33% 86.67%, 13.33% 80%, 6.67% 80%, 6.67% 66.67%, 0 66.67%, 0 33.33%, 6.67% 33.33%, 6.67% 20%, 13.33% 20%, 13.33% 13.33%, 20% 13.33%, 20% 6.67%, 33.33% 6.67%); /* a pixel disc of 15 x 15 cells */
+    position: absolute; inset: 0; isolation: isolate; display: grid; grid-template: auto 1fr auto / minmax(0, 1fr); justify-items: center; overflow: hidden auto; touch-action: pan-y; text-align: center;
+    padding: 0 max(12px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: rgba(10, 7, 4, .48); transition: background-color .6s steps(18); }
+  #title.dark { background: #140e09; } /* until the field stands behind it */
+  #rope { position: absolute; left: 0; top: 0; z-index: -1; transform: scale(2); transform-origin: 0 0; image-rendering: pixelated; }
+  .bead { --c: #16100b; --lo: #0b0704; --hi: #6a5438; --rim: #6a5438; --u: 4px; position: relative; display: grid; place-items: center; width: calc(15 * var(--u)); height: calc(15 * var(--u)); background: var(--rim); clip-path: var(--disc); }
+  .bead.lit { --c: #8a3aa8; --lo: #5a2170; --hi: #b46ad0; --rim: #b46ad0; }
+  .bead::before { content: ""; position: absolute; inset: var(--u); clip-path: var(--disc); background: linear-gradient(var(--lo) 0 0) 100% 100% / calc(8 * var(--u)) calc(2 * var(--u)), linear-gradient(var(--lo) 0 0) 100% 100% / calc(2 * var(--u)) calc(8 * var(--u)), linear-gradient(var(--lo) 0 0) calc(100% - 2 * var(--u)) calc(100% - 2 * var(--u)) / calc(2 * var(--u)) calc(2 * var(--u)), var(--c); background-repeat: no-repeat; } /* flat cells of shade, bottom right */
+  .bead::after { content: ""; position: absolute; left: calc(4 * var(--u)); top: calc(2 * var(--u)); width: calc(2 * var(--u)); height: var(--u); background: var(--hi); box-shadow: calc(-1 * var(--u)) var(--u) 0 var(--hi); }
+  .bead svg { position: relative; z-index: 1; width: 20px; height: 28px; fill: var(--dim); shape-rendering: crispEdges; } .bead.lit svg { fill: #f3dcff; }
+  #title header { display: grid; justify-items: center; padding-top: clamp(24px, 5vh, 60px); }
+  #title header .bead { --u: 2px; }
+  #title h1 { margin: 12px -.14em 0 0; font-size: clamp(34px, min(9vw, 12vh), 92px); font-weight: normal; line-height: 1; letter-spacing: .14em; text-transform: uppercase; color: var(--gold); text-shadow: 2px 2px 0 #7c5717, 5px 5px 0 var(--edge); }
+  #title header p { margin: 14px 0 0; padding: 2px 10px; font-size: 17px; font-style: italic; text-wrap: balance; background: rgba(14, 9, 6, .75); }
+  #titleMenu { grid-row: 3; width: 100%; display: grid; justify-items: center; }
+  #title button { position: relative; background: none; border: 0; }
+  #title button:focus-visible { outline: none; } #title button:focus-visible .lbl, #begin:focus-visible span { outline: 2px solid var(--gold); outline-offset: 2px; }
+  #title #begin { position: static; min-height: 56px; margin-bottom: 40px; padding: 10px 20px; font-size: 19px; animation: blink 1.6s steps(1) infinite; }
+  #begin span { padding: 4px 12px; background: rgba(14, 9, 6, .75); }
+  #begin::after { content: ""; position: absolute; inset: 0; } /* the whole page is the button */
+  @keyframes blink { 0% { opacity: 1; } 70% { opacity: .35; } }
+  .cord { display: flex; justify-content: center; }
+  .cord button { display: grid; justify-items: center; align-content: start; gap: 10px; width: clamp(176px, 20vw, 232px); padding: 8px; animation: thread .3s steps(9) calc(var(--i) * .1s) backwards; }
+  @keyframes thread { from { transform: translate(var(--tx, -80px), var(--ty, 0)); opacity: 0; } }
+  .lbl { display: grid; justify-items: center; gap: 2px; padding: 4px 12px 5px; white-space: nowrap; font-size: 18px; line-height: 1.2; background: #16100b; border: 2px solid var(--line); box-shadow: 0 0 0 2px var(--edge); }
+  .lbl small { font-size: 14px; color: var(--dim); }
+  .spent { display: flex; gap: 5px; margin: 3px 0 2px; } .spent .bead { --u: 1px; }
+  .cord button:focus-visible > .bead { --rim: var(--gold); } .cord button:focus-visible .lbl { color: var(--gold); }
+  @media (hover: hover) { .cord button:hover > .bead { --rim: var(--gold); } .cord button:hover .lbl, #title #begin:hover { color: var(--gold); } }
+  .cord button:active > .bead, .cord button:active .lbl { transform: translate(2px, 2px); }
+  .ask { max-width: 520px; margin-bottom: 26px; padding: 10px 18px 12px; background: #16100b; border: 2px solid var(--line); box-shadow: 0 0 0 2px var(--edge), inset 0 0 0 2px var(--edge); }
+  .ask h2 { margin: 0 0 4px; font-size: 21px; font-weight: normal; letter-spacing: .06em; color: var(--gold); } .ask p { margin: 0; font-size: 15px; }
+  @media (max-width: 640px) and (orientation: portrait) { /* the cord hangs, labels to its right */
+    #title h1 { font-size: clamp(44px, 14vw, 84px); } #title h1 span { display: block; }
+    #title header { padding-top: clamp(24px, 6vh, 60px); } #title header p { max-width: 300px; font-size: 16px; }
+    .cord { flex-direction: column; } .cord button { --tx: 0; --ty: -50px; grid-template-columns: 60px auto; align-items: center; justify-content: start; justify-items: start; text-align: left; gap: 12px; width: 260px; }
+    .lbl { justify-items: start; }
+    #title:has(.ask) header p { display: none; }
+  }
+  @media (max-height: 500px) and (orientation: landscape) {
+    #title { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+    #title header { padding-top: 10px; } #title h1 { margin-top: 8px; font-size: clamp(30px, 6.6vw, 52px); } #title header p { margin-top: 8px; font-size: 15px; }
+    #title #begin { margin-bottom: 12px; }
+    .cord button { gap: 6px; padding: 4px 8px; } .lbl { font-size: 16px; padding: 3px 10px 4px; }
+    #title:has(.ask) header p { display: none; } .ask { margin-bottom: 8px; padding: 6px 14px 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) { #title, #title * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
@@ -296,7 +344,12 @@
 <div id="floats"></div>
 <div id="flash"></div>
 <div id="death" role="status" hidden><i></i><b></b><i></i></div>
-<div id="screen"></div>
+<div id="screen" hidden></div>
+<main id="title" class="dark">
+  <canvas id="rope" aria-hidden="true"></canvas>
+  <header><i class="bead lit" aria-hidden="true"></i><h1>Beads <span>of Sin</span></h1><p>A tactical saga of grudges, sin, and the price of vengeance.</p></header>
+  <div id="titleMenu"></div>
+</main>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

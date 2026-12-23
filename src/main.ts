@@ -9,6 +9,7 @@ import { preloadPainted } from './render/art';
 import { preloadGondul } from './render/gondul';
 import { IMPACT_MS, Mark, View } from './render/scene';
 import { ZOOM_MAX, pinchStep } from './render/fit';
+import { cord, splash } from './ui/title';
 import * as UI from './ui/ui';
 
 const SAVE = 'plume-tactics-save';
@@ -345,6 +346,7 @@ async function endTurn() {
 // ---------- campaign flow ----------
 
 async function campaign() {
+  backdrop(false);
   for (;;) {
     localStorage.setItem(SAVE, JSON.stringify(c));
     s = G.createStage(c, c.stage);
@@ -407,6 +409,7 @@ async function campaign() {
 
 /** The training grounds: a scripted fight on its own map with a throwaway band (the real campaign and save are never touched). */
 async function training() {
+  backdrop(false);
   const real = c;
   c = G.newCampaign();
   trainSkipped = false;
@@ -463,30 +466,46 @@ function devCampaign(): G.Campaign | null {
   return d;
 }
 
+let turner = 0;
+/** The title page and its scenery: the training yard, idling, a quarter turn every 9 s. Nothing of it is a stage: s stays empty, so no HUD, hover or refresh runs on it. */
+function backdrop(on: boolean) {
+  clearInterval(turner);
+  UI.$('title').hidden = !on;
+  s = undefined!; sel = null; // the yard just trained in is over
+  if (!on) return view.home();
+  const yard = G.createTraining();
+  view.build(yard.grid, yard.units, G.TRAINING_SEED, 0);
+  view.highlight(new Map(), null);
+  view.hover(null);
+  UI.$('title').classList.remove('dark');
+  turner = window.setInterval(() => { if (!document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) view.rotate(1); }, 9000);
+}
+
 async function title() {
   // the first tap / click / key starts sound (pointerup from a finger and touchend count as the gesture on mobile browsers)
   for (const ev of ['pointerup', 'touchend', 'keydown']) addEventListener(ev, initAudio, { capture: true });
-  await UI.screen('<h1>BEADS OF SIN</h1><p>A tactical saga of grudges, sin, and the price of vengeance.</p>', [{ label: `${touch ? 'Tap' : 'Click'} to begin`, value: '' }]);
+  void painted.then(() => backdrop(true)); // sprite sheets are cached on first use, so the field waits for the stills
+  await splash(`${touch ? 'Tap' : 'Click'} to begin`);
   initAudio(); // first user gesture: only now may sound start
   sfx('click');
-  await painted; // sprite sheets are cached on first use
+  await painted;
   if (import.meta.env.DEV && location.hash === '#training') { c = G.newCampaign(); await training(); c = G.newCampaign(); return void campaign(); }
   const dev = devCampaign();
   if (dev) { c = dev; return void campaign(); }
   const saved = load();
   let choice: string;
   for (;;) {
-    choice = await UI.screen('<h1>BEADS OF SIN</h1>', [
-      { label: 'New Game', value: 'new' },
-      ...(saved ? [{ label: 'Continue', value: 'cont', sub: `Stage ${saved.stage + 1} · beads spent ${saved.plumeUses}×` }] : []),
-      { label: 'Training Grounds', value: 'train', sub: 'learn every combat rule' },
-    ]);
-    if (choice === 'train') { await training(); continue; }
+    choice = await cord([
+      ...(saved ? [{ label: 'Continue', value: 'cont', rune: 'road', sub: `Stage ${saved.stage + 1}`, spent: saved.plumeUses } as const] : []),
+      { label: 'New game', value: 'new', rune: 'day' },
+      { label: 'Training grounds', value: 'train', rune: 'war' },
+    ], !touch);
+    if (choice === 'train') { await training(); backdrop(true); continue; }
     if (choice === 'new' && !trainingDone(localStorage)) {
-      const t = await UI.screen('<h2>New to the cold hall?</h2><p>The training grounds teach every combat rule in about ten minutes. Nothing there touches your saga.</p>',
-        [{ label: 'Begin training', value: 'train', sub: 'recommended' }, { label: 'Skip: I know how to play', value: 'skip' }]);
+      const t = await cord([{ label: 'Begin training', value: 'train', rune: 'war', sub: 'recommended' }, { label: 'Skip', value: 'skip', rune: 'day', sub: 'I know how to play' }], !touch,
+        '<div class="ask"><h2>New to the cold hall?</h2><p>The training grounds teach every combat rule in about ten minutes. Nothing there touches your saga.</p></div>');
       if (t === 'train') await training();
-      markTrainingDone(localStorage); // asked once; the title button replays it
+      markTrainingDone(localStorage); // asked once; the title's bead replays it
     }
     break;
   }
