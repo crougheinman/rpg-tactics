@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { RECRUITS, newCampaign } from '../core/game';
+import story from '../data/story.json';
 import { MOODS, PAINTED, portrait } from './portrait';
 
 describe('painted portraits', () => {
@@ -21,5 +23,16 @@ describe('painted portraits', () => {
     expect(portrait('Bersi', 'knight', 'ally', 1, 'smile')).toContain('bersi.webp"'); // no such mood yet: neutral
     for (const [name, cls] of [['Hel-Hound', 'stalker'], ['Swordsman', 'swordsman']] as const)
       expect(portrait(name, cls, 'enemy')).toMatch(/^<svg/);
+  });
+
+  it('everyone the plume can take has a Wylfred whisper, then Hel taunting and laughing last, in moods that are painted', () => {
+    const names = [...newCampaign().roster, ...Object.values(RECRUITS)].filter(r => !r.hero).map(r => r.name).sort();
+    expect(names).toEqual(['Bersi', 'Hild', 'Orm', 'Svala', 'Ylva']);
+    expect(Object.keys(story.plume).sort()).toEqual(names);
+    for (const [name, lines] of Object.entries(story.plume)) {
+      expect(lines[0].who).toBe(name);
+      expect(lines.map(l => l.who)).toEqual([name, 'Wylfred', 'Hel', 'Wylfred', 'Hel']);
+      for (const l of lines) expect(MOODS.has(`${PAINTED.get(l.who.toLowerCase())}-${l.mood}`), `${l.who} ${l.mood}`).toBe(true);
+    }
   });
 });

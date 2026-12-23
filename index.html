@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Plume of the Cold Hall</title>
+<title>The Cursed Plume</title>
 <style>
   :root { --ink: #e9dcc3; --dim: #a8987c; --gold: #d8b25a; --blood: #a8322a; --bg: rgba(22, 16, 11, .86); --line: #6a5438; }
   * { box-sizing: border-box; }
@@ -101,7 +101,8 @@
   #hud, #battle, #floats { transition: opacity .25s steps(8), visibility .25s; }
   #dim { position: absolute; inset: 0; background: rgba(10, 7, 4, .5); opacity: 0; pointer-events: none; transition: opacity .3s steps(9); }
   body.talking #dim { opacity: 1; pointer-events: auto; cursor: pointer; }
-  body.talking :is(#hud, #battle, #floats) { opacity: 0; visibility: hidden; }
+  body:is(.talking, .cine) :is(#hud, #battle, #floats) { opacity: 0; visibility: hidden; }
+  body.white #banner { top: 14%; color: #5c4078; text-shadow: none; } body.white.low #banner { top: 74%; } /* Destiny Plume: on the white screen, away from the chosen */
 
   /* Touch screens and windows under 1100 px (where the centred desktop bar would run into the log): bottom-right action grid,
      44 px targets, notch-safe edges. Key hints go under 900 px; on-screen hotkeys (turn, mute, back) replace the help under 760 px. */

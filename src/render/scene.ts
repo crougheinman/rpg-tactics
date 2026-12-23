@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 import { ALLY_SPAWN, ENEMY_SPAWN, Grid, Unit, alive, hashStr, neighbours, pathDist, pickNearest, rng, statusTags } from '../core/game';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, Anim, FH, FOOT_X, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, propSprite, unitSheet } from './art';
-import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
+import { Ix, MASTER, MASTER_RGB, blit, hash } from './pixel';
+import { BURST, CELL, CineState, END, GLOW_PAD, PUFF, RUNES, SMOKE, SPARK, cineAt, glowSheet, glyphs, puffAt, runeAt } from './plume';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
 import { ZOOM_MAX, nearestWithin, panLimit, viewScale, zoomPan } from './fit';
 
@@ -71,13 +72,34 @@ function badgeTexture(text: string) {
   return pixelTex(c);
 }
 
+/** The violet glow of a Plume-bound unit: a second billboard over its sprite, on the same frame grid (each frame 2 px wider all round, see glowSheet). */
+function haloSprite(sheet: Sheet) {
+  const { canvas: c } = sheet, g = glowSheet(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height, FW, FH);
+  const tex = new THREE.DataTexture(g.data, g.w, g.h); // nearest-filtered by default
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  tex.repeat.set(1 / ANIM_LEN, 1 / ANIM_ROWS.length);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
+  s.scale.set((FW + 2 * GLOW_PAD) * PX, (FH + 2 * GLOW_PAD) * PX, 1);
+  return s;
+}
+
+/** A running Destiny Plume cinematic. fx rides on the camera (its units are world units in the screen plane), so pan, zoom and Q/E cannot break it. */
+interface Cine {
+  e: SpriteEntry; f: number; fx: THREE.Group; onBurst?: (skipped: boolean) => void; done: () => void;
+  dark: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; rim: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; white: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  quads: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; n: number; // runes and smoke: one mesh of up to QUADS glyph quads, n used
+}
+const QUADS = 2 * RUNES.length + SMOKE.length;
+
 // at = feet position on the tile; the sprite itself sits DEPTH_BIAS toward the camera along the view axis (invisible in an
 // orthographic view) so the billboard's head is not swallowed by a higher tile behind it.
 // ponytail: the bias also lets a feet-level sliver poke over a 1-level ledge in front; fine at these heights.
 interface SpriteEntry {
   s: THREE.Sprite; tex: THREE.Texture; sheet: Sheet; unit: Unit; badge: THREE.Sprite; badgeKey: string;
   at: THREE.Vector3; tile: number; path: number[]; seg: { from: THREE.Vector3; to: THREE.Vector3; u: number } | null;
-  anim: Anim; f: number; walkF: number; hitIn: number; flash: number; frame: number; phase: number; opacity: number; // f: frames into the current anim; hitIn: steps until the victim's recoil; flash: red tint steps left
+  anim: Anim; f: number; walkF: number; hitIn: number; flash: number; frame: number; phase: number; opacity: number; glow: number; halo: THREE.Sprite | null; // f: frames into the current anim; hitIn: steps until the victim's recoil; flash: red tint steps left
 }
 
 export class View {
@@ -89,6 +111,8 @@ export class View {
   private yawTo = Math.PI / 4;
   private yawF = ANIM_LEN; // steps into the current turn (ANIM_LEN = settled)
   private shakeF = 0; private shakeX = 0; private shakeY = 0;
+  private quakeX = 0; private quakeY = 0; // the Plume's ground shake: whole buffer pixels in the screen plane, apart from the hit shake
+  private cine: Cine | null = null;
   private frame = 0; // global 30 fps step counter
   private acc = 0;
   private world = new THREE.Group();
@@ -209,6 +233,8 @@ export class View {
   private tilePos(i: number) { return this.pos(i % this.grid.w, Math.floor(i / this.grid.w)); }
 
   build(grid: Grid, units: Unit[], seed: number, stage = 0) {
+    this.endCine();
+    for (const e of this.sprites.values()) { e.halo?.material.map?.dispose(); e.halo?.material.dispose(); }
     this.world.clear();
     this.sprites.clear();
     this.tiles = []; this.overlays = []; this.props = [];
@@ -295,7 +321,7 @@ export class View {
       badge.renderOrder = 5; // follows the sprite's head in tick()
       badge.visible = false;
       this.world.add(s, badge);
-      this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', f: 0, walkF: 0, hitIn: 0, flash: 0, frame: 0, phase: Math.floor(r() * ANIM_LEN), opacity: 1 });
+      this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', f: 0, walkF: 0, hitIn: 0, flash: 0, frame: 0, phase: Math.floor(r() * ANIM_LEN), opacity: 1, glow: 0, halo: null });
     }
   }
 
@@ -383,6 +409,101 @@ export class View {
   /** t seconds of shake (t * 30 frames, amplitude fading out; a 0.25 shake is 7 frames). */
   shake(t = 0.25) { this.shakeF = Math.max(this.shakeF, Math.round(t * FPS)); }
 
+  // ---------- Destiny Plume ----------
+
+  /** The Destiny Plume cinematic (timeline: plume.ts). The chosen's billboard is drawn after the dark / white overlays (renderOrder), so they cover everything
+   *  but it. onBurst fires once, at the explosion (or at the skip). Resolves after 9 s or skipPlume(), with everything of it disposed. */
+  async plumeCinematic(id: string, onBurst?: (skipped: boolean) => void) {
+    await this.settle();
+    this.endCine();
+    const e = this.sprites.get(id);
+    if (!e) return onBurst?.(true);
+    const c = this.toView(e.s.position), hw = this.camera.right / PX, hh = this.camera.top / PX;
+    if (Math.abs(c.x) > hw - 24 || Math.abs(c.y) > hh - 48) this.setPan(this.pan.x + c.x * PX, this.pan.y + c.y * PX); // panned out of a zoomed view: bring the chosen back
+    const fx = new THREE.Group(), over = <G extends THREE.BufferGeometry>(geo: G, mat: THREE.MeshBasicMaterial, order: number) => {
+      const m = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(geo, mat);
+      mat.depthTest = false;
+      m.renderOrder = order; m.position.z = -1; m.frustumCulled = false;
+      fx.add(m);
+      return m;
+    };
+    const geo = new THREE.BufferGeometry(), attr = (n: number) => new THREE.BufferAttribute(new Float32Array(QUADS * 4 * n), n).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', attr(3)).setAttribute('uv', attr(2)).setAttribute('color', attr(4));
+    geo.setIndex(Array.from({ length: QUADS }, (_, i) => [0, 1, 2, 2, 1, 3].map(v => i * 4 + v)).flat());
+    const cells = glyphs(), ink = new THREE.MeshBasicMaterial({ map: atlas(cells, cells.length), vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false });
+    // drawing order: the field (0-6), dark 8, the burst's violet rim 9 and white 10, the chosen 11, runes and smoke 12
+    const dark = over(new THREE.PlaneGeometry(1, 1), unlit(0x07040c, 0), 8), disc = new THREE.CircleGeometry(1, 48);
+    const rim = over(disc, unlit(new THREE.Color(MASTER[28]).getHex(), 1), 9), white = over(disc, unlit(0xffffff, 1), 10), quads = over(geo, ink, 12);
+    rim.visible = white.visible = false;
+    e.s.renderOrder = 11;
+    e.s.material.depthTest = false;
+    this.scene.add(fx);
+    await new Promise<void>(done => { this.cine = { e, f: 0, fx, onBurst, done, dark, rim, white, quads, n: 0 }; });
+  }
+  /** Jumps to the cinematic's end state; false when none is running. */
+  skipPlume() { return this.endCine(); }
+
+  private endCine() {
+    const c = this.cine;
+    if (!c) return false;
+    this.cine = null;
+    this.quakeX = this.quakeY = 0;
+    this.scene.remove(c.fx);
+    for (const m of c.fx.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[]) { m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); }
+    c.e.s.renderOrder = 0;
+    Object.assign(c.e.s.material, { depthTest: true, alphaTest: 0.3 });
+    c.e.glow = 1;
+    c.onBurst?.(true);
+    c.done();
+    return true;
+  }
+
+  /** A world point in the screen plane: buffer pixels from the view's centre, y up. */
+  private toView(p: THREE.Vector3) {
+    const d = p.clone().sub(this.camera.position).applyQuaternion(this.camera.quaternion.clone().invert());
+    return { x: d.x / PX, y: d.y / PX };
+  }
+
+  /** One glyph quad centred on (x, y) (toView pixels), on whole buffer pixels; lit multiplies its colour. */
+  private quad(c: Cine, cell: number, x: number, y: number, a: number, lit = 1) {
+    if (c.n >= QUADS) return;
+    const { position: p, uv, color } = c.quads.geometry.attributes, hw = this.camera.right / PX, hh = this.camera.top / PX, cells = PUFF + 4;
+    const x0 = Math.round(x - CELL / 2 + hw) - hw, y0 = Math.round(y - CELL / 2 + hh) - hh, v = c.n++ * 4;
+    for (let i = 0; i < 4; i++) {
+      p.setXYZ(v + i, (x0 + (i & 1) * CELL) * PX, (y0 + (i >> 1) * CELL) * PX, 0);
+      uv.setXY(v + i, (cell + (i & 1)) / cells, i >> 1);
+      color.setXYZW(v + i, lit, lit, lit, a);
+    }
+  }
+
+  /** One step of the cinematic's overlays, runes and smoke, after the sprites were placed. */
+  private stepCine(c: Cine, st: CineState) {
+    const f = c.f, hw = this.camera.right / PX, hh = this.camera.top / PX, feet = this.toView(c.e.s.position), chest = { x: feet.x, y: feet.y + 13 };
+    c.dark.visible = st.dark > 0;
+    c.dark.material.opacity = st.dark;
+    c.dark.scale.set((2 * hw + 2) * PX, (2 * hh + 2) * PX, 1);
+    const full = (Math.hypot(hw + Math.abs(chest.x), hh + Math.abs(chest.y)) + 4) * PX;
+    c.white.visible = st.disc > 0 && st.white > 0;
+    c.rim.visible = c.white.visible && st.disc < 1;
+    c.white.material.opacity = st.white;
+    c.white.scale.setScalar(Math.max(PX, full * st.disc));
+    c.rim.scale.setScalar(full * st.disc + 10 * PX);
+    for (const m of [c.white, c.rim]) { m.position.x = chest.x * PX; m.position.y = chest.y * PX; }
+    c.n = 0;
+    for (const r of RUNES) {
+      const p = runeAt(r, f, hw, hh, chest.x, chest.y), old = runeAt(r, f - 5, hw, hh, chest.x, chest.y);
+      if (old && p) this.quad(c, r.glyph, old.x, old.y, 0.3 * old.a, 1); // a faint afterimage
+      if (p) this.quad(c, r.glyph, p.x, p.y, p.a, 1.3 + 1.6 * p.u);
+      else if (f > r.end && f <= r.end + 6) this.quad(c, SPARK + Math.floor((f - r.end - 1) / 2), chest.x, chest.y, 1, 3);
+    }
+    const ground = feet.y - st.lift;
+    for (const s of SMOKE) { const p = puffAt(s, f); if (p) this.quad(c, PUFF + p.size, feet.x + p.x, ground + p.y, p.a); }
+    c.quads.geometry.setDrawRange(0, c.n * 6);
+    for (const a of Object.values(c.quads.geometry.attributes)) a.needsUpdate = true;
+    if (f === BURST) { c.onBurst?.(false); c.onBurst = undefined; }
+    if (++c.f > END) this.endCine();
+  }
+
   /** Screen position of a unit's head, for DOM popups. */
   screenOf(u: Unit) {
     const p = (this.sprites.get(u.id)?.s.position ?? this.pos(u.x, u.y)).clone();
@@ -425,7 +546,8 @@ export class View {
   private cam() {
     this.camera.position.set(Math.sin(this.yaw) * 20 + this.shakeX, 16 + this.shakeY, Math.cos(this.yaw) * 20);
     this.camera.lookAt(0, 1, 0);
-    this.camera.translateX(this.pan.x).translateY(this.pan.y);
+    this.camera.translateX(this.pan.x + this.quakeX * PX).translateY(this.pan.y + this.quakeY * PX);
+    if (this.cine) { this.cine.fx.position.copy(this.camera.position); this.cine.fx.quaternion.copy(this.camera.quaternion); }
   }
 
   /** Called every display frame: runs the 30 fps simulation steps that are due, then draws. */
@@ -444,18 +566,22 @@ export class View {
       this.yaw = this.yawFrom + (this.yawTo - this.yawFrom) * u * u * (3 - 2 * u);
       if (this.yawF === ANIM_LEN) { this.yaw = this.yawTo; queueMicrotask(() => this.onViewChange?.()); } // after this step's camera update
     }
-    const sh = (this.shakeF > 0 ? this.shakeF-- / FPS : 0) * 0.6;
-    this.shakeX = (Math.random() - 0.5) * sh; this.shakeY = (Math.random() - 0.5) * sh;
+    // ponytail: random jolt, capped so a long shake fades in, snapped to whole buffer pixels (a 0.18 s hit shakes ~3 px, a Soul Crush ~5 px)
+    const sh = Math.min(this.shakeF > 0 ? this.shakeF-- / FPS : 0, 0.25) * 1.6, jolt = () => Math.round((Math.random() - 0.5) * sh / PX) * PX;
+    this.shakeX = jolt(); this.shakeY = jolt();
+    const cine = this.cine, st = cine && cineAt(cine.f);
+    if (cine && st) [this.quakeX, this.quakeY] = [1, 2].map(k => Math.round((hash(cine.f, k, 5) * 2 - 1) * st.quake));
     this.cam();
     const pulse = 0.75 + 0.25 * wave;
     for (const o of this.overlays) if (o.fill.visible) (o.fill.material as THREE.MeshBasicMaterial).opacity = o.base * pulse;
     (this.hoverMark.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.7 + 0.3 * pulse;
     const toCam = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-DEPTH_BIAS);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion), right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
     const occupied = new Set<number>();
     // the foes start on +x (ENEMY_SPAWN): when Q/E turns +x to screen-left, mirror every sheet so both sides still face each other
-    this.flip = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion).x < 0;
+    this.flip = right.x < 0;
     let arrowAt: THREE.Vector3 | null = null;
+    const glowPulse = 0.8 + 0.6 * Math.round(2 + 2 * Math.cos((Math.PI * this.frame) / ANIM_LEN)) / 4; // the Plume glow breathes over 2 s in five levels
     for (const e of this.sprites.values()) {
       const { s, unit, badge } = e;
       if (alive(unit)) occupied.add(e.tile);
@@ -466,11 +592,32 @@ export class View {
       e.tex.offset.y = (ANIM_ROWS.length - 1 - row) / ANIM_ROWS.length;
       s.center.x = (unit.team === 'enemy') !== this.flip ? 1 - FOOT_X : FOOT_X; // the feet stay on the tile centre either way
       s.position.copy(e.at).add(toCam);
+      const chosen = cine?.e === e;
+      if (chosen) { // it floats; until the burst it hangs steady while the ground quakes beneath it
+        s.position.addScaledVector(up, (st!.lift + (cine.f < BURST ? this.quakeY : 0)) * PX);
+        if (cine.f < BURST) s.position.addScaledVector(right, this.quakeX * PX);
+        s.material.alphaTest = st!.lift > 0 ? 0.5 : 0.3; // no contact shadow under its soles in mid-air
+      }
       const m = s.material, k = e.flash / ANIM_LEN; // the red hit tint fades out over 30 frames
       m.opacity = e.opacity;
       s.visible = m.opacity > 0;
       if (e.flash > 0) m.color.setRGB(1, 1 - 0.58 * k, 1 - 0.65 * k);
-      else m.color.setHex(e.anim === 'ko' ? 0x9a9aa4 : unit.plumed ? 0xffd0ff : unit.team === 'ally' && unit.acted ? 0x8a8070 : 0xffffff);
+      else m.color.setHex(e.anim === 'ko' ? 0x9a9aa4 : unit.team === 'ally' && unit.acted ? 0x8a8070 : 0xffffff);
+      // Plume-bound: the violet glow, held back until the runes are absorbed; it goes out as the unit falls
+      e.glow = chosen ? st!.glow : Math.max(0, Math.min(1, e.glow + (unit.plumed && alive(unit) ? 1 : -1) / 15));
+      if (e.glow > 0 && !e.halo) this.world.add(e.halo = haloSprite(e.sheet));
+      if (e.halo) {
+        const h = e.halo, k = e.glow * glowPulse;
+        h.visible = e.glow > 0 && s.visible;
+        h.position.copy(s.position).addScaledVector(toCam, 0.03);
+        h.renderOrder = s.renderOrder;
+        h.center.set((s.center.x * FW + GLOW_PAD) / (FW + 2 * GLOW_PAD), (s.center.y * FH + GLOW_PAD) / (FH + 2 * GLOW_PAD));
+        const t = h.material.map!;
+        t.repeat.x = e.tex.repeat.x; t.offset.copy(e.tex.offset);
+        h.material.color.setScalar(k);
+        h.material.opacity = Math.min(1, k);
+        h.material.depthTest = s.material.depthTest;
+      }
       const key = alive(unit) ? statusTags(unit).join(' ') : '';
       if (key !== e.badgeKey) {
         e.badgeKey = key;
@@ -478,7 +625,7 @@ export class View {
         badge.material.map = key ? badgeTexture(key) : null;
         badge.material.needsUpdate = true;
       }
-      badge.visible = !!key && s.visible;
+      badge.visible = !!key && s.visible && !chosen;
       badge.position.copy(s.position).addScaledVector(up, HEAD); // billboards are screen-aligned: offset along the camera's up
       if (e.tile === this.selTile && alive(unit)) arrowAt = badge.position.clone().addScaledVector(up, ((badge.visible ? 11 : 1) + Math.round(1 + wave)) * PX); // the arrow bobs 0-2 px over 30 frames
     }
@@ -502,5 +649,6 @@ export class View {
       }
       a.needsUpdate = true;
     }
+    if (cine && st) this.stepCine(cine, st);
   }
 }

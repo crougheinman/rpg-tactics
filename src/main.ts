@@ -127,7 +127,7 @@ function click(i: number) {
       const dmg = G.venomArrow(s, sel, u);
       if (dmg !== null) {
         view.strike(sel.id, u.id);
-        setTimeout(() => { UI.float(view.screenOf(u), `${dmg}`); sfx('hit'); view.shake(0.12); }, IMPACT_MS); // when the blow lands
+        setTimeout(() => { UI.float(view.screenOf(u), `${dmg}`); sfx('hit'); view.shake(0.18); }, IMPACT_MS); // when the blow lands
         UI.log(`${sel.name} looses a Venom Arrow at ${u.name} for ${dmg}${u.poison ? '; poison takes hold' : ''}.`);
         if (!G.alive(u)) { sfx('death'); UI.log(`${u.name} is slain.`); }
         ev('venom');
@@ -186,10 +186,24 @@ async function plume() {
   mode = 'busy';
   const ok = await UI.screen(`<h2>Destiny Plume</h2><p>Thrust Hel's plume into ${u.name}'s heart?\nThey gain terrible strength, the band is made whole and Hel's quota is filled.\nPoison and stagger cannot touch them.\nWhen this battle ends, ${u.name} dies forever.\n\n(Plume used ${c.plumeUses} time(s) so far.)</p>`,
     [{ label: 'Do it', value: 'y' }, { label: 'Not yet', value: 'n' }]);
-  mode = 'idle';
-  if (ok !== 'y' || !G.usePlume(c, s, u)) return refresh();
-  sfx('plume'); UI.flash('#b04aff'); UI.banner('DESTINY PLUME'); ev('plume');
+  if (ok !== 'y' || !G.usePlume(c, s, u)) { mode = 'idle'; return refresh(); }
+  sel = null; hovered = null; view.hover(null); // no arrow, no marks in the dark; the chosen is selected again afterwards
+  refresh();
+  const cls = document.body.classList;
+  cls.add('cine'); // the HUD steps back
+  sfx('rumble');
+  await view.plumeCinematic(u.id, skipped => { // 9 s, or until a tap / click / Space / Enter
+    sfx('plume');
+    if (!skipped) { cls.add('white'); cls.toggle('low', view.screenOf(u).y < innerHeight / 2); } // the banner reads on white, clear of the chosen
+    UI.banner('DESTINY PLUME');
+  });
   UI.log(`${u.name} is bound by the plume. Their fate is sealed.`);
+  await sleep(300); // a beat on the glowing chosen; the tap that skipped cannot land on anything
+  const talk = UI.dialogue((story.plume as Record<string, { who: string; text: string; mood?: string }[]>)[u.name] ?? []); // the chosen's words, then Wylfred's whisper
+  cls.remove('cine', 'white', 'low'); // the HUD stays hidden while they talk
+  await talk;
+  sel = u; mode = 'idle';
+  ev('plume'); // the training lesson moves on only now, when its strip can show
   refresh();
 }
 
@@ -213,7 +227,7 @@ async function battle(leader: G.Unit, target: G.Unit) {
     if (h.overkill) UI.float({ x: p.x, y: p.y + 26 }, `+${h.overkill} sin`, 'sin');
     if (h.stagger) { UI.float({ x: p.x, y: p.y - 30 }, 'STAGGER', 'sin'); UI.log(`${byId(h.unitId).name}'s chain staggers ${target.name}: it cannot move next phase.`); }
     sfx(h.crush ? 'crush' : h.chain >= 3 ? 'chain' : 'hit', h.chain);
-    view.shake(h.crush ? 0.7 : 0.12);
+    view.shake(h.crush ? 0.7 : 0.18);
     if (h.crush) { UI.flash('#fff3c0'); UI.banner('SOUL CRUSH'); }
     UI.hud(s, c.plumeUses);
   };
@@ -399,7 +413,7 @@ function devCampaign(): G.Campaign | null {
 async function title() {
   // the first tap / click / key starts sound (pointerup from a finger and touchend count as the gesture on mobile browsers)
   for (const ev of ['pointerup', 'touchend', 'keydown']) addEventListener(ev, initAudio, { capture: true });
-  await UI.screen('<h1>PLUME OF THE COLD HALL</h1><p>A tactical saga of grudges, sin, and the price of vengeance.</p>', [{ label: `${touch ? 'Tap' : 'Click'} to begin`, value: '' }]);
+  await UI.screen('<h1>THE CURSED PLUME</h1><p>A tactical saga of grudges, sin, and the price of vengeance.</p>', [{ label: `${touch ? 'Tap' : 'Click'} to begin`, value: '' }]);
   initAudio(); // first user gesture: only now may sound start
   sfx('click');
   await painted; // sprite sheets are cached on first use
@@ -409,7 +423,7 @@ async function title() {
   const saved = load();
   let choice: string;
   for (;;) {
-    choice = await UI.screen('<h1>PLUME OF THE COLD HALL</h1>', [
+    choice = await UI.screen('<h1>THE CURSED PLUME</h1>', [
       { label: 'New Game', value: 'new' },
       ...(saved ? [{ label: 'Continue', value: 'cont', sub: `Stage ${saved.stage + 1} · plume used ${saved.plumeUses}×` }] : []),
       { label: 'Training Grounds', value: 'train', sub: 'learn every combat rule' },
@@ -447,6 +461,7 @@ const cv = view.renderer.domElement;
 const hoverAt = (x: number, y: number) => {
   if (!s) return;
   mouse = { x, y };
+  if (document.body.classList.contains('cine')) return; // no gold tile wandering through the Plume's dark
   const i = view.pick(x, y);
   if (i === hovered) return UI.placeTip(x, y);
   hovered = i;
@@ -493,6 +508,7 @@ cv.addEventListener('pointerup', e => {
   const d = downs.get(e.pointerId);
   downs.delete(e.pointerId);
   if (!d || d.moved || !s) return;
+  if (view.skipPlume()) return;
   if (e.pointerType === 'touch') return tap(e.clientX, e.clientY);
   const i = view.pick(e.clientX, e.clientY);
   if (i !== null) click(i);
@@ -519,6 +535,7 @@ UI.$('btnRotR').onclick = () => view.rotate(1);
 UI.$('btnMute').onclick = mute;
 addEventListener('keydown', e => {
   if (e.code === 'KeyM') return mute();
+  if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat && view.skipPlume()) return e.preventDefault();
   if (e.code === 'KeyQ') view.rotate(-1);
   if (e.code === 'KeyE') view.rotate(1);
   if (battleKeys) return battleKeys(e);
@@ -527,7 +544,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyW') wait();
   if (e.code === 'KeyV') venom();
   if (e.code === 'KeyP') void plume();
-  if (e.code === 'Enter') void endTurn();
+  if (e.code === 'Enter' && !e.repeat) void endTurn();
 });
 
 if (import.meta.env.DEV && location.hash === '#gallery') void Promise.all([import('./render/gallery'), painted]).then(([m]) => m.gallery());

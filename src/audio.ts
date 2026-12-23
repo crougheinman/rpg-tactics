@@ -65,20 +65,22 @@ function tone(f: number, t: number, dur: number, type: OscillatorType, vol: numb
   o.stop(e.end + 0.05);
 }
 
-function noise(t: number, dur: number, vol: number, freq: number, type: BiquadFilterType = 'bandpass') {
-  const e = envelope(t, vol, 0.001, dur, freq);
+function noise(t: number, dur: number, vol: number, freq: number, type: BiquadFilterType = 'bandpass', dest: AudioNode = master, attack = 0.001) {
+  const e = envelope(t, vol, attack, dur, freq);
   const b = ctx!.createBuffer(1, Math.ceil(ctx!.sampleRate * (e.end - e.start)), ctx!.sampleRate), d = b.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   const s = ctx!.createBufferSource(), f = ctx!.createBiquadFilter(), g = ctx!.createGain();
   s.buffer = b; f.type = type; f.frequency.value = e.freq;
-  g.gain.setValueAtTime(e.peak, e.start);
+  g.gain.setValueAtTime(FLOOR, e.start);
+  g.gain.linearRampToValueAtTime(e.peak, e.attackEnd);
   g.gain.exponentialRampToValueAtTime(FLOOR, e.end);
-  s.connect(f).connect(g).connect(master);
+  s.connect(f).connect(g).connect(dest);
   g.connect(verb);
   s.start(e.start);
 }
 
-export type Sfx = 'hit' | 'chain' | 'heal' | 'plume' | 'crush' | 'click' | 'death' | 'hurt';
+let rumble: GainNode | null = null; // the plume's 5 s rumble has its own bus, so the explosion (or a skip) can cut it
+export type Sfx = 'hit' | 'chain' | 'heal' | 'rumble' | 'plume' | 'crush' | 'click' | 'death' | 'hurt';
 export function sfx(name: Sfx, n = 0) {
   if (!ctx) return;
   const t = ctx.currentTime;
@@ -89,7 +91,17 @@ export function sfx(name: Sfx, n = 0) {
     case 'chain': noise(t, 0.1, 0.4, 2600); tone(midi(72 + Math.min(n, 12) * 2), t, 0.25, 'square', 0.08, master, { lp: 3000 }); break;
     case 'heal': [72, 76, 79, 84].forEach((m, i) => tone(midi(m), t + i * 0.07, 0.6, 'sine', 0.12, verb)); break;
     case 'death': tone(220, t, 0.9, 'sawtooth', 0.12, master, { to: 40, lp: 900 }); break;
-    case 'plume':
+    case 'rumble': // 5 s, rising: the ground shaking before the plume's explosion
+      rumble = ctx.createGain();
+      rumble.connect(master);
+      noise(t, 5.2, 0.7, 140, 'lowpass', rumble, 4.6);
+      tone(32, t, 5.2, 'sawtooth', 0.4, rumble, { to: 62, attack: 4.4, lp: 220 });
+      for (const d of [0, 14]) tone(midi(45), t, 5.2, 'sawtooth', 0.08, rumble, { to: midi(51), attack: 4.6, detune: d, lp: 900 });
+      break;
+    case 'plume': // the explosion: a deep boom under the plume's chord
+      rumble?.gain.setTargetAtTime(0, t, 0.04);
+      noise(t, 1.8, 0.9, 260, 'lowpass');
+      tone(75, t, 2.4, 'sine', 0.8, master, { to: 24 });
       [57, 60, 63, 66, 69].forEach((m, i) => tone(midi(m), t + i * 0.12, 2.2, 'sawtooth', 0.06, verb, { lp: 1400, detune: (i % 2) * 12 }));
       noise(t, 2, 0.15, 300, 'lowpass');
       break;

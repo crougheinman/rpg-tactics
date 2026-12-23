@@ -56,5 +56,142 @@
     "dark": { "title": "Hel's Champion", "text": "Wylfred's blade finds the Valkyrie's heart, and the gate of the slain swings wide. Hel laughs, for every friend he fed her waits within, cold and grey and calling his name. Vengeance is his. So is the throne of ice beside the Queen." },
     "gameover": { "title": "The Thread Is Cut", "text": "Wylfred falls, and the raven-plume drifts from his hand. Somewhere in the cold, a queen sighs at a wasted toy." }
   },
-  "defeat": "Wylfred has fallen. Hel's laughter echoes in the fog..."
+  "defeat": "Wylfred has fallen. Hel's laughter echoes in the fog...",
+  "plume": {
+    "Ylva": [
+      {
+        "who": "Ylva",
+        "text": "Ha... my hands have stopped shaking. The wind is warm. Why is it so warm?",
+        "mood": "smile"
+      },
+      {
+        "who": "Wylfred",
+        "text": "(whispering) Forgive me, Ylva. You will not feel the cold again.",
+        "mood": "pained"
+      },
+      {
+        "who": "Hel",
+        "text": "Such a fine huntress, Wylfred. She trusted your aim, and you spent her on a single throw. How sweet.",
+        "mood": "grin"
+      },
+      {
+        "who": "Wylfred",
+        "text": "Say her name once more and I will carve your crown from your skull, Hel!",
+        "mood": "angry"
+      },
+      {
+        "who": "Hel",
+        "text": "Ahahaha! Hahahaha! Do try, little wolf! Hahahahaha!",
+        "mood": "grin"
+      }
+    ],
+    "Orm": [
+      {
+        "who": "Orm",
+        "text": "Hah! I feel immense power and comfort. What is this!",
+        "mood": "smile"
+      },
+      {
+        "who": "Wylfred",
+        "text": "(whispering) Your pain will be gone soon. Old man.",
+        "mood": "pained"
+      },
+      {
+        "who": "Hel",
+        "text": "Listen to the old fool laugh, Wylfred. He thinks it is a blessing. Oh, how he will scream when the ashes come for him.",
+        "mood": "grin"
+      },
+      {
+        "who": "Wylfred",
+        "text": "Enough! He has earned a quiet death, not your mockery!",
+        "mood": "angry"
+      },
+      {
+        "who": "Hel",
+        "text": "Ahahaha! Quiet! Hahahaha! Nothing of mine is ever quiet!",
+        "mood": "grin"
+      }
+    ],
+    "Hild": [
+      {
+        "who": "Hild",
+        "text": "Oh... the light is so soft. It does not hurt at all. Is this what the Valkyries feel?",
+        "mood": "smile"
+      },
+      {
+        "who": "Wylfred",
+        "text": "(whispering) Rest soon, Hild. I will carry the rest myself.",
+        "mood": "pained"
+      },
+      {
+        "who": "Hel",
+        "text": "Your gentle priestess, Wylfred. She still believes the light is kind. Shall I tell her what it costs, or let her find out?",
+        "mood": "grin"
+      },
+      {
+        "who": "Wylfred",
+        "text": "You will not touch her mind, witch! Leave her in peace!",
+        "mood": "angry"
+      },
+      {
+        "who": "Hel",
+        "text": "Peace! Ahahahaha! Peace! Hahahahaha! There is none left to give!",
+        "mood": "grin"
+      }
+    ],
+    "Bersi": [
+      {
+        "who": "Bersi",
+        "text": "Hah! My bones feel young again! Give me a wall, Wylfred, and I will hold it up alone!",
+        "mood": "grin"
+      },
+      {
+        "who": "Wylfred",
+        "text": "(whispering) Hold it a little longer, old friend. Then you may lay it down.",
+        "mood": "pained"
+      },
+      {
+        "who": "Hel",
+        "text": "A knight who held every line, and you broke him for a plume. Your father would be so proud, Wylfred.",
+        "mood": "grin"
+      },
+      {
+        "who": "Wylfred",
+        "text": "Do not speak of my father! One more word and I swear...",
+        "mood": "angry"
+      },
+      {
+        "who": "Hel",
+        "text": "Ahahaha! Swear! Ahahahahaha! You swear to the wrong goddess, boy! Hahahaha!",
+        "mood": "grin"
+      }
+    ],
+    "Svala": [
+      {
+        "who": "Svala",
+        "text": "Hahaha! The fen sings in my blood! I can hear every raven for a thousand leagues!",
+        "mood": "grin"
+      },
+      {
+        "who": "Wylfred",
+        "text": "(whispering) Sing while you can, Svala. The fen will remember it.",
+        "mood": "pained"
+      },
+      {
+        "who": "Hel",
+        "text": "The fen witch sings so prettily. Her voice will make a fine ornament in my hall, Wylfred.",
+        "mood": "grin"
+      },
+      {
+        "who": "Wylfred",
+        "text": "You shall have no ornament of mine! I will end this bargain, Hel!",
+        "mood": "angry"
+      },
+      {
+        "who": "Hel",
+        "text": "Ahahaha! End it? Hahahahaha! You ARE the bargain! Ahahahahaha!",
+        "mood": "grin"
+      }
+    ]
+  }
 }
