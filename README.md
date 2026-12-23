@@ -1,7 +1,8 @@
-# Plume of the Cold Hall (prototype)
+# The Cursed Plume (prototype)
 
-A vertical-slice tactical RPG inspired by *Valkyrie Profile: Covenant of the Plume*. Zero binary assets:
-terrain, sprites, portraits, music and SFX are all generated in code.
+A vertical-slice tactical RPG inspired by *Valkyrie Profile: Covenant of the Plume*. Terrain, props,
+music and SFX are generated in code; character portraits (`public/portraits/`) and field sprites (`public/sprites/`) are
+painted images, animated in code, with generated fallbacks.
 
 ## Run
 

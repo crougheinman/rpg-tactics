@@ -1,17 +1,25 @@
 // Three.js view: pixel-art terrain columns, animated sprite-sheet billboards, props, highlights, picking, camera.
-// The whole scene renders into a low-res buffer (1 buffer pixel = 1 sprite pixel = 1/32 world unit) upscaled by an integer factor
-// with nearest-neighbour, so sprites, tile textures and edges share one pixel grid.
+// The whole scene renders into a low-res buffer (1 buffer pixel = 1 sprite pixel = 1/24 world unit, about one tile texel) upscaled
+// by an integer factor with nearest-neighbour, so sprites, tile textures and edges share one pixel grid.
 import * as THREE from 'three';
 import { ALLY_SPAWN, ENEMY_SPAWN, Grid, Unit, alive, hashStr, neighbours, pathDist, pickNearest, rng, statusTags } from '../core/game';
-import { ANIM, Anim, FH, FRAMES, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, propSprite, unitSheet } from './art';
-import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
+import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, Anim, FH, FOOT_X, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, propSprite, unitSheet } from './art';
+import { BLOOD, BRIGHT, DARK_BLOOD, bleed, dropAt, poolAt, redSheet } from './blood';
+import { Ix, MASTER, MASTER_RGB, blit, hash } from './pixel';
+import { BURST, CELL, CineState, END, GLOW_PAD, LAND, LEAVE, OVER, PUFF, RUNES, SMOKE, SPARK, cineAt, dustAt, farewellAt, glowSheet, glyphs, leaveAt, puffAt, runeAt } from './plume';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
+import { ZOOM_MAX, nearestWithin, panLimit, viewScale, zoomPan } from './fit';
 
 const STEP = 0.5; // world height per terrain level
 const FOG = 0x2a2119;
-const PX = 1 / 32; // world units per pixel
-const SPRITE_H = FH * PX, DEPTH_BIAS = 0.9, WALK = 4.5; // tiles per second
-const FRAME_T = { idle: 0.55, walk: 0.13, attack: [0.16, 0.2, 0.16], hit: 0.32 };
+const PX = 1 / 24; // world units per pixel: a 26 px figure stands ~1.1 tiles tall
+const SPRITE_H = FH * PX, HEAD = 1.15, DEPTH_BIAS = 0.6, WALK = 2.3; // HEAD: world units from the feet to just above the head; WALK: tiles per second (one 30-frame, 1 s gait cycle covers ~2.3 tiles)
+// Everything that moves is simulated in fixed steps of 1/30 s and drawn as it stands: every sprite animation (idle, walk, attack, hit, death, ko) is 30 frames
+// = 1 s, and so are the camera turn, the shake, the tile pulse, the selection arrow, the red hit flash and the corpse fade.
+const FPS = 30, STEP_DT = 1 / FPS;
+const KO_HOLD = 2 * ANIM_LEN; // frames a knocked-out unit lies (two loops) before it fades over ANIM_LEN more
+/** Milliseconds from a strike() call to the blow landing: the moment to pop the damage number and play the hit sound. */
+export const IMPACT_MS = ((ATTACK_IMPACT + 1) * 1000) / FPS;
 
 /** Overlay styles: unlit, fog-free, opacity-pulsed fills plus an opaque frame so they read on every terrain shade. */
 export type Mark = 'move' | 'range' | 'target' | 'heal' | 'threat';
@@ -53,25 +61,61 @@ function atlas(imgs: Ix[], cols: number) {
 
 function badgeTexture(text: string) {
   const c = document.createElement('canvas');
-  c.width = 64; c.height = 16; // drawn at its on-screen pixel size (2 x 0.5 world units)
+  c.width = 48; c.height = 10; // 1 texel = 1 buffer pixel (see the badge's scale)
   const g = c.getContext('2d')!;
-  g.font = 'bold 10px Georgia, serif';
-  const w = Math.min(62, Math.ceil(g.measureText(text).width) + 6), x = 32 - (w >> 1);
-  g.fillStyle = MASTER[0]; g.fillRect(x, 1, w, 14);
-  g.fillStyle = MASTER[22]; g.fillRect(x, 1, w, 1); g.fillRect(x, 14, w, 1); g.fillRect(x, 1, 1, 14); g.fillRect(x + w - 1, 1, 1, 14);
+  g.font = 'bold 7px Georgia, serif';
+  const w = Math.min(46, Math.ceil(g.measureText(text).width) + 4), x = 24 - (w >> 1);
+  g.fillStyle = MASTER[0]; g.fillRect(x, 0, w, 10);
+  g.fillStyle = MASTER[22]; g.fillRect(x, 0, w, 1); g.fillRect(x, 9, w, 1); g.fillRect(x, 0, 1, 10); g.fillRect(x + w - 1, 0, 1, 10);
   g.fillStyle = text.includes('PSN') ? '#9fe07a' : text.includes('IMM') ? '#e06cff' : '#ffd84a';
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 32, 8.5);
+  g.fillText(text, 24, 5.5);
   return pixelTex(c);
 }
 
+/** The violet glow of a Plume-bound unit: a second billboard over its sprite, on the same frame grid (each frame 2 px wider all round, see glowSheet). */
+function haloSprite(sheet: Sheet) {
+  const { canvas: c } = sheet, g = glowSheet(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height, FW, FH);
+  const tex = new THREE.DataTexture(g.data, g.w, g.h); // nearest-filtered by default
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  tex.repeat.set(1 / ANIM_LEN, 1 / ANIM_ROWS.length);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, toneMapped: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
+  s.scale.set((FW + 2 * GLOW_PAD) * PX, (FH + 2 * GLOW_PAD) * PX, 1);
+  return s;
+}
+
+type Quads = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+/** Geometry for up to n coloured quads, refilled every step. */
+function quadGeo(n: number) {
+  const geo = new THREE.BufferGeometry(), attr = (k: number) => new THREE.BufferAttribute(new Float32Array(n * 4 * k), k).setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', attr(3)).setAttribute('uv', attr(2)).setAttribute('color', attr(4));
+  return geo.setIndex(Array.from({ length: n }, (_, i) => [0, 1, 2, 2, 1, 3].map(v => i * 4 + v)).flat());
+}
+/** The farewell's blood: what lies on the ground is drawn beneath the chosen, what flies above it; red is the crimson copy of its sprite, faded in over it. */
+interface Blood { red: THREE.Sprite; ground: Quads; air: Quads; flow: ReturnType<typeof bleed> }
+
+/** A running Destiny Plume cinematic, or (with home) the farewell of the chosen after the battle. fx rides on the camera (its units are world units in the screen plane), so pan, zoom and Q/E cannot break it. */
+interface Cine {
+  e: SpriteEntry; f: number; end: number; at: (f: number) => CineState; done: () => void;
+  steady: number; // until this frame the chosen hangs still while the ground quakes
+  cueAt: number; cue?: (skipped: boolean) => void; // called once: at frame cueAt (the explosion / the fall), or by a skip
+  home?: { zoom: number; pan: THREE.Vector2; to: number }; // farewell: the player's camera, to come back to, and the zoom of the close-up
+  blood?: Blood; // farewell: until its end or a skip
+  fx: THREE.Group;
+  dark: Quads; rim: Quads; white: Quads;
+  quads: Quads; n: number; // runes and smoke: one mesh of up to QUADS glyph quads, n used
+}
+const QUADS = 2 * RUNES.length + SMOKE.length;
+
 // at = feet position on the tile; the sprite itself sits DEPTH_BIAS toward the camera along the view axis (invisible in an
-// orthographic view) so the tall billboard's head is not swallowed by a higher tile behind it.
+// orthographic view) so the billboard's head is not swallowed by a higher tile behind it.
 // ponytail: the bias also lets a feet-level sliver poke over a 1-level ledge in front; fine at these heights.
 interface SpriteEntry {
   s: THREE.Sprite; tex: THREE.Texture; sheet: Sheet; unit: Unit; badge: THREE.Sprite; badgeKey: string;
   at: THREE.Vector3; tile: number; path: number[]; seg: { from: THREE.Vector3; to: THREE.Vector3; u: number } | null;
-  anim: Anim; t: number; walkT: number; hitIn: number; flash: number; frame: number; phase: number;
+  anim: Anim; f: number; walkF: number; hitIn: number; flash: number; frame: number; phase: number; opacity: number; glow: number; halo: THREE.Sprite | null; // f: frames into the current anim; hitIn: steps until the victim's recoil; flash: red tint steps left
 }
 
 export class View {
@@ -79,14 +123,26 @@ export class View {
   scene = new THREE.Scene();
   camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
   private yaw = Math.PI / 4;
-  private yawTarget = Math.PI / 4;
-  private shakeT = 0;
-  private time = 0;
+  private yawFrom = Math.PI / 4;
+  private yawTo = Math.PI / 4;
+  private yawF = ANIM_LEN; // steps into the current turn (ANIM_LEN = settled)
+  private shakeF = 0; private shakeX = 0; private shakeY = 0;
+  private quakeX = 0; private quakeY = 0; // the Plume's ground shake: whole buffer pixels in the screen plane, apart from the hit shake
+  private cine: Cine | null = null;
+  private frame = 0; // global 30 fps step counter
+  private acc = 0;
   private world = new THREE.Group();
   private tiles: THREE.Mesh[] = [];
   private overlays: { fill: THREE.Mesh; frame: THREE.Mesh; base: number }[] = [];
   private hoverMark: THREE.Group;
   private selMark: THREE.Group;
+  private selTile: number | null = null;
+  private selArrow: THREE.Sprite;
+  private pan = new THREE.Vector2(); // touch drag: screen-plane camera offset in world units
+  private zoom = 1; // touch zoom: integer multiplier of the fit scale
+  private cssPerPx = 1; // CSS pixels per buffer pixel (n / devicePixelRatio)
+  private sized = '';
+  private flip = false; // true when Q/E turned the view so the sides face the other way: every sheet is mirrored
   private sprites = new Map<string, SpriteEntry>();
   private props: { s: THREE.Sprite; tile: number }[] = [];
   private motes!: THREE.Points;
@@ -120,7 +176,21 @@ export class View {
     };
     this.hoverMark = goldMark(0.18);
     this.selMark = goldMark(0.3);
+    // a small bobbing pixel arrow over the selected unit, so a unit half hidden behind another still shows it is the one selected
+    const ac = document.createElement('canvas'), ag = ac.getContext('2d')!;
+    ac.width = 7; ac.height = 5;
+    ['0000000', '0GGGGG0', '.0GGG0.', '..0G0..', '...0...'].forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch !== '.') { ag.fillStyle = MASTER[ch === '0' ? 0 : 22]; ag.fillRect(x, y, 1, 1); }
+    }));
+    this.selArrow = new THREE.Sprite(new THREE.SpriteMaterial({ map: pixelTex(ac), transparent: true, depthTest: false, fog: false }));
+    this.selArrow.scale.set(7 * PX, 5 * PX, 1);
+    this.selArrow.center.set(0.5, 0);
+    this.selArrow.renderOrder = 6;
+    this.selArrow.visible = false;
+    this.scene.add(this.selArrow);
+    // window resize covers rotation and most URL-bar changes; the visual viewport catches the rest on mobile browsers
     addEventListener('resize', () => this.resize());
+    visualViewport?.addEventListener('resize', () => this.resize());
     this.resize();
     // Time-based animation with a clamped delta; nothing advances while the tab is hidden, and the clock resets on return.
     let last = performance.now();
@@ -133,15 +203,45 @@ export class View {
     requestAnimationFrame(loop);
   }
 
-  /** Integer upscale n chosen so the view stays ~15 world units tall; the camera then maps exactly 1 buffer pixel to PX. */
+  /** Integer upscale n (see viewScale: the largest that shows the whole map; 3 on a 1280x800 desktop); the camera then maps exactly 1 buffer
+   *  pixel to PX. The real devicePixelRatio keeps n device pixels per buffer pixel, so pixels stay crisp at any DPR. */
   private resize() {
-    const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio, 2), n = Math.max(1, Math.round((h * dpr * PX) / 15));
-    this.renderer.setPixelRatio(dpr / n);
-    this.renderer.setSize(w, h);
-    const { width: bw, height: bh } = this.renderer.domElement;
+    const dpr = devicePixelRatio || 1, n = viewScale(innerWidth, innerHeight, dpr, 1 / PX) * this.zoom, key = `${innerWidth}x${innerHeight}@${dpr}x${this.zoom}`;
+    if (key === this.sized) return;
+    this.sized = key;
+    this.cssPerPx = n / dpr;
+    const bw = Math.ceil((innerWidth * dpr) / n), bh = Math.ceil((innerHeight * dpr) / n); // exact n x n blocks: CSS size = buffer x n (a hair past the window; body clips)
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(bw, bh, false);
+    Object.assign(this.renderer.domElement.style, { width: `${(bw * n) / dpr}px`, height: `${(bh * n) / dpr}px` });
     Object.assign(this.camera, { left: (-bw * PX) / 2, right: (bw * PX) / 2, top: (bh * PX) / 2, bottom: (-bh * PX) / 2 });
     this.camera.updateProjectionMatrix();
     if (this.motes) (this.motes.material as THREE.PointsMaterial).size = 2 / this.renderer.getPixelRatio();
+    queueMicrotask(() => this.onViewChange?.());
+  }
+
+  /** Touch drag: slide the camera in the screen plane, a few tiles at most each way. */
+  panBy(dx: number, dy: number) {
+    if (this.cine?.home) return; // the farewell holds the camera
+    const k = PX / this.cssPerPx;
+    this.setPan(this.pan.x - dx * k, this.pan.y + dy * k);
+  }
+  private setPan(x: number, y: number) {
+    const l = panLimit(this.camera.right, this.camera.top); // the camera half extents are the view's half size in world units
+    this.pan.set(Math.max(-l.x, Math.min(l.x, x)), Math.max(-l.y, Math.min(l.y, y)));
+  }
+
+  get zoomLevel() { return this.zoom; }
+  /** One zoom step (dir +1 in, -1 out) about the screen point (cx, cy) in CSS px; the point under the fingers stays put. Returns whether it changed. */
+  zoomBy(dir: number, cx = innerWidth / 2, cy = innerHeight / 2) {
+    const z = Math.max(1, Math.min(ZOOM_MAX, this.zoom + dir));
+    if (z === this.zoom || this.cine?.home) return false;
+    const k1 = PX / this.cssPerPx;
+    this.zoom = z;
+    this.resize();
+    const p = zoomPan(this.pan, { x: cx - innerWidth / 2, y: cy - innerHeight / 2 }, k1, PX / this.cssPerPx);
+    this.setPan(p.x, p.y);
+    return true;
   }
 
   private pos(x: number, y: number) {
@@ -150,10 +250,14 @@ export class View {
   private tilePos(i: number) { return this.pos(i % this.grid.w, Math.floor(i / this.grid.w)); }
 
   build(grid: Grid, units: Unit[], seed: number, stage = 0) {
+    this.endCine();
+    for (const e of this.sprites.values()) { e.halo?.material.map?.dispose(); e.halo?.material.dispose(); }
     this.world.clear();
     this.sprites.clear();
     this.tiles = []; this.overlays = []; this.props = [];
     this.grid = grid;
+    this.pan.set(0, 0);
+    if (this.zoom !== 1) { this.zoom = 1; this.resize(); }
     const r = rng(seed), outline = new THREE.MeshBasicMaterial({ color: 0x120c08, side: THREE.BackSide });
     const fillGeo = new THREE.PlaneGeometry(0.9, 0.9), ringGeo = frameGeo(0.46, 0.38), n = grid.w * grid.h;
     // textures: one atlas of tile tops and one of side strips, built once per stage
@@ -221,19 +325,20 @@ export class View {
     }
     for (const u of units) {
       const sheet = unitSheet(u.cls, hashStr(u.id + u.name), u.team, u.name), tex = pixelTex(sheet.canvas);
-      tex.repeat.set(1 / FRAMES, 1);
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
-      s.center.set(0.5, SPRITE_FOOT); // feet on the tile centre
-      s.scale.set((SPRITE_H * FW) / FH, SPRITE_H, 1);
+      tex.repeat.set(1 / ANIM_LEN, 1 / ANIM_ROWS.length);
+      // alphaTest: the empty quad must not write depth and cut the tile highlights behind it (the shadow, alpha ~0.35, still draws)
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.3 }));
+      s.center.set(u.team === 'enemy' ? 1 - FOOT_X : FOOT_X, SPRITE_FOOT); // feet on the tile centre
+      s.scale.set(FW * PX, SPRITE_H, 1);
       const at = this.pos(u.x, u.y);
       s.position.copy(at);
       const badge = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, fog: false }));
-      badge.scale.set(2, 0.5, 1);
+      badge.scale.set(48 * PX, 10 * PX, 1);
       badge.center.set(0.5, 0);
       badge.renderOrder = 5; // follows the sprite's head in tick()
       badge.visible = false;
       this.world.add(s, badge);
-      this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', t: 0, walkT: 0, hitIn: 0, flash: 0, frame: 0, phase: r() * 2 });
+      this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', f: 0, walkF: 0, hitIn: 0, flash: 0, frame: 0, phase: Math.floor(r() * ANIM_LEN), opacity: 1, glow: 0, halo: null });
     }
   }
 
@@ -252,17 +357,19 @@ export class View {
     }
   }
 
-  /** Resolves once every unit has finished walking. */
+  /** Resolves once every unit has finished walking, attacking, recoiling and (for the slain) falling. */
   async settle() {
-    while ([...this.sprites.values()].some(e => e.path.length)) await new Promise(r => requestAnimationFrame(r));
+    const busy = (e: SpriteEntry) => e.path.length > 0 || e.hitIn > 0 || e.anim === 'attack' || e.anim === 'hit' || e.anim === 'death';
+    while ([...this.sprites.values()].some(busy)) await new Promise(r => requestAnimationFrame(r));
   }
 
-  /** Grid attack: the attacker plays its attack; the victim (if any) recoils with the hit frame and a red flash at the strike frame. */
-  strike(attackerId: string, victimId?: string) {
-    const a = this.sprites.get(attackerId);
-    if (a) { a.anim = 'attack'; a.t = 0; }
+  /** Grid attack: the attacker plays its 30-frame attack; the victim (if any) recoils, or falls if it is dead, when the blow lands (IMPACT_MS later).
+   *  fast (real-time battle phase): skip most of the wind-up so a button press lands within ~0.13 s. */
+  strike(attackerId: string, victimId?: string, fast = false) {
+    const a = this.sprites.get(attackerId), from = fast ? ATTACK_IMPACT - 3 : 0;
+    if (a) { a.anim = 'attack'; a.f = from; }
     const v = victimId ? this.sprites.get(victimId) : undefined;
-    if (v) v.hitIn = FRAME_T.attack[0] + 0.04;
+    if (v) v.hitIn = ATTACK_IMPACT - from + 1;
   }
 
   highlight(tiles: Map<number, Mark>, selected: number | null) {
@@ -276,6 +383,7 @@ export class View {
       o.base = st.fill;
     });
     this.place(this.selMark, selected);
+    this.selTile = selected;
   }
 
   hover(i: number | null) { this.place(this.hoverMark, i); }
@@ -285,10 +393,12 @@ export class View {
     if (m.visible) m.position.copy(this.tilePos(i!)).y += 0.03;
   }
 
-  /** Cursor -> tile. Candidates are the first terrain column hit and the tiles of live units whose opaque pixels (current frame) are hit; the tile nearest the camera wins. */
-  pick(cx: number, cy: number): number | null {
+  /** Cursor -> tile. Candidates are the first terrain column hit and the tiles of live units whose hit mask (current frame, the figure grown by 2 px) is hit; the tile nearest the camera wins.
+   *  touch: a finger is wider than a sprite, so when that lands on an empty tile, the unit whose body centre is nearest within a finger radius wins instead. */
+  pick(cx: number, cy: number, touch = false): number | null {
     if (!this.grid) return null;
-    this.raycaster.setFromCamera(new THREE.Vector2((cx / innerWidth) * 2 - 1, -(cy / innerHeight) * 2 + 1), this.camera);
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.raycaster.setFromCamera(new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), this.camera);
     const dir = this.camera.getWorldDirection(new THREE.Vector3());
     const depth = (tile: number) => this.tilePos(tile).sub(this.camera.position).dot(dir);
     const cands: { tile: number; depth: number }[] = [];
@@ -298,69 +408,355 @@ export class View {
     for (const h of this.raycaster.intersectObjects(live.map(e => e.s), false)) {
       const e = live.find(e => e.s === h.object)!, tile = e.unit.y * this.grid.w + e.unit.x;
       if (!h.uv) continue;
-      const x = e.frame * FW + Math.min(FW - 1, Math.floor(h.uv.x * FW)), y = Math.min(FH - 1, Math.floor((1 - h.uv.y) * FH));
-      if (e.sheet.alpha[y * FW * FRAMES + x] > 96) cands.push({ tile, depth: depth(tile) }); // only the drawn figure counts, not the quad or its shadow
+      const x = (e.frame % ANIM_LEN) * FW + Math.min(FW - 1, Math.floor((this.flip ? 1 - h.uv.x : h.uv.x) * FW)), y = Math.floor(e.frame / ANIM_LEN) * FH + Math.min(FH - 1, Math.floor((1 - h.uv.y) * FH));
+      if (e.sheet.hit[y * FW * ANIM_LEN + x]) cands.push({ tile, depth: depth(tile) }); // the figure plus a 2 px margin, not the empty quad
     }
-    return pickNearest(cands);
+    const t = pickNearest(cands);
+    if (!touch || (t !== null && live.some(e => e.unit.y * this.grid.w + e.unit.x === t))) return t;
+    // ponytail: radius 16-24 CSS px around the body centre; a tap on the near half of a tile beside a unit can go to the unit
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const bodies = live.map(e => ({ tile: e.unit.y * this.grid.w + e.unit.x, ...this.toScreen(e.s.position.clone().addScaledVector(up, 13 * PX)) }));
+    return nearestWithin(cx, cy, bodies, Math.min(24, Math.max(16, 16 * this.cssPerPx))) ?? t;
   }
 
-  rotate(dir: number) { this.yawTarget += (dir * Math.PI) / 2; }
-  shake(t = 0.25) { this.shakeT = Math.max(this.shakeT, t); }
+  /** A quarter turn over 30 steps (1 s), eased; pressing again mid-turn continues from where the camera is. */
+  rotate(dir: number) { this.yawFrom = this.yaw; this.yawTo += (dir * Math.PI) / 2; this.yawF = 0; }
+  /** Called once when a Q/E turn has settled and after a resize (main re-picks the tile under the cursor). */
+  onViewChange?: () => void;
+  /** t seconds of shake (t * 30 frames, amplitude fading out; a 0.25 shake is 7 frames). */
+  shake(t = 0.25) { this.shakeF = Math.max(this.shakeF, Math.round(t * FPS)); }
+
+  // ---------- Destiny Plume ----------
+
+  /** The Destiny Plume cinematic (timeline: plume.ts). The chosen's billboard is drawn after the dark / white overlays (renderOrder), so they cover everything
+   *  but it. onBurst fires once, at the explosion (or at the skip). Resolves after 9 s or skipPlume(), with everything of it disposed. */
+  async plumeCinematic(id: string, onBurst?: (skipped: boolean) => void) {
+    await this.settle();
+    this.endCine();
+    const e = this.sprites.get(id);
+    if (!e) return onBurst?.(true);
+    const c = this.toView(e.s.position), hw = this.camera.right / PX, hh = this.camera.top / PX;
+    if (Math.abs(c.x) > hw - 24 || Math.abs(c.y) > hh - 48) this.setPan(this.pan.x + c.x * PX, this.pan.y + c.y * PX); // panned out of a zoomed view: bring the chosen back
+    await new Promise<void>(done => { this.cine = { ...this.veil(e), e, f: 0, end: END, at: cineAt, steady: BURST, cueAt: BURST, cue: onBurst, done }; });
+  }
+
+  /** The farewell (timeline: plume.ts): the camera closes in on the chosen alone in the dark, the runes leave its body for 5 s, it falls and dies.
+   *  onFall fires once, as it lands (or at a skip), and must make the unit dead (hp 0): that starts the sprite's own death. Resolves with the body on its
+   *  tile and the dark and the close-up still standing; endFarewell(), called under the death banner, gives the camera back. */
+  async plumeFarewell(id: string, onFall: (skipped: boolean) => void) {
+    await this.settle();
+    this.endCine();
+    const e = this.sprites.get(id);
+    if (!e) return onFall(true);
+    const home = { zoom: this.zoom, pan: this.pan.clone(), to: Math.min(ZOOM_MAX, this.zoom + 1) };
+    const veil = this.veil(e), blood = this.bleed(e, veil.over);
+    await new Promise<void>(done => { this.cine = { ...veil, blood, e, f: 0, end: OVER, at: farewellAt, steady: 0, cueAt: LAND, cue: onFall, done, home }; });
+  }
+  endFarewell() { if (this.cine?.home) this.endCine(); }
+
+  /** The farewell's camera: from the player's view (k = 0) to the chosen, a little below the centre, one zoom step closer (k = 1). On the way camera.zoom
+   *  scales the picture; on arrival the integer upscale takes over, so the close-up is as pixel-crisp as any other view. Follows a Q/E turn. */
+  private closeUp(c: Cine, k: number) {
+    const { zoom, pan, to } = c.home!, cam = this.camera;
+    this.shakeX = this.shakeY = this.quakeX = this.quakeY = 0;
+    if (k < 1) cam.zoom = (to / zoom) ** k;
+    else if (this.zoom !== to) { cam.zoom = 1; this.zoom = to; this.resize(); }
+    cam.updateProjectionMatrix();
+    this.pan.set(0, 0);
+    this.cam();
+    const v = this.toView(c.e.at), hw = cam.right / PX, hh = cam.top / PX, low = (hh * zoom) / (k < 1 ? to : zoom) * 0.14 + 13;
+    // the feet land on the buffer's grid (the anchor is the middle of a pixel column), so no texel edge falls on a pixel centre
+    this.pan.set((v.x - (Math.floor(hw) + 0.5 - hw)) * PX, (v.y + Math.round(low + hh) - hh) * PX).lerpVectors(pan, this.pan.clone(), k);
+  }
+
+  private bleed(e: SpriteEntry, over: ReturnType<View['veil']>['over']): Blood {
+    const { canvas: c } = e.sheet, flow = bleed(hashStr(e.unit.id)), n = 3 * flow.drops.length + flow.bursts.length;
+    const map = new THREE.DataTexture(redSheet(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data, c.width, c.height), c.width, c.height);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.needsUpdate = true;
+    map.repeat.copy(e.tex.repeat);
+    const red = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+    red.scale.copy(e.s.scale);
+    red.renderOrder = 11;
+    red.visible = false;
+    this.scene.add(red);
+    const mat = () => new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false });
+    return { red, flow, ground: over(quadGeo(n), mat(), 10), air: over(quadGeo(n), mat(), 11.5) };
+  }
+
+  /** Takes the blood and the red away (the end, or a skip). */
+  private wipe(c: Cine) {
+    const b = c.blood;
+    if (!b) return;
+    c.blood = undefined;
+    this.scene.remove(b.red);
+    b.red.material.map!.dispose(); b.red.material.dispose();
+    for (const m of [b.ground, b.air]) { c.fx.remove(m); m.geometry.dispose(); m.material.dispose(); }
+  }
+
+  /** One step of the blood; (x, y) is the spot on the ground beneath the chosen (toView pixels). */
+  private stepBlood({ flow, ground, air }: Blood, f: number, x: number, y: number) {
+    const hw = this.camera.right / PX, hh = this.camera.top / PX, ox = Math.round(x + hw) - hw, oy = Math.round(y + hh) - hh, used = new Map([[ground, 0], [air, 0]]);
+    const put = (m: Quads, px: number, py: number, w: number, h: number, ink: string) => {
+      const { position: p, color } = m.geometry.attributes, n = used.get(m)!, col = new THREE.Color(ink);
+      if (n * 4 >= p.count) return;
+      used.set(m, n + 1);
+      for (let i = 0; i < 4; i++) {
+        p.setXYZ(n * 4 + i, (ox + px + (i & 1) * w) * PX, (oy + py + (i >> 1) * h) * PX, 0);
+        color.setXYZW(n * 4 + i, col.r, col.g, col.b, 1);
+      }
+    };
+    const pool = poolAt(f);
+    for (const [px, py, w] of pool) put(ground, px, py, w, 1, DARK_BLOOD);
+    for (const [px, py, w] of pool.slice(1, -1)) if (w > 8) put(ground, px + 2, py, w - 5, 1, BLOOD); // the wet middle
+    for (const b of flow.bursts) if (f >= b.at && f < b.at + 4) { const r = f < b.at + 2 ? 1 : 0; put(air, b.x - r, b.y - r, 2 * r + 1 + (b.n > 14 ? 1 : 0), 2 * r + 1, BRIGHT); } // the skin breaks
+    for (const d of flow.drops) {
+      const p = dropAt(d, f), age = f - d.born;
+      if (!p) continue;
+      if (p.down) { const w = (d.big ? 2 : 1) + (f > d.land + 5 ? 1 : 0); put(ground, p.x, p.y, w, 1, f < d.land + 12 ? BLOOD : d.big ? BLOOD : DARK_BLOOD); continue; }
+      if (age < 7) for (const back of [1, 2]) { const q = dropAt(d, f - back); if (q) put(air, q.x, q.y, 1, 1, BRIGHT); } // a tight streak at first, then single drops
+      put(air, p.x, p.y, d.big ? 2 : 1, d.big ? 2 : 1, age < 9 || d.big ? BRIGHT : BLOOD);
+    }
+    for (const [m, n] of used) { m.geometry.setDrawRange(0, n * 6); m.geometry.attributes.position.needsUpdate = m.geometry.attributes.color.needsUpdate = true; }
+  }
+
+  /** The overlay group both cinematics draw with; the chosen's billboard moves above it. */
+  private veil(e: SpriteEntry) {
+    const fx = new THREE.Group(), over = <G extends THREE.BufferGeometry>(geo: G, mat: THREE.MeshBasicMaterial, order: number) => {
+      const m = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(geo, mat);
+      mat.depthTest = false;
+      m.renderOrder = order; m.position.z = -1; m.frustumCulled = false;
+      fx.add(m);
+      return m;
+    };
+    const cells = glyphs(), ink = new THREE.MeshBasicMaterial({ map: atlas(cells, cells.length), vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false });
+    // drawing order: the field (0-6), dark 8, the burst's violet rim 9 and white 10 (farewell: blood on the ground 10), the chosen 11 (blood in the air 11.5), runes and smoke 12
+    const dark = over(new THREE.PlaneGeometry(1, 1), unlit(0x07040c, 0), 8), disc = new THREE.CircleGeometry(1, 48);
+    const rim = over(disc, unlit(new THREE.Color(MASTER[28]).getHex(), 1), 9), white = over(disc, unlit(0xffffff, 1), 10), quads = over(quadGeo(QUADS), ink, 12);
+    rim.visible = white.visible = false;
+    e.s.renderOrder = 11;
+    e.s.material.depthTest = false;
+    this.scene.add(fx);
+    return { fx, over, dark, rim, white, quads, n: 0 };
+  }
+  /** Jumps to the cinematic's end state (the farewell's: the body lying in the dark); false when none is running. */
+  skipPlume() {
+    const c = this.cine;
+    if (!c?.home) return this.endCine();
+    if (c.f >= c.end) return false;
+    if (c.f < 10) return true; // the second half of a double tap on the last line
+    c.f = c.end;
+    this.wipe(c);
+    c.cue?.(true); c.cue = undefined;
+    Object.assign(c.e, { anim: 'ko', f: 0 });
+    c.done();
+    return true;
+  }
+
+  private endCine() {
+    const c = this.cine;
+    if (!c) return false;
+    this.cine = null;
+    this.quakeX = this.quakeY = 0;
+    this.wipe(c);
+    this.scene.remove(c.fx);
+    for (const m of c.fx.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[]) { m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); }
+    c.e.s.renderOrder = 0;
+    Object.assign(c.e.s.material, { depthTest: true, alphaTest: 0.3 });
+    c.e.glow = 1;
+    c.cue?.(true);
+    if (c.home) { // the camera goes home; the body is gone
+      this.zoom = c.home.zoom; this.pan.copy(c.home.pan);
+      this.camera.zoom = 1; this.camera.updateProjectionMatrix();
+      this.resize();
+      Object.assign(c.e, { anim: 'ko', f: KO_HOLD + ANIM_LEN, glow: 0 });
+      c.e.s.visible = false;
+      if (c.e.halo) c.e.halo.visible = false;
+    }
+    c.done();
+    return true;
+  }
+
+  /** A world point in the screen plane: buffer pixels from the view's centre, y up. */
+  private toView(p: THREE.Vector3) {
+    const d = p.clone().sub(this.camera.position).applyQuaternion(this.camera.quaternion.clone().invert());
+    return { x: d.x / PX, y: d.y / PX };
+  }
+
+  /** One glyph quad centred on (x, y) (toView pixels), on whole buffer pixels; lit multiplies its colour. */
+  private quad(c: Cine, cell: number, x: number, y: number, a: number, lit = 1) {
+    if (c.n >= QUADS) return;
+    const { position: p, uv, color } = c.quads.geometry.attributes, hw = this.camera.right / PX, hh = this.camera.top / PX, cells = PUFF + 4;
+    const x0 = Math.round(x - CELL / 2 + hw) - hw, y0 = Math.round(y - CELL / 2 + hh) - hh, v = c.n++ * 4;
+    for (let i = 0; i < 4; i++) {
+      p.setXYZ(v + i, (x0 + (i & 1) * CELL) * PX, (y0 + (i >> 1) * CELL) * PX, 0);
+      uv.setXY(v + i, (cell + (i & 1)) / cells, i >> 1);
+      color.setXYZW(v + i, lit, lit, lit, a);
+    }
+  }
+
+  /** One step of the cinematic's overlays, runes and smoke, after the sprites were placed. */
+  private stepCine(c: Cine, st: CineState) {
+    const f = c.f, hw = this.camera.right / PX, hh = this.camera.top / PX, feet = this.toView(c.e.s.position), chest = { x: feet.x, y: feet.y + 13 };
+    c.dark.visible = st.dark > 0;
+    c.dark.material.opacity = st.dark;
+    c.dark.scale.set((2 * hw + 2) * PX, (2 * hh + 2) * PX, 1);
+    const full = (Math.hypot(hw + Math.abs(chest.x), hh + Math.abs(chest.y)) + 4) * PX;
+    c.white.visible = st.disc > 0 && st.white > 0;
+    c.rim.visible = c.white.visible && st.disc < 1;
+    c.white.material.opacity = st.white;
+    c.white.scale.setScalar(Math.max(PX, full * st.disc));
+    c.rim.scale.setScalar(full * st.disc + 10 * PX);
+    for (const m of [c.white, c.rim]) { m.position.x = chest.x * PX; m.position.y = chest.y * PX; }
+    c.n = 0;
+    if (c.home) {
+      for (const r of LEAVE) {
+        const p = leaveAt(r, f, hw, hh, chest.x, chest.y), old = leaveAt(r, f - 6, hw, hh, chest.x, chest.y);
+        if (old && p) this.quad(c, r.glyph, old.x, old.y, 0.3 * p.a, 1);
+        if (p) this.quad(c, r.glyph, p.x, p.y, p.a, 2.6 - 1.2 * p.u); // bright from the body, then its plain violet
+        if (p && f >= r.start + 4 && f < r.start + 9) this.quad(c, SPARK, p.x, p.y, 0.5, 1.6); // a faint glint, only once it is clear of the body
+      }
+      if (c.blood) this.stepBlood(c.blood, f, feet.x - (st.sway ?? 0), feet.y - st.lift);
+      for (const p of dustAt(f)) if (p) this.quad(c, PUFF + p.size, feet.x + p.x, feet.y + p.y, p.a);
+    } else for (const r of RUNES) {
+      const p = runeAt(r, f, hw, hh, chest.x, chest.y), old = runeAt(r, f - 5, hw, hh, chest.x, chest.y);
+      if (old && p) this.quad(c, r.glyph, old.x, old.y, 0.3 * old.a, 1); // a faint afterimage
+      if (p) this.quad(c, r.glyph, p.x, p.y, p.a, 1.3 + 1.6 * p.u);
+      else if (f > r.end && f <= r.end + 6) this.quad(c, SPARK + Math.floor((f - r.end - 1) / 2), chest.x, chest.y, 1, 3);
+    }
+    const ground = feet.y - st.lift;
+    if (!c.home) for (const s of SMOKE) { const p = puffAt(s, f); if (p) this.quad(c, PUFF + p.size, feet.x + p.x, ground + p.y, p.a); }
+    c.quads.geometry.setDrawRange(0, c.n * 6);
+    for (const a of Object.values(c.quads.geometry.attributes)) a.needsUpdate = true;
+    if (f === c.cueAt) { c.cue?.(false); c.cue = undefined; }
+    if (c.home) { if (f < c.end && ++c.f === c.end) c.done(); } // then it holds until endFarewell()
+    else if (++c.f > c.end) this.endCine();
+  }
 
   /** Screen position of a unit's head, for DOM popups. */
   screenOf(u: Unit) {
     const p = (this.sprites.get(u.id)?.s.position ?? this.pos(u.x, u.y)).clone();
-    p.addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion), 1.65);
+    return this.toScreen(p.addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion), HEAD));
+  }
+  private toScreen(p: THREE.Vector3) {
     p.project(this.camera);
-    return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight };
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
   }
 
-  private animate(e: SpriteEntry, dt: number) {
-    e.t += dt;
-    if (e.hitIn > 0 && (e.hitIn -= dt) <= 0) { e.anim = 'hit'; e.t = 0; e.flash = 0.14; }
-    e.flash = Math.max(0, e.flash - dt);
-    if (e.path.length) { // walk the path one tile segment at a time; hop when the height changes
+  /** One 1/30 s step of a sprite: advances its animation counters and the walk, returns the sheet frame to show. */
+  private animate(e: SpriteEntry): number {
+    const live = alive(e.unit), over = e.anim === 'death' || e.anim === 'ko';
+    if (e.hitIn > 0 && --e.hitIn === 0 && !over) { e.anim = live ? 'hit' : 'death'; e.f = 0; e.flash = ANIM_LEN; }
+    else if (!live && !over && e.hitIn <= 0) { e.anim = 'death'; e.f = 0; } // dead with no blow pending (poison, a Plume sacrifice)
+    if (e.anim === 'death' && e.f >= ANIM_LEN) { e.anim = 'ko'; e.f = 0; }
+    if (e.flash > 0) e.flash--;
+    const moving = live && e.path.length > 0;
+    if (moving) { // walk the path one tile segment at a time; hop when the height changes
       e.seg ??= { from: e.at.clone(), to: this.tilePos(e.path[0]), u: 0 };
       const sg = e.seg, len = Math.max(0.3, Math.hypot(sg.to.x - sg.from.x, sg.to.z - sg.from.z));
-      sg.u = Math.min(1, sg.u + (dt * WALK) / len);
+      sg.u = Math.min(1, sg.u + (STEP_DT * WALK) / len);
       e.at.lerpVectors(sg.from, sg.to, sg.u);
       if (sg.from.y !== sg.to.y) e.at.y += Math.sin(Math.PI * sg.u) * 0.3;
       if (sg.u >= 1) { e.at.copy(sg.to); e.path.shift(); e.seg = null; }
-      e.walkT += dt;
-    } else e.walkT = 0;
-    const [w0, w1] = FRAME_T.attack;
-    if (!alive(e.unit)) return ANIM.hit[0];
-    if (e.path.length) return ANIM.walk[Math.floor(e.walkT / FRAME_T.walk) % 4];
-    if (e.anim === 'attack' && e.t < w0 + w1 + FRAME_T.attack[2]) return ANIM.attack[e.t < w0 ? 0 : e.t < w0 + w1 ? 1 : 2];
-    if (e.anim === 'hit' && e.t < FRAME_T.hit) return ANIM.hit[0];
+    }
+    const f = e.f++, w = moving ? e.walkF++ : (e.walkF = 0);
+    e.opacity = e.anim === 'ko' ? Math.max(0, 1 - Math.max(0, f - KO_HOLD) / ANIM_LEN) : 1;
+    if (e.anim === 'death') return ANIM.death[f];
+    if (e.anim === 'ko') return ANIM.ko[f % ANIM_LEN];
+    if (moving) return ANIM.walk[w % ANIM_LEN];
+    if (e.anim === 'attack' && f < ANIM_LEN) return ANIM.attack[f];
+    if (e.anim === 'hit' && f < ANIM_LEN) return ANIM.hit[f];
     e.anim = 'idle';
-    return ANIM.idle[Math.floor((this.time + e.phase) / FRAME_T.idle) % 2];
+    return ANIM.idle[(this.frame + e.phase) % ANIM_LEN];
   }
 
-  private tick(dt: number) {
-    this.time += dt;
-    this.yaw += (this.yawTarget - this.yaw) * (1 - Math.exp(-dt * 10));
-    if (Math.abs(this.yawTarget - this.yaw) < 1e-4) this.yaw = this.yawTarget;
-    this.shakeT = Math.max(0, this.shakeT - dt);
-    const sh = this.shakeT * 0.6;
-    this.camera.position.set(Math.sin(this.yaw) * 20 + (Math.random() - 0.5) * sh, 16 + (Math.random() - 0.5) * sh, Math.cos(this.yaw) * 20);
+  /** The camera from the stepped yaw and shake, plus the touch pan (applied every draw so dragging stays responsive). */
+  private cam() {
+    this.camera.position.set(Math.sin(this.yaw) * 20 + this.shakeX, 16 + this.shakeY, Math.cos(this.yaw) * 20);
     this.camera.lookAt(0, 1, 0);
-    const pulse = 0.75 + 0.25 * Math.sin(this.time * 4);
+    this.camera.translateX(this.pan.x + this.quakeX * PX).translateY(this.pan.y + this.quakeY * PX);
+    if (this.cine) { this.cine.fx.position.copy(this.camera.position); this.cine.fx.quaternion.copy(this.camera.quaternion); }
+  }
+
+  /** Called every display frame: runs the 30 fps simulation steps that are due, then draws. */
+  private tick(dt: number) {
+    this.acc += dt;
+    for (let n = 0; this.acc >= STEP_DT && n < 3; n++) { this.acc -= STEP_DT; this.step(); }
+    if (this.acc >= STEP_DT) this.acc = 0; // fell behind (slow device, hidden tab): drop the backlog
+    this.cam();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private step() {
+    const f30 = this.frame++ % ANIM_LEN, wave = Math.sin((2 * Math.PI * f30) / ANIM_LEN); // one 30-frame cycle = 1 s
+    if (this.yawF < ANIM_LEN) {
+      const u = ++this.yawF / ANIM_LEN;
+      this.yaw = this.yawFrom + (this.yawTo - this.yawFrom) * u * u * (3 - 2 * u);
+      if (this.yawF === ANIM_LEN) { this.yaw = this.yawTo; queueMicrotask(() => this.onViewChange?.()); } // after this step's camera update
+    }
+    const cine = this.cine, st = cine && cine.at(cine.f);
+    if (cine?.home) this.closeUp(cine, st!.focus!);
+    // ponytail: random jolt, capped so a long shake fades in, snapped to whole buffer pixels (a 0.18 s hit shakes ~3 px, a Soul Crush ~5 px)
+    const sh = Math.min(this.shakeF > 0 ? this.shakeF-- / FPS : 0, 0.25) * 1.6, jolt = () => Math.round((Math.random() - 0.5) * sh / PX) * PX;
+    this.shakeX = jolt(); this.shakeY = jolt();
+    if (cine && st) [this.quakeX, this.quakeY] = [1, 2].map(k => Math.round((hash(cine.f, k, 5) * 2 - 1) * st.quake));
+    this.cam();
+    const pulse = 0.75 + 0.25 * wave;
     for (const o of this.overlays) if (o.fill.visible) (o.fill.material as THREE.MeshBasicMaterial).opacity = o.base * pulse;
     (this.hoverMark.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.7 + 0.3 * pulse;
     const toCam = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-DEPTH_BIAS);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion), right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
     const occupied = new Set<number>();
+    // the foes start on +x (ENEMY_SPAWN): when Q/E turns +x to screen-left, mirror every sheet so both sides still face each other
+    this.flip = right.x < 0;
+    let arrowAt: THREE.Vector3 | null = null;
+    const glowPulse = 0.8 + 0.6 * Math.round(2 + 2 * Math.cos((Math.PI * this.frame) / ANIM_LEN)) / 4; // the Plume glow breathes over 2 s in five levels
     for (const e of this.sprites.values()) {
       const { s, unit, badge } = e;
       if (alive(unit)) occupied.add(e.tile);
-      const f = this.animate(e, dt);
-      if (f !== e.frame) { e.frame = f; e.tex.offset.x = f / FRAMES; }
+      const f = this.animate(e);
+      e.frame = f;
+      const col = f % ANIM_LEN, row = Math.floor(f / ANIM_LEN);
+      e.tex.repeat.x = (this.flip ? -1 : 1) / ANIM_LEN; e.tex.offset.x = (col + (this.flip ? 1 : 0)) / ANIM_LEN;
+      e.tex.offset.y = (ANIM_ROWS.length - 1 - row) / ANIM_ROWS.length;
+      s.center.x = (unit.team === 'enemy') !== this.flip ? 1 - FOOT_X : FOOT_X; // the feet stay on the tile centre either way
       s.position.copy(e.at).add(toCam);
-      const m = s.material;
-      m.opacity = alive(unit) ? 1 : Math.max(0, m.opacity - dt * 1.5);
+      const chosen = cine?.e === e;
+      if (chosen) { // it floats; until the burst it hangs steady while the ground quakes beneath it
+        const still = cine.f < cine.steady ? 1 : 0;
+        s.position.addScaledVector(up, (st!.lift + still * this.quakeY) * PX).addScaledVector(right, ((st!.sway ?? 0) + still * this.quakeX) * PX);
+        s.material.alphaTest = st!.lift > 0 ? 0.5 : 0.3; // no contact shadow under its soles in mid-air
+      }
+      const m = s.material, k = e.flash / ANIM_LEN; // the red hit tint fades out over 30 frames
+      m.opacity = e.opacity;
       s.visible = m.opacity > 0;
-      m.color.setHex(e.flash > 0 ? 0xff6a5a : unit.plumed ? 0xffd0ff : unit.team === 'ally' && unit.acted ? 0x8a8070 : 0xffffff);
+      if (e.flash > 0) m.color.setRGB(1, 1 - 0.58 * k, 1 - 0.65 * k);
+      else if (chosen && cine.blood && st!.red) { const g = Math.max(0, 1 - 1.4 * st!.red); m.color.setRGB(1, g, g); } // its own colours lose green and blue, so none turns grey under the red
+      else m.color.setHex(e.anim === 'ko' ? 0x9a9aa4 : unit.team === 'ally' && unit.acted && !cine?.home ? 0x8a8070 : 0xffffff);
+      // Plume-bound: the violet glow, held back until the runes are absorbed; it goes out as the unit falls
+      e.glow = chosen ? st!.glow : Math.max(0, Math.min(1, e.glow + (unit.plumed && alive(unit) ? 1 : -1) / 15));
+      if (e.glow > 0 && !e.halo) this.world.add(e.halo = haloSprite(e.sheet));
+      if (chosen && cine.blood) { // it reddens under the fading glow, and stays red to the end
+        const r = cine.blood.red;
+        r.visible = s.visible && st!.red! > 0;
+        r.position.copy(s.position).addScaledVector(toCam, 0.015);
+        r.center.copy(s.center);
+        r.material.map!.repeat.copy(e.tex.repeat); r.material.map!.offset.copy(e.tex.offset);
+        r.material.opacity = st!.red! * e.opacity;
+      }
+      if (e.halo) {
+        const h = e.halo, k = e.glow * glowPulse;
+        h.visible = e.glow > 0 && s.visible;
+        h.position.copy(s.position).addScaledVector(toCam, 0.03);
+        h.renderOrder = s.renderOrder;
+        h.center.set((s.center.x * FW + GLOW_PAD) / (FW + 2 * GLOW_PAD), (s.center.y * FH + GLOW_PAD) / (FH + 2 * GLOW_PAD));
+        const t = h.material.map!;
+        t.repeat.x = e.tex.repeat.x; t.offset.copy(e.tex.offset);
+        h.material.color.setScalar(k);
+        h.material.opacity = Math.min(1, k);
+        h.material.depthTest = s.material.depthTest;
+      }
       const key = alive(unit) ? statusTags(unit).join(' ') : '';
       if (key !== e.badgeKey) {
         e.badgeKey = key;
@@ -368,9 +764,12 @@ export class View {
         badge.material.map = key ? badgeTexture(key) : null;
         badge.material.needsUpdate = true;
       }
-      badge.visible = !!key && s.visible;
-      badge.position.copy(s.position).addScaledVector(up, SPRITE_H * (1 - SPRITE_FOOT) - 0.1); // billboards are screen-aligned: offset along the camera's up
+      badge.visible = !!key && s.visible && !chosen;
+      badge.position.copy(s.position).addScaledVector(up, HEAD); // billboards are screen-aligned: offset along the camera's up
+      if (e.tile === this.selTile && alive(unit)) arrowAt = badge.position.clone().addScaledVector(up, ((badge.visible ? 11 : 1) + Math.round(1 + wave)) * PX); // the arrow bobs 0-2 px over 30 frames
     }
+    this.selArrow.visible = !!arrowAt;
+    if (arrowAt) this.selArrow.position.copy(arrowAt);
     // a prop on a tile someone stands on (or walks onto) goes translucent so it never hides a unit
     const pBias = toCam.clone().multiplyScalar(0.5);
     for (const p of this.props) {
@@ -381,14 +780,14 @@ export class View {
     if (this.motes) {
       const a = this.motes.geometry.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < a.count; i++) {
-        let y = a.getY(i) - dt * this.moteFall;
+        let y = a.getY(i) - STEP_DT * this.moteFall;
         if (y < 0) y += 12;
         if (y > 12) y -= 12;
         a.setY(i, y);
-        a.setX(i, a.getX(i) + Math.sin(y + i) * dt * 0.1);
+        a.setX(i, a.getX(i) + Math.sin(y + i) * STEP_DT * 0.1);
       }
       a.needsUpdate = true;
     }
-    this.renderer.render(this.scene, this.camera);
+    if (cine && st) this.stepCine(cine, st);
   }
 }

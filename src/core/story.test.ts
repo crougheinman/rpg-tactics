@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import story from '../data/story.json';
 import { Campaign, STAGES, chooseFaction, createStage, endStage, ending, newCampaign, usePlume } from './game';
+import { MOODS, PAINTED } from '../render/portrait';
 import { Beat, Line, fallen, fill, scene } from './story';
 
 const FACTIONS = ['a', 'b'] as const;
@@ -32,6 +33,7 @@ describe('scene', () => {
   });
   it('silences the dead and falls through to the next alternative', () => {
     const beats = [[{ who: 'Hild', text: 'h' }, { who: 'Ylva', text: 'y' }], { who: 'Hild', text: 'again' }];
+    expect(scene([{ who: 'Hel', text: 'ha', mood: 'grin', sfx: 'laugh', if: { plume: '0' } }], camp())).toEqual([{ who: 'Hel', text: 'ha', mood: 'grin', sfx: 'laugh' }]);
     expect(scene(beats, camp()).map(l => l.text)).toEqual(['h', 'again']);
     expect(scene(beats, camp(['Hild'])).map(l => l.text)).toEqual(['y']);
   });
@@ -53,7 +55,8 @@ describe('story.json', () => {
       const msg = `${at}: ${l.text}`;
       expect(['', 'Hel', 'Gondul', 'Wylfred', ...names], msg).toContain(l.who);
       expect(l.text.trim(), msg).not.toBe('');
-      expect(Object.keys(l).filter(k => !['who', 'text', 'if'].includes(k)), msg).toEqual([]);
+      expect(Object.keys(l).filter(k => !['who', 'text', 'if', 'mood'].includes(k)), msg).toEqual([]);
+      if (l.mood) expect(MOODS.has(`${PAINTED.get(l.who.toLowerCase())}-${l.mood}`), `${msg} [${l.mood}]`).toBe(true);
       for (const [k, v] of Object.entries(l.if ?? {})) expect(ok[k]?.(v!), `${msg} [${k}]`).toBe(true);
     }
   });
@@ -71,6 +74,14 @@ describe('story.json', () => {
       }
     }
     expect(n).toBe(2 * 5 * scenes.length * (16 + 32)); // every fallen set, with nobody or any one of them just lost
+  });
+
+  it('with the whole band gone, stage 2 still reads as a scene without them', () => {
+    for (const f of FACTIONS) for (const at of ['1 intro', '1 outro']) {
+      const lines = scene(scenes.find(([k]) => k === at)![1], camp([...COMPANIONS, RECRUIT[f]], f));
+      expect(lines.length, at).toBeGreaterThan(3);
+      expect(lines.every(l => ['', 'Hel', 'Gondul', 'Wylfred'].includes(l.who)), at).toBe(true);
+    }
   });
 
   it('Gondul answers the sacrifice count: 0, 1 and 2 never sound alike, and she names the dead', () => {
@@ -94,7 +105,7 @@ describe('story.json', () => {
       if (GONDUL.includes(at)) expect(lines.some(l => l.who === 'Gondul'), `Gondul in ${at}`).toBe(true);
       for (const l of lines) {
         expect(present, `${at}: ${l.text}`).toContain(l.who);
-        expect(l.text, at).not.toMatch(/\{|^\W/);
+        expect(l.text, at).not.toMatch(/\{|^([\s,]|\.(?!\.\.))/); // an unfilled or empty {fallen}
         raw(l, c);
       }
     };
@@ -121,6 +132,7 @@ describe('story.json', () => {
     };
     for (const f of FACTIONS) walk(newCampaign(), f);
     expect(paths).toBe(2 * 60); // per faction: 1 clean run, 11 with one sacrifice, 9+9+12 with two, 3*3*2 with three
-    expect(all.map(a => a.l.text).filter(t => !heard.has(t))).toEqual([]);
+    // nobody can be gone before the first battle: this alternate only plays through the dev hash (#stage=1&fallen=ylva)
+    expect(all.map(a => a.l.text).filter(t => !heard.has(t))).toEqual(["The ridge is silent but for the wind. The dead stand where his father's hall once stood."]);
   });
 });

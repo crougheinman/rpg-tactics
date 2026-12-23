@@ -1,0 +1,174 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { CLASSES, chooseFaction, createStage, newCampaign } from '../core/game';
+import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, FH, FRAMES, FW, PAINTED_SPRITES, paintedKey, paintedLook, spriteFrames, stillFor, stillOf } from './art';
+import { FOE_CLOTH, PAINTED_SPECS, crimson, foeCloth, paintedFrames, staticFrames } from './painted';
+import { Ix, RGB, dist, flipX } from './pixel';
+
+/** Pixels of an 8-bit RGBA, non-interlaced PNG data URI (what the stills are), without a DOM. */
+async function decode(uri: string) {
+  const b = Uint8Array.from(atob(uri.slice(uri.indexOf(',') + 1)), c => c.charCodeAt(0)), v = new DataView(b.buffer), idat: BlobPart[] = [];
+  expect([...b.slice(24, 29)]).toEqual([8, 6, 0, 0, 0]);
+  for (let i = 8; i < b.length; i += 12 + v.getUint32(i)) if (String.fromCharCode(...b.slice(i + 4, i + 8)) === 'IDAT') idat.push(b.slice(i + 8, i + 8 + v.getUint32(i)));
+  const raw = new Uint8Array(await new Response(new Blob(idat).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  const n = FW * 4, out = new Uint8Array(n * FH);
+  for (let y = 0; y < FH; y++) for (let x = 0; x < n; x++) {
+    const o = y * n + x, a = x > 3 ? out[o - 4] : 0, u = y ? out[o - n] : 0, c = x > 3 && y ? out[o - n - 4] : 0, p = a + u - c, pa = Math.abs(p - a), pu = Math.abs(p - u), pc = Math.abs(p - c);
+    out[o] = raw[y * (n + 1) + x + 1] + [0, a, u, (a + u) >> 1, pa <= pu && pa <= pc ? a : pu <= pc ? u : c][raw[y * (n + 1)]];
+  }
+  return out;
+}
+
+const rgbaOf = (key: string) => decode(pngs[`../../public/${PAINTED_SPRITES[key][0]}`]);
+const load = async (key: string) => stillFor(key, await rgbaOf(key)); // facing right, as the engine gets it
+const pngs = import.meta.glob<string>('../../public/sprites/*.png', { query: '?inline', import: 'default', eager: true });
+
+describe('painted sprites', () => {
+  it('every entry has a file and every file an entry (one each, but for the foes in the ally\'s file); every entry has a line in PAINTED_SPECS', () => {
+    expect(Object.keys(pngs).map(p => p.slice('../../public/'.length)).sort()).toEqual(Object.entries(PAINTED_SPRITES).filter(([k]) => !FOE_CLOTH[k]).map(([, p]) => p[0]).sort());
+    for (const k of Object.keys(FOE_CLOTH)) expect([PAINTED_SPRITES[k], PAINTED_SPECS[k]]).toEqual([PAINTED_SPRITES[k.slice(4)], PAINTED_SPECS[k.slice(4)]]);
+    expect(Object.keys(PAINTED_SPECS).sort()).toEqual(Object.keys(PAINTED_SPRITES).sort());
+  });
+  it('stillOf keeps the exact colours and drops transparent pixels', () => {
+    const rgba = new Uint8ClampedArray(FW * FH * 4), set = (x: number, y: number, ...c: number[]) => rgba.set(c, (y * FW + x) * 4);
+    set(5, 6, 13, 57, 201, 255); set(6, 6, 200, 1, 2, 255); set(7, 6, 9, 9, 9, 0);
+    const { img, pal } = stillOf(rgba);
+    expect([5, 6].map(x => pal[img.px[6 * FW + x]])).toEqual([[13, 57, 201], [200, 1, 2]]);
+    expect([...img.px].filter(v => v >= 0)).toHaveLength(2);
+  });
+});
+
+const box = (f: Ix) => { const xs: number[] = [], ys: number[] = []; f.px.forEach((v, p) => { if (v >= 0) { xs.push(p % FW); ys.push(Math.floor(p / FW)); } }); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+const diff = (a: Ix, b: Ix) => a.px.reduce((n, v, i) => n + +(v !== b.px[i]), 0);
+
+describe.each(Object.entries(PAINTED_SPRITES))('painted still of %s', (key, [, dx, dy]) => {
+  it('stands on the anchor and is not cut by its shift', async () => {
+    const { img } = await load(key), b = box(img);
+    expect([b.x0 + dx >= 0, b.x1 + dx < FW, b.y0 + dy >= 0, b.y1 + dy]).toEqual([true, true, true, FH - 1]);
+  });
+  it('without a spec: held still over the code sprite\'s death and ko', async () => {
+    const { img, pal } = await load(key), code = spriteFrames('swordsman', 1, 'ally'), s = staticFrames(img, pal, code, dx, dy), rgb = (f: number, p: number[][]) => [...(p === s.pal ? s : code).frames[f].px].map(v => (v < 0 ? '' : `${p[v]}`));
+    expect(s.frames).toHaveLength(FRAMES);
+    for (const k of ['idle', 'attack', 'hit'] as const) for (const f of ANIM[k]) expect(s.frames[f]).toBe(s.frames[0]);
+    expect(s.frames[0].px.filter(v => v >= 0)).toHaveLength(img.px.filter(v => v >= 0).length);
+    expect(new Set(ANIM.walk.map(f => s.frames[f])).size).toBe(box(img).y0 + dy > 0 ? 2 : 1); // no free row above: no bob
+    for (const f of [...ANIM.death, ...ANIM.ko]) expect(rgb(f, s.pal)).toEqual(rgb(f, code.pal));
+  });
+});
+
+describe('painted foes', () => {
+  const code = spriteFrames('brute', 1, 'enemy', 'Draugr');
+  it('are picked by side and name: generic foes and the rivals of stage 3 yes, the rest of the cast on the enemy side or a foe\'s name among the allies no', () => {
+    const painted = (team: 'ally' | 'enemy', name: string) => paintedKey(team, name) in PAINTED_SPRITES;
+    for (const n of [CLASSES.brute.name, CLASSES.warlock.name, CLASSES.skirmisher.name, CLASSES.stalker.name]) expect([n, painted('enemy', n), painted('ally', n)]).toEqual([n, true, false]);
+    for (const n of ['Wylfred', 'Ylva', 'Orm', 'Hild', 'Bersi', 'Svala']) expect([n, painted('ally', n), painted('enemy', n)]).toEqual([n, true, n === 'Bersi' || n === 'Svala']);
+    for (const f of ['a', 'b'] as const) { // the recruit turned down is there, under a painted name
+      const c = newCampaign();
+      chooseFaction(c, f);
+      const foes = createStage(c, 2).units.filter(u => u.team === 'enemy');
+      expect(foes.map(u => u.name)).toContain(f === 'a' ? 'Svala' : 'Bersi');
+      expect(foes.filter(u => !painted('enemy', u.name))).toEqual([]);
+    }
+    expect([CLASSES.archer.name, 'Gondul', ''].some(n => painted('enemy', n))).toBe(false);
+  });
+  it.each(Object.keys(PAINTED_SPRITES).filter(k => k.startsWith('foe:') && !FOE_CLOTH[k]))('%s, unanimated: the file\'s own left-facing pixels on the mirrored anchor, over the code foe\'s death and ko', async key => {
+    const [, dx, dy] = PAINTED_SPRITES[key], file = stillOf(await rgbaOf(key)).img, { img, pal } = await load(key), { frames } = paintedLook(key, { img, pal }, code);
+    expect([...img.px]).toEqual([...flipX(file).px]);
+    file.px.forEach((v, p) => { if (v >= 0) expect(frames[0].px[p - dx + dy * FW]).toBe(v); }); // mirrored back: dx counts the other way
+    expect(frames[0].px.filter(v => v >= 0)).toHaveLength(file.px.filter(v => v >= 0).length);
+    for (const f of [...ANIM.death, ...ANIM.ko]) expect([...frames[f].px]).toEqual([...code.frames[f].px].map(v => (v < 0 ? v : v + pal.length)));
+  });
+  it('with a spec: every finished frame is mirrored; an ally\'s is not', async () => {
+    const [key] = Object.keys(PAINTED_SPRITES).filter(k => k.startsWith('foe:')), foe = await load(key), ally = await load('Wylfred');
+    expect(paintedLook(key, { ...foe, frames: [foe.img] }, code)).toEqual({ pal: foe.pal, frames: [flipX(foe.img)] });
+    expect(paintedLook('Wylfred', { ...ally, frames: [ally.img] }, code)).toEqual({ pal: ally.pal, frames: [ally.img] });
+  });
+});
+
+describe('an ally\'s still as a foe', () => {
+  const hue = ([r, g, b]: number[]) => { const hi = Math.max(r, g, b), d = hi - Math.min(r, g, b); return d ? 60 * (hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4) : 0; };
+  const luma = ([r, g, b]: number[]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  it('crimson dyes saturated blues, teals and indigos in their order of brightness, and nothing else', () => {
+    const blues: RGB[] = [[52, 56, 100], [82, 108, 150], [107, 142, 182], [125, 162, 199]], dyed = blues.map(c => crimson(c, 0.36));
+    for (const c of [...dyed, crimson([19, 156, 154], 0.36), crimson([61, 55, 114], 0.36)]) { expect(Math.abs(hue(c) - 345)).toBeLessThan(3); expect(c[0]).toBeGreaterThan(1.8 * c[1]); }
+    expect(dyed.map(luma)).toEqual(dyed.map(luma).sort((a, b) => a - b));
+    const kept: RGB[] = [[0, 1, 5], [5, 1, 27], [252, 190, 153], [212, 126, 91], [232, 170, 62], [91, 44, 32], [149, 178, 195], [93, 109, 138], [236, 249, 242], [128, 128, 128]]; // outline, skin, gold, leather, steel, white
+    for (const c of kept) expect(crimson(c, 0.36)).toEqual(c);
+  });
+  it.each(Object.entries(FOE_CLOTH))('%s: only cloth changes, the silhouette and the ally do not; the sheet is the ally\'s mirrored', async (key, [parts, minSat]) => {
+    const rgba = await rgbaOf(key), before = rgba.slice(), mask = PAINTED_SPECS[key]!.mask, out = foeCloth(rgba, mask, parts, minSat);
+    let dyed = 0;
+    for (let p = 0; p < FW * FH; p++) {
+      const [a, b] = [rgba, out].map(s => [...s.slice(p * 4, p * 4 + 4)]), k = mask[Math.floor(p / FW)][p % FW];
+      expect(b[3]).toBe(a[3]);
+      if (`${a}` === `${b}`) { if (parts.includes(k) && a[3]) expect(crimson(a.slice(0, 3) as RGB, minSat)).toEqual(a.slice(0, 3)); continue; }
+      dyed++;
+      expect([parts.includes(k), hue(a) >= 150 && hue(a) <= 260, Math.max(...a.slice(0, 3)) - Math.min(...a.slice(0, 3)) >= 30]).toEqual([true, true, true]);
+    }
+    expect(dyed).toBeGreaterThan(30);
+    expect(rgba).toEqual(before);
+    expect(foeCloth(rgba, mask, parts, minSat)).toEqual(out);
+    const [, dx, dy] = PAINTED_SPRITES[key], shape = (f: Ix) => f.px.map(v => +(v >= 0)).join('');
+    const sheet = async (k: string) => { const s = await load(k); return paintedLook(k, { ...s, frames: paintedFrames(s.img, PAINTED_SPECS[k]!, dx, dy) }, spriteFrames('brute', 1, 'enemy', 'Draugr')).frames; };
+    const foe = await sheet(key), ally = await sheet(key.slice(4));
+    foe.forEach((f, i) => expect(shape(f)).toBe(shape(flipX(ally[i])))); // all 180, death and ko too
+  });
+});
+
+// every character with a spec, no edits needed here for a new one
+describe.each(Object.entries(PAINTED_SPECS).flatMap(([n, s]) => (s ? [[n, s] as const] : [])))('painted animation of %s', (name, spec) => {
+  const [, dx, dy] = PAINTED_SPRITES[name];
+  let still: Ix, frames: Ix[], pal: RGB[];
+  beforeAll(async () => { ({ img: still, pal } = await load(name)); frames = paintedFrames(still, spec, dx, dy); });
+  const of = (k: keyof typeof ANIM) => ANIM[k].map(f => frames[f]), distinct = (k: keyof typeof ANIM) => new Set(of(k).map(f => f.px.join())).size;
+  const near = (a: number, b: number) => b >= 0 && dist(pal[a], pal[b]) < 100; // a still has a few blacks one step apart
+
+  it('has a 32x32 mask, and inks that sit on the figure', () => {
+    expect(spec.mask.map(r => r.length)).toEqual(Array(FH).fill(FW));
+    for (const [k, [x, y]] of Object.entries(spec.inks)) expect([k, still.px[y * FW + x] >= 0]).toEqual([k, true]);
+  });
+  it('is 30 frames per animation, deterministic, in the still\'s own colours', () => {
+    expect(frames).toHaveLength(FRAMES);
+    for (const k of ANIM_ROWS) expect(of(k).filter(Boolean)).toHaveLength(ANIM_LEN);
+    for (const f of frames) { expect([f.w, f.h, f.px.length]).toEqual([FW, FH, FW * FH]); expect(Math.max(...f.px)).toBeLessThan(pal.length); }
+    expect(paintedFrames(still, spec, dx, dy).map(f => f.px.join())).toEqual(frames.map(f => f.px.join()));
+  });
+  it('idle frame 0 is the still (hems may be tucked in a little)', () => {
+    let off = 0, all = 0;
+    still.px.forEach((v, p) => { const x = p % FW, y = Math.floor(p / FW); if (spec.mask[y][x] !== '.' && v >= 0) { all++; off += +!near(v, frames[0].px[(y + dy) * FW + x + dx]); } });
+    expect(off / all).toBeLessThan(0.08);
+  });
+  it('is never cut by the frame; the soles (the far foot a row higher) / the lying body rest on the ground rows', () => {
+    frames.forEach((f, i) => { const b = box(f), rows = i >= ANIM.death[15] ? [FH - 3, FH - 1] : [FH - 2, FH - 1]; expect([i, b.x0 > 0, b.x1 < FW - 1, b.y0 > 0, b.y1 >= rows[0] && b.y1 <= rows[1]]).toEqual([i, true, true, true, true]); });
+  });
+  it('leaves no pinholes and no loose pixels', () => {
+    frames.forEach((f, i) => f.px.forEach((v, p) => {
+      const n = [p - 1, p + 1, p - FW, p + FW].filter(q => f.px[q] >= 0).length;
+      if (v < 0 ? n === 4 : n === 0) throw new Error(`frame ${i}: ${v < 0 ? 'hole' : 'loose pixel'} at ${p % FW},${Math.floor(p / FW)}`);
+    }));
+  });
+  it('moves as many small steps, not a few held poses', () => {
+    expect(distinct('idle')).toBeGreaterThanOrEqual(8);
+    expect(distinct('walk')).toBeGreaterThanOrEqual(12);
+    const idle = of('idle');
+    idle.forEach((f, i) => expect(diff(f, idle[(i + 1) % ANIM_LEN])).toBeLessThan(200)); // the head moving 1 px is ~170; no whole-figure jumps
+  });
+  it('strikes on the impact frame, and death ends in the ko pose, lying', () => {
+    expect(diff(frames[ANIM.attack[0]], frames[ANIM.attack[ATTACK_IMPACT]])).toBeGreaterThan(80);
+    expect(diff(frames[ANIM.death[ANIM_LEN - 1]], frames[ANIM.ko[0]])).toBe(0);
+    const lying = box(frames[ANIM.ko[0]]);
+    expect(lying.x1 - lying.x0).toBeGreaterThan(1.3 * (lying.y1 - lying.y0));
+  });
+});
+
+describe('painted Wylfred', () => {
+  const [, dx, dy] = PAINTED_SPRITES.Wylfred, spec = PAINTED_SPECS.Wylfred!;
+  it('is pixel for pixel what he was before the engine was shared (update the checksum when his art changes on purpose)', async () => {
+    let h = 0x811c9dc5; // FNV-1a over both bytes of every pixel of the 180 frames
+    for (const f of paintedFrames((await load('Wylfred')).img, spec, dx, dy)) for (const v of f.px) for (const b of [v & 255, (v >> 8) & 255]) h = Math.imul(h ^ b, 0x01000193);
+    expect((h >>> 0).toString(16)).toBe('3fef2eef');
+  });
+  it('the blow reaches well past the resting sword on the impact frame', async () => {
+    const frames = paintedFrames((await load('Wylfred')).img, spec, dx, dy), [a, b] = [ANIM.attack[0], ANIM.attack[ATTACK_IMPACT]].map(f => box(frames[f]));
+    expect(b.x1 - a.x1).toBeGreaterThanOrEqual(5);
+  });
+});

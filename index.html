@@ -2,13 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Plume of the Cold Hall</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>The Cursed Plume</title>
 <style>
   :root { --ink: #e9dcc3; --dim: #a8987c; --gold: #d8b25a; --blood: #a8322a; --bg: rgba(22, 16, 11, .86); --line: #6a5438; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #1a130d; color: var(--ink);
-    font: 14px/1.4 Georgia, "Palatino Linotype", "Book Antiqua", serif; user-select: none; }
+    font: 14px/1.4 Georgia, "Palatino Linotype", "Book Antiqua", serif; user-select: none; -webkit-user-select: none;
+    touch-action: none; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+  body { position: fixed; inset: 0; } /* tracks the dynamic viewport (mobile URL bar), no page scroll or pull-to-refresh */
   canvas { display: block; }
   .box { background: var(--bg); border: 1px solid var(--line); box-shadow: 0 0 0 1px #000, 0 6px 20px #000a; padding: 10px 12px; }
   button { font: inherit; color: var(--ink); background: linear-gradient(#4a3826, #2c2117); border: 1px solid var(--line);
@@ -19,7 +21,7 @@
   #top { left: 12px; top: 12px; width: 260px; }
   #top b { color: var(--gold); letter-spacing: .05em; }
   .bar { height: 8px; background: #000; border: 1px solid var(--line); margin: 4px 0; }
-  .bar > i { display: block; height: 100%; width: 100%; transform-origin: left; background: var(--blood); transition: transform .2s; }
+  .bar > i { display: block; height: 100%; width: 100%; transform-origin: left; background: var(--blood); transition: transform .2s steps(6); }
   .bar.hp > i { background: #6f9a4f; } .bar.met > i { background: var(--gold); } .bar.crush > i { background: #c98a2a; }
   .badge { display: inline-block; font-size: 10px; padding: 0 4px; margin-left: 3px; border: 1px solid var(--gold); color: var(--gold); letter-spacing: .05em; }
   .badge.psn { color: #9fe07a; border-color: #6f9a4f; } .badge.imm { color: #e06cff; border-color: #8a3aa8; }
@@ -34,42 +36,179 @@
   #actions { left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 8px; }
   #log { left: 12px; bottom: 12px; width: 330px; font-size: 12px; color: var(--dim); max-height: 140px; overflow: hidden; }
   #help { right: 12px; bottom: 12px; font-size: 11px; color: var(--dim); text-align: right; }
-  #banner { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: 42px; letter-spacing: .2em;
+  #banner { position: absolute; left: 0; right: 0; top: 38%; text-align: center; font-size: clamp(24px, 7vw, 42px); letter-spacing: .2em;
     color: var(--gold); text-shadow: 0 2px 0 #000, 0 0 30px #000; pointer-events: none; opacity: 0; }
-  #banner.show { animation: banner 1.6s ease-out; }
-  @keyframes banner { 0% { opacity: 0; transform: scale(1.3); } 20%, 70% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+  #banner.show { animation: banner 1s linear; }
+  /* every UI motion steps at 30 fps; steps() applies per keyframe interval, so each interval gets its share of the 30 frames (6 + 15 + 9) */
+  @keyframes banner { 0% { opacity: 0; transform: scale(1.3); animation-timing-function: steps(6); } 20% { opacity: 1; transform: scale(1); animation-timing-function: steps(15); } 70% { opacity: 1; transform: scale(1); animation-timing-function: steps(9); } 100% { opacity: 0; } }
   #battle { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); width: 620px; text-align: center; }
   #battle .units { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
   #battle .ub { width: 112px; padding: 6px; }
   #battle .ub.out { filter: grayscale(1); opacity: .35; }
   #battle .ub kbd { color: var(--gold); font-weight: bold; }
   #battle .chain { font-size: 28px; color: var(--gold); height: 36px; }
-  #battle .timer > i { background: var(--ink); }
+  #battle .timer > i { background: var(--ink); transition: none; } /* set every frame: a transition (steps(6) over .2 s) restarts each time and never gets past its first step */
   #crush { margin-top: 8px; font-weight: bold; letter-spacing: .15em; }
-  #crush.ready { border-color: var(--gold); color: var(--gold); animation: pulse .5s infinite alternate; }
+  #crush.ready { border-color: var(--gold); color: var(--gold); animation: pulse .5s steps(15) infinite alternate; }
   @keyframes pulse { to { background-color: #6b5420; } }
-  #dialogue { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); width: min(760px, 94vw); display: flex; gap: 14px; min-height: 130px; cursor: pointer; }
-  #dialogue .portrait { width: 110px; height: 110px; flex: none; border: 1px solid var(--line); }
-  #dialogue .name { color: var(--gold); font-weight: bold; letter-spacing: .08em; }
-  #dialogue .more { position: absolute; right: 10px; bottom: 6px; color: var(--dim); font-size: 11px; }
-  #screen { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  /* Conversation, DS style: text box across the top, the speaker's cut-out bust large in the bottom-right corner. */
+  #dialogue { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); width: min(880px, calc(100% - 24px)); min-height: 104px; padding: 10px 40px 12px 16px;
+    font-size: 18px; line-height: 1.4; cursor: pointer; background: rgba(28, 20, 12, .9); }
+  #dialogue .name { color: var(--gold); font-weight: bold; letter-spacing: .08em; margin-bottom: 2px; }
+  #dialogue .more { position: absolute; right: 14px; bottom: 8px; color: var(--ink); font-size: 16px; animation: nod .5s steps(15) infinite alternate; }
+  @keyframes nod { to { transform: translateY(4px); } }
+  /* Two bust slots. Every bust is painted facing right, so the first speaker stands left; the reply stands right, mirrored to face back. The listener is dimmed. */
+  .spk { --s: min(66vh, 44vw, 460px); position: absolute; bottom: 0; width: var(--s); height: var(--s); pointer-events: none;
+    opacity: 0; transform: translateY(14px); transition: opacity .25s steps(8), transform .25s steps(8), filter .25s steps(8); }
+  #spkL { left: max(0px, env(safe-area-inset-left)); } #spkR { right: max(0px, env(safe-area-inset-right)); }
+  #spkR :is(img, svg) { transform: scaleX(-1); }
+  body.talking .spk { opacity: 1; transform: none; }
+  body.talking .spk:not(.on) { opacity: .9; filter: brightness(.45) saturate(.6); transform: translateY(8px); }
+  .spk svg { display: block; width: 100%; height: 100%; }
+  img.painted { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; image-rendering: auto; }
+  .spk img.painted { object-fit: contain; object-position: 50% 100%; filter: drop-shadow(0 0 3px rgba(0, 0, 0, .8)); }
+  #screen { position: absolute; inset: 0; display: flex; overflow-y: auto; touch-action: pan-y;
     background: radial-gradient(#2a1f15ee, #0b0806f8); text-align: center; }
-  #screen .inner { max-width: 620px; padding: 24px; }
-  #screen h1 { font-size: 44px; letter-spacing: .15em; color: var(--gold); margin: 0 0 8px; font-weight: normal; }
+  #screen .inner { max-width: 620px; padding: 24px; margin: auto; } /* margin:auto centres yet scrolls from the top when it overflows */
+  #screen h1 { font-size: clamp(26px, 8vw, 44px); letter-spacing: .15em; color: var(--gold); margin: 0 0 8px; font-weight: normal; }
   #screen h2 { color: var(--gold); font-weight: normal; letter-spacing: .1em; }
   #screen p { color: var(--ink); white-space: pre-line; }
   #screen .btns { display: flex; gap: 12px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
   #screen .btns button { min-width: 180px; padding: 10px 16px; }
-  #screen .omen { width: 200px; height: 200px; margin: 0 auto; border-radius: 50%; overflow: hidden; filter: grayscale(1) invert(1) brightness(.62) contrast(3.2) sepia(.35); }
+  #screen .omen { width: min(200px, 34vh); aspect-ratio: 1; margin: 0 auto; border-radius: 50%; overflow: hidden; background: radial-gradient(circle at 45% 38%, #d8ccb0, #8f8268 75%); } /* Gondul against a pale moon */
+  #screen .omen img { filter: grayscale(1) brightness(.16); }
   #screen small { color: var(--dim); display: block; }
   .float { position: absolute; pointer-events: none; font-weight: bold; font-size: 20px; color: #fff; text-shadow: 0 2px 0 #000, 0 0 6px #000;
-    transform: translate(-50%, 0); animation: up .9s ease-out forwards; }
+    transform: translate(-50%, 0); animation: up 1s steps(30) forwards; }
   .float.heal { color: #9fe07a; } .float.sin { color: #e06cff; font-size: 14px; } .float.crush { color: var(--gold); font-size: 34px; }
   @keyframes up { to { transform: translate(-50%, -50px); opacity: 0; } }
   #flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
-  #flash.go { animation: flash .6s ease-out; }
+  #flash.go { animation: flash 1s steps(30); }
   @keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
+  /* Training lessons: a quiet strip under the top bar; clicks pass through everywhere except its own button */
+  #coach { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); width: min(520px, calc(100vw - 620px)); min-width: 300px; display: flex; flex-direction: column; gap: 6px;
+    font-size: 13px; line-height: 1.4; border-color: var(--gold); pointer-events: none; z-index: 3; }
+  #coach .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  #coach .n { color: var(--dim); }
+  #coach button { pointer-events: auto; font-size: 11px; padding: 3px 8px; min-height: 0; margin-left: 6px; }
+  body.talking #coach { display: none; }
+  body:has(#battle:not([hidden])) #coach { display: none; }
   [hidden] { display: none !important; }
+  .touch { display: none; }
+  /* touch zoom: x1 / x2 / x3 of the fit scale (a spread of two fingers does the same); only where there is no wheel or hover */
+  #zoomBtns { display: none; right: max(8px, env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); flex-direction: column; gap: 6px; }
+  #zoomBtns button { pointer-events: auto; width: 44px; height: 44px; padding: 0; font-size: 24px; line-height: 1; }
+
+  /* Conversation: the HUD, battle panel and popups step back and the map dims; only the dialogue box and the busts stay lit. */
+  #hud, #battle, #floats { transition: opacity .25s steps(8), visibility .25s; }
+  #dim { position: absolute; inset: 0; background: rgba(10, 7, 4, .5); opacity: 0; pointer-events: none; transition: opacity .3s steps(9); }
+  body.talking #dim { opacity: 1; pointer-events: auto; cursor: pointer; }
+  body:is(.talking, .cine) :is(#hud, #battle, #floats) { opacity: 0; visibility: hidden; }
+  body.white #banner { top: 14%; color: #5c4078; text-shadow: none; } body.white.low #banner { top: 74%; } /* Destiny Plume: on the white screen, away from the chosen */
+
+  /* The farewell of the Plume's chosen: a white paradise behind the two busts, the box turns to parchment. The painting and its feathers: ui.ts, paradise.ts */
+  #paradise { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: #fff; opacity: 0; transition: opacity 1s steps(30); }
+  body.paradise #paradise { opacity: 1; }
+  #paradise canvas { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+  #paradise i { position: absolute; top: 0; animation: drift 14s linear infinite; }
+  #paradise .feather { width: 27px; height: 33px; background-size: 100% 100%; image-rendering: pixelated; }
+  #paradise .left { scale: -1 1; }
+  #paradise .mote { width: 3px; height: 3px; background: #f0d999; animation: rise 14s linear infinite; }
+  @keyframes drift { 0% { transform: translate(0, -40px); animation-timing-function: steps(105); } 25% { transform: translate(36px, 25vh); animation-timing-function: steps(105); }
+    50% { transform: translate(-12px, 52vh); animation-timing-function: steps(105); } 75% { transform: translate(30px, 78vh); animation-timing-function: steps(105); } 100% { transform: translate(0, 105vh); } }
+  @keyframes rise { 0% { transform: translate(0, 102vh); animation-timing-function: steps(210); } 50% { transform: translate(18px, 50vh); animation-timing-function: steps(210); } 100% { transform: translate(-6px, -2vh); } }
+  body.paradise #dim { background: none; }
+  body.paradise #dialogue { background: rgba(255, 250, 236, .95); color: #38291a; border-color: #c9a85a; box-shadow: 0 0 0 1px #fff; }
+  body.paradise #dialogue .name { color: #83551a; } body.paradise #dialogue .more { color: #83551a; }
+  body.paradise.talking .spk:not(.on) { opacity: .55; filter: saturate(.7); }
+
+  /* "ORM HAS DIED": 2 s, black but for the words between a gold and a violet rule */
+  #death { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: clamp(14px, 3vh, 26px); padding: 0 16px; background: #060409; text-align: center;
+    animation: death 2s forwards; }
+  #death b { font-weight: normal; font-size: clamp(28px, 8.4vw, 76px); line-height: 1.15; letter-spacing: .16em; margin-right: -.16em; color: #efe4cf; animation: deathname 2s forwards; }
+  #death i { width: min(560px, 76vw); height: 2px; background: var(--gold); animation: deathrule 2s forwards; } #death i:last-child { background: #8a3aa8; }
+  @keyframes death { 0% { opacity: 0; animation-timing-function: steps(9); } 15%, 87% { opacity: 1; animation-timing-function: steps(8); } 100% { opacity: 0; } }
+  @keyframes deathname { 0%, 8% { opacity: 0; transform: scale(1.14); animation-timing-function: steps(12); } 28% { opacity: 1; transform: scale(1.02); animation-timing-function: steps(43); } 100% { opacity: 1; transform: none; } }
+  @keyframes deathrule { 0%, 10% { transform: scaleX(0); animation-timing-function: steps(15); } 35%, 100% { transform: none; } }
+
+  /* Touch screens and windows under 1100 px (where the centred desktop bar would run into the log): bottom-right action grid,
+     44 px targets, notch-safe edges. Key hints go under 900 px; on-screen hotkeys (turn, mute, back) replace the help under 760 px. */
+  @media (pointer: coarse), (max-width: 760px) {
+    .touch { display: revert; }
+    #help { display: none; }
+    #zoomBtns { display: flex; }
+  }
+  @media (pointer: coarse), (max-width: 900px) {
+    .key, #battle kbd { display: none; }
+  }
+  @media (pointer: coarse), (max-width: 1100px) {
+    #help { right: max(12px, env(safe-area-inset-right)); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 52px); }
+    body:has(#battle:not([hidden])) :is(#actions, #log, #tip) { visibility: hidden; } /* the battle sheet sits over the bottom bar */
+    button { min-height: 44px; min-width: 44px; touch-action: manipulation; }
+    #top { left: max(12px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top)); }
+    #panel { right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); }
+    #panel .info, #tip, #log { font-size: 14px; }
+    #log { left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom)); width: min(330px, 40vw); max-height: calc(5 * 1.4em + 20px); }
+    #actions { left: auto; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); transform: none;
+      display: grid; grid-template-columns: repeat(4, auto); gap: 6px; }
+    #battle { bottom: max(8px, env(safe-area-inset-bottom)); width: min(620px, calc(100% - 16px)); }
+    #battle .units { flex-wrap: wrap; }
+    #battle .ub { flex: 1 1 96px; max-width: 160px; min-height: 56px; }
+    #crush { width: 100%; min-height: 48px; }
+    #dialogue { top: max(12px, env(safe-area-inset-top)); font-size: 16px; max-height: 45%; overflow-y: auto; touch-action: pan-y; }
+    #screen .inner { padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+    #screen .btns button { min-width: min(180px, 100%); min-height: 48px; }
+  }
+
+  /* Phones: the HUD becomes a grid over the map (pointer-events pass through its empty middle to the canvas). */
+  @media (max-width: 640px) and (orientation: portrait), (max-height: 500px) and (orientation: landscape) {
+    #hud { position: fixed; inset: 0; display: grid; gap: 8px; pointer-events: none;
+      padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+    #hud > * { position: static; width: auto; pointer-events: auto; transform: none; }
+    .key, #help { display: none; }
+    #hud > #tip { position: absolute; pointer-events: none; width: min(230px, calc(100% - 16px)); }
+    #hud > #zoomBtns { position: absolute; transform: translateY(-50%); } /* the grid tiers make every HUD child static: keep the zoom pair on the right edge */
+    #top { padding: 6px 10px; }
+    #panel { padding: 6px 10px; }
+    #panel .portrait { width: 56px; height: 56px; }
+    #log { pointer-events: none; max-height: none; padding: 6px 10px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
+    #log:empty { display: none; }
+    #actions button { padding: 4px 6px; }
+    #dialogue { min-height: 0; padding: 8px 32px 10px 12px; font-size: 15px; }
+  }
+  /* tablet portrait and narrow windows: the top row is full (status | panel), so the strip rides above the log, under the map */
+  @media (min-width: 641px) and (max-width: 940px) and (min-height: 501px) {
+    #coach { top: auto; bottom: 160px; left: max(12px, env(safe-area-inset-left)); transform: none; width: min(480px, calc(100vw - 24px)); min-width: 0; }
+  }
+  @media (max-width: 640px) and (orientation: portrait) {
+    #coach { top: auto; bottom: 196px; width: calc(100vw - 24px); min-width: 0; } /* above the log and action grid, under the map: the top is the stacked HUD */
+    #hud { grid-template-rows: auto auto 1fr auto auto; }
+    #top { grid-row: 1; } #panel { grid-row: 2; } #log { grid-row: 4; } #actions { grid-row: 5; grid-template-columns: repeat(4, 1fr); }
+  }
+  @media (max-width: 640px) and (orientation: portrait) and (max-height: 700px) {
+    #top small { display: none; }
+    #log { -webkit-line-clamp: 2; line-clamp: 2; }
+    #panel .portrait { width: 48px; height: 48px; }
+  }
+  @media (max-height: 500px) and (orientation: landscape) {
+    /* corners only: the map diamond leaves them free. Actions: 4 x 2 short labels bottom-right. */
+    #hud { grid-template-columns: minmax(0, 200px) 1fr minmax(0, 230px); grid-template-rows: auto 1fr auto; align-items: end; }
+    #top { grid-area: 1 / 1; align-self: start; } #panel { grid-area: 1 / 3; align-self: start; } #log { grid-area: 3 / 1; }
+    #actions { grid-area: 3 / 2 / 4 / 4; justify-self: end; grid-template-columns: repeat(4, auto); }
+    .long { display: none; }
+    #panel .portrait { width: 48px; height: 48px; }
+    /* battle sheet in two columns (target, timer, chain, gauge | unit buttons, Soul Crush) so the map stays visible above it */
+    #battle { padding: 6px 10px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); column-gap: 10px; align-items: center; }
+    #battle > :nth-child(-n+4) { grid-column: 1; }
+    #battle .chain { font-size: 22px; height: 26px; }
+    #battle .units { grid-column: 2; grid-row: 1 / 4; margin-top: 0; gap: 6px; }
+    #battle .ub { flex-basis: 64px; min-height: 48px; padding: 4px; }
+    #crush { grid-column: 2; grid-row: 4; margin-top: 6px; min-height: 44px; }
+    .spk { --s: min(78vh, 34vw); }
+    /* lesson strip: bottom-left, left of the action grid (the log steps aside while a lesson shows) */
+    #coach { top: auto; bottom: 8px; left: max(8px, env(safe-area-inset-left)); transform: none; width: calc(100vw - 290px); max-width: 420px; min-width: 0; font-size: 12px; padding: 6px 10px; gap: 4px; }
+    body:has(#coach:not([hidden])) #log { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -78,20 +217,30 @@
   <div id="top" class="box"><div id="phase"></div><div id="sin"></div></div>
   <div id="panel" class="box" hidden><div class="portrait"></div><div class="info"></div></div>
   <div id="log" class="box"></div>
+  <div id="zoomBtns"><button id="btnZoomIn" aria-label="Zoom in">+</button><button id="btnZoomOut" aria-label="Zoom out">&minus;</button></div>
   <div id="actions">
-    <button id="btnWait">Wait (W)</button>
-    <button id="btnVenom">Venom Arrow (V)</button>
-    <button id="btnPlume">Destiny Plume (P)</button>
-    <button id="btnEnd">End Turn (Enter)</button>
+    <button id="btnRotL" class="touch" aria-label="Rotate view left">&#8634; Turn</button>
+    <button id="btnRotR" class="touch" aria-label="Rotate view right">Turn &#8635;</button>
+    <button id="btnMute" class="touch" aria-pressed="false">Mute</button>
+    <button id="btnCancel" class="touch">Back</button>
+    <button id="btnWait">Wait<span class="key"> (W)</span></button>
+    <button id="btnVenom">Venom<span class="long"> Arrow</span><span class="key"> (V)</span></button>
+    <button id="btnPlume"><span class="long">Destiny </span>Plume<span class="key"> (P)</span></button>
+    <button id="btnEnd">End<span class="long"> Turn</span><span class="key"> (Enter)</span></button>
   </div>
   <div id="help">Click unit &rarr; tile to move &rarr; enemy to attack<br/>High ground: &plusmn;15% damage, archers +1 range from 2 up<br/>Q/E rotate &middot; Esc cancel &middot; M mute</div>
   <div id="tip" class="box" hidden></div>
 </div>
+<div id="coach" class="box" hidden><div class="t"></div><div class="row"><small class="n"></small><span><button id="coachNext">Next</button><button id="coachSkip">Skip training</button></span></div></div>
 <div id="battle" class="box" hidden></div>
 <div id="banner"></div>
-<div id="dialogue" class="box" hidden><div class="portrait"></div><div><div class="name"></div><div class="text"></div></div><span class="more">click / space &#9656;</span></div>
+<div id="paradise" hidden></div>
+<div id="dim"></div>
+<div id="spkL" class="spk" hidden></div><div id="spkR" class="spk" hidden></div>
+<div id="dialogue" class="box" hidden><div class="name"></div><div class="text"></div><span class="more" aria-hidden="true">&#9660;</span></div>
 <div id="floats"></div>
 <div id="flash"></div>
+<div id="death" role="status" hidden><i></i><b></b><i></i></div>
 <div id="screen"></div>
 <script type="module" src="/src/main.ts"></script>
 </body>

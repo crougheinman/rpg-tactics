@@ -248,6 +248,21 @@ export function createStage(c: Campaign, n: number, mapSeed?: number): Stage {
   return { idx: n, grid, units, round: 1, phase: 'ally', quota: def.quota, plumeUsed: false, plumeFilled: false, gauge: 0 };
 }
 
+/** The training grounds (tutorial): a hand-set map and a throwaway band, outside the campaign. A raised plateau sits beside the first foe, a second foe holds a hill, Orm starts wounded so the priest has work. */
+export const TRAINING_SEED = 5;
+export function createTraining(): Stage {
+  const w = 10, h = 10, height = Array<number>(w * h).fill(1);
+  const raise = (x0: number, y0: number, x1: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) height[y * w + x] = 2; };
+  raise(4, 3, 5, 5); raise(7, 1, 9, 3);
+  const spots = [[2, 4], [1, 4], [2, 5], [1, 5]];
+  const units = newCampaign().roster.map((r, i) => makeUnit(r.id, r.name, r.cls, 'ally', spots[i][0], spots[i][1], 0, !!r.hero));
+  const orm = units[2];
+  orm.hp = Math.round(orm.maxHp * 0.6);
+  const foes: [ClassId, number, number, number, number][] = [['brute', 6, 4, 26, 6], ['skirmisher', 8, 2, 16, 5], ['warlock', 8, 6, 18, 5]]; // class, x, y, hp, atk: gentle on purpose
+  foes.forEach(([cls, x, y, hp, atk], i) => { const u = makeUnit(`e${i}`, CLASSES[cls].name, cls, 'enemy', x, y); u.hp = u.maxHp = hp; u.atk = atk; units.push(u); });
+  return { idx: 0, grid: { w, h, height }, units, round: 1, phase: 'ally', quota: 30, plumeUsed: false, plumeFilled: false, gauge: 0 };
+}
+
 export const stageSin = (s: Stage) => s.units.reduce((a, u) => a + (u.team === 'enemy' ? u.sin : 0), 0);
 export const quotaMet = (s: Stage) => s.plumeFilled || stageSin(s) >= s.quota;
 

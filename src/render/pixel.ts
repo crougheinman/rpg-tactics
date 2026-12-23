@@ -1,13 +1,10 @@
-// Pure pixel-art helpers on plain arrays (no DOM): the master palette, nearest-colour snapping, block downsampling,
-// Bayer dithering, stray-pixel cleanup, selective outlines and metal glints. Canvas glue lives in art.ts / scene.ts.
+// Pure pixel-art helpers on plain arrays (no DOM): the master palette, nearest-colour snapping and ramps, palette limiting,
+// stray-pixel cleanup, selective outlines, mirroring, blitting, seeded noise. Canvas glue lives in art.ts / scene.ts.
 export type RGB = [number, number, number];
 /** Indexed image: palette index per pixel, -1 = transparent. */
 export interface Ix { w: number; h: number; px: Int16Array }
 
-/**
- * Master palette (44): sepia/anime ramps, dark to light, shadows leaning violet, plus saturated costume ramps (royal blue,
- * vivid red, auburn, green) so the characters read as clean anime colour against the muted terrain. Every sprite, tile and prop snaps to it.
- */
+/** Master palette (37): muted sepia/anime ramps, dark to light, shadows leaning violet. Every sprite, tile and prop snaps to it. */
 export const MASTER = [
   '#16121c', '#2c2433', '#463b44', '#6a5c5e', '#968779', '#c4b49c', '#ece2cc', '#fffaf0', // 0-7 ink, sepia greys, parchment, white
   '#3c4658', '#66748a', '#9eacbc', // 8-10 steel
@@ -19,9 +16,6 @@ export const MASTER = [
   '#26321f', '#435630', '#6a8248', '#a0b46a', // 29-32 moss
   '#e0642a', '#ffc65e', '#8ee4f0', // 33-35 ember, flame, rune glow
   '#d2dce4', // 36 steel highlight
-  '#24367e', '#3e66c8', '#86b0f0', // 37-39 royal blue (ally costume)
-  '#c8302c', '#f08050', // 40-41 vivid red (foe costume), auburn light
-  '#3a8a40', '#86c860', // 42-43 green costume
 ];
 export const hexRgb = (h: string): RGB => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)) as RGB;
 export const MASTER_RGB = MASTER.map(hexRgb);
@@ -39,67 +33,18 @@ export function nearest(c: RGB, pal: RGB[], skip = -1) {
   return best;
 }
 
-/** Cel ramp snapped to the master: [light, mid, shade] are three distinct entries when the palette allows (light brighter, shade darker than mid). */
-export function rampOf(light: RGB, mid: RGB, shade: RGB, pal = MASTER_RGB): [number, number, number] {
-  const m = nearest(mid, pal), lm = lum(pal[m]);
-  // aim halfway between the snapped mid and the ideal tone: the master's own ramps win, so skin shades stay warm
-  const side = (t: RGB, ok: (l: number) => boolean) => {
-    const c = t.map((v, i) => (v + pal[m][i]) / 2) as RGB, cands = pal.map((p, i) => [i, p] as const).filter(([, p]) => ok(lum(p)));
-    return cands.length ? cands.reduce((a, b) => (dist(c, b[1]) < dist(c, a[1]) ? b : a))[0] : m;
-  };
-  return [side(light, l => l > lm + 6), m, side(shade, l => l < lm - 6)];
+/** Master families, light -> dark. A material's tones are neighbours in its family, so shading never shifts hue (no warm light on steel). */
+export const FAMILIES = [[7, 6, 5, 4, 3, 2, 1, 0], [36, 10, 9, 8, 1], [14, 13, 12, 11], [22, 21, 20, 19, 18], [15, 16, 17, 19], [25, 24, 23, 0], [28, 27, 26, 1], [32, 31, 30, 29], [34, 33, 24], [35, 14]];
+export const SKIN_F = [15, 16, 17];
+/** [light, base, shade] master indices for a colour: its nearest master entry (among `only`, if given) and that entry's family neighbours. */
+export function ramp(c: RGB, only?: (i: number) => boolean): [number, number, number] {
+  let b = -1, bd = Infinity;
+  MASTER_RGB.forEach((m, i) => { const d = dist(c, m); if ((!only || only(i)) && d < bd) { bd = d; b = i; } });
+  const f = FAMILIES.find(f => f.includes(b))!, i = f.indexOf(b), up = lum(MASTER_RGB[b]) < 64 ? 2 : 1; // dark materials light two steps up, or they flatten to a mass
+  return [f[Math.max(0, i - up)], b, f[Math.min(f.length - 1, i + 1)]];
 }
 
 export const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-
-export interface Down { img: Ix; mean: Float32Array; id: Int32Array; flat: Uint8Array }
-/**
- * k x k block downsample of a hi-res render. `rgba` is the colour render, `ids` a part-id render (R channel, 0 = none, higher = drawn later).
- * A block is opaque when >= 7/16 of it is; its part is the front-most id covering >= 6/16 (so thin front parts like blades survive),
- * else the most common one; its colour is the mode of that part's sub-pixels snapped to `pal`. Also returns the part's mean colour
- * and whether the block is internally flat (no hard cel edge inside), for dithering.
- */
-export function downsample(rgba: Uint8ClampedArray, ids: Uint8ClampedArray, W: number, k: number, pal: RGB[]): Down {
-  const H = rgba.length / 4 / W, w = Math.floor(W / k), h = Math.floor(H / k), n = w * h, kk = k * k;
-  const img: Ix = { w, h, px: new Int16Array(n).fill(-1) }, mean = new Float32Array(n * 3), id = new Int32Array(n), flat = new Uint8Array(n);
-  const memo = new Map<number, number>();
-  const snap = (o: number) => {
-    const key = (rgba[o] << 16) | (rgba[o + 1] << 8) | rgba[o + 2];
-    let v = memo.get(key);
-    if (v === undefined) memo.set(key, (v = nearest([rgba[o], rgba[o + 1], rgba[o + 2]], pal)));
-    return v;
-  };
-  const subs: number[] = [];
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    subs.length = 0;
-    for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) {
-      const o = ((y * k + j) * W + x * k + i) * 4;
-      if (rgba[o + 3] >= 128) subs.push(o);
-    }
-    if (subs.length * 16 < kk * 7) continue;
-    const cnt = new Map<number, number>();
-    for (const o of subs) cnt.set(ids[o], (cnt.get(ids[o]) ?? 0) + 1);
-    let pid = -1, best = -1;
-    for (const [v, c] of cnt) if (c * 16 >= kk * 6 && v > pid) pid = v;
-    if (pid < 0) for (const [v, c] of cnt) if (c > best) { best = c; pid = v; }
-    const votes = new Map<number, number>();
-    let r = 0, g = 0, b = 0, m = 0, lo = [255, 255, 255], hi = [0, 0, 0];
-    for (const o of subs) {
-      if (ids[o] !== pid) continue;
-      const q = snap(o);
-      votes.set(q, (votes.get(q) ?? 0) + 1);
-      r += rgba[o]; g += rgba[o + 1]; b += rgba[o + 2]; m++;
-      for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], rgba[o + c]); hi[c] = Math.max(hi[c], rgba[o + c]); }
-    }
-    let q = -1; best = -1;
-    for (const [v, c] of votes) if (c > best) { best = c; q = v; }
-    const p = y * w + x;
-    img.px[p] = q; id[p] = pid;
-    mean[p * 3] = r / m; mean[p * 3 + 1] = g / m; mean[p * 3 + 2] = b / m;
-    flat[p] = hi[0] - lo[0] + hi[1] - lo[1] + hi[2] - lo[2] <= 30 ? 1 : 0;
-  }
-  return { img, mean, id, flat };
-}
 
 /**
  * Keep at most `max` palette entries (`keep` always). Others are dropped one at a time, cheapest first, where cost =
@@ -120,95 +65,68 @@ export function limitPalette(counts: number[], max: number, keep: number[] = [],
   }
   return kept;
 }
-/** Re-index an image onto a sub-palette: each old index goes to the nearest kept colour. */
-export function remap(img: Ix, pal: RGB[], kept: number[]): Ix {
-  const sub = kept.map(i => pal[i]), lut = pal.map((c, i) => (kept.includes(i) ? kept.indexOf(i) : nearest(c, sub)));
+const sameFam = (a: number, b: number) => FAMILIES.some(f => f.includes(a) && f.includes(b));
+/** Re-index a master-indexed image onto the kept sub-palette. A dropped colour goes to the nearest kept one, strongly preferring its own
+ * family (a steel shade must not turn into beard brown) and never to the ink, which is reserved for the silhouette. */
+export function remap(img: Ix, kept: number[]): Ix {
+  const pool = kept.filter(k => k !== INK), lut = MASTER_RGB.map((c, i) => {
+    if (kept.includes(i)) return kept.indexOf(i);
+    let best = pool[0], bd = Infinity;
+    for (const k of pool) { const d = dist(c, MASTER_RGB[k]) * (sameFam(i, k) ? 1 : 4); if (d < bd) { bd = d; best = k; } }
+    return kept.indexOf(best);
+  });
   return { ...img, px: img.px.map(v => (v < 0 ? -1 : lut[v])) };
 }
 
-/** Soft-gradient mask: flat block whose same-part 4-neighbours differ a little (a gradient), not 0 (flat) and not a hard edge. */
-export function softMask(d: Down) {
-  const { w, h } = d.img, out = new Uint8Array(w * h);
+/** Tone speckles: an inside pixel with no same-colour 8-neighbour, in the same family as the colour most of its neighbours share, joins them. */
+export function despeckle(img: Ix, master: number[]): Ix {
+  const { w, h } = img, px = img.px.slice(), at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? -1 : img.px[y * w + x]), ns = new Int16Array(8);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const p = y * w + x;
-    if (d.img.px[p] < 0 || !d.flat[p]) continue;
-    let mx = 0;
-    for (const [dx, dy] of N4) {
-      const X = x + dx, Y = y + dy, q = Y * w + X;
-      if (X < 0 || Y < 0 || X >= w || Y >= h || d.img.px[q] < 0 || d.id[q] !== d.id[p]) continue;
-      mx = Math.max(mx, Math.abs(d.mean[p * 3] - d.mean[q * 3]) + Math.abs(d.mean[p * 3 + 1] - d.mean[q * 3 + 1]) + Math.abs(d.mean[p * 3 + 2] - d.mean[q * 3 + 2]));
-    }
-    out[p] = mx >= 1 && mx <= 60 ? 1 : 0;
-  }
-  return out;
-}
-
-/** Ordered 4x4 Bayer dither, only on soft pixels: pick between the two nearest palette colours by the pixel's position along them. */
-export function dither(img: Ix, mean: Float32Array, soft: Uint8Array, pal: RGB[]): Ix {
-  const px = img.px.slice();
-  for (let p = 0; p < px.length; p++) {
-    if (!soft[p] || px[p] < 0) continue;
-    const c: RGB = [mean[p * 3], mean[p * 3 + 1], mean[p * 3 + 2]], a = nearest(c, pal), b = nearest(c, pal, a);
-    if (b < 0) { px[p] = a; continue; }
-    const A = pal[a], B = pal[b], ab = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], L2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
-    const t = Math.max(0, Math.min(1, ((c[0] - A[0]) * ab[0] + (c[1] - A[1]) * ab[1] + (c[2] - A[2]) * ab[2]) / L2));
-    const off = Math.hypot(c[0] - A[0] - t * ab[0], c[1] - A[1] - t * ab[1], c[2] - A[2] - t * ab[2]);
-    const x = p % img.w, y = (p / img.w) | 0;
-    px[p] = off < 0.5 * Math.sqrt(L2) && t * 16 > BAYER4[(y & 3) * 4 + (x & 3)] + 0.5 ? b : a;
+    const v = at(x, y);
+    if (v < 0 || at(x - 1, y) < 0 || at(x + 1, y) < 0 || at(x, y - 1) < 0 || at(x, y + 1) < 0) continue;
+    let k = 0, has = false;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (i || j) { const n = at(x + i, y + j); ns[k++] = n; if (n === v) has = true; }
+    if (has) continue;
+    let m = ns[0], mc = 0; // the most common neighbour, the first one on a tie
+    for (let a = 0; a < 8; a++) { let c = 0; for (let b = 0; b < 8; b++) if (ns[b] === ns[a]) c++; if (c > mc) { mc = c; m = ns[a]; } }
+    if (m >= 0 && master[m] !== INK && sameFam(master[v], master[m])) px[y * w + x] = m;
   }
   return { ...img, px };
 }
 
 const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-/** Remove orphans: a pixel whose 4 neighbours (off-image = transparent) all share one other value takes that value. Masked pixels are left alone. */
-export function cleanup(img: Ix, skip?: Uint8Array): Ix {
+/** Remove orphans: a pixel unlike all 8 neighbours, which share one opaque value, takes that value (lines, even diagonal ones, survive). */
+export function cleanup(img: Ix): Ix {
   const { w, h } = img, px = img.px.slice();
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const p = y * w + x;
-    if (skip?.[p]) continue;
-    const ns = N4.map(([dx, dy]) => (x + dx < 0 || y + dy < 0 || x + dx >= w || y + dy >= h ? -1 : img.px[p + dy * w + dx]));
-    if (ns.every(v => v === ns[0]) && ns[0] !== img.px[p]) px[p] = ns[0];
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const p = y * w + x, v = img.px[p - w - 1];
+    if (v < 0 || v === img.px[p]) continue;
+    let same = true;
+    for (let j = -1; j <= 1 && same; j++) for (let i = -1; i <= 1; i++) if ((i || j) && img.px[p + j * w + i] !== v) { same = false; break; }
+    if (same) px[p] = v;
   }
   return { ...img, px };
 }
 
-/** For each palette colour, a darker entry of the same palette leaning toward the ink (fallback: the ink itself). */
-export function darkPartners(pal: RGB[], ink: number) {
-  return pal.map(c => {
-    const target: RGB = [c[0] * 0.55 + pal[ink][0] * 0.45, c[1] * 0.55 + pal[ink][1] * 0.45, c[2] * 0.55 + pal[ink][2] * 0.45];
-    let best = ink, bd = Infinity;
-    pal.forEach((p, i) => { if (lum(p) < lum(c) - 12 && dist(p, target) < bd) { bd = dist(p, target); best = i; } });
-    return best;
-  });
-}
+/** Dark partner of each master colour: the next darker entry of its own family, so contours never shift hue. Never the ink (that is
+ * for the silhouette only): past a family's end, or where the next step is the ink, it is the darkest violet-grey (1). */
+export const DARK = MASTER.map((_, i) => { const f = FAMILIES.find(f => f.includes(i))!, n = f[f.indexOf(i) + 1]; return i === INK ? INK : n === undefined || n === INK ? 1 : n; });
 
 /**
  * Selective outline. Transparent pixels touching the figure (4-neighbourhood) become the ink: the darkest line is only ever on the
  * outer silhouette. Inside, a pixel of a part that touches a part drawn in front of it (higher id) becomes the dark partner of its
- * own colour, so internal contours are coloured lines rather than black ones.
+ * own colour, so internal contours are coloured lines rather than black ones. `bare` pixels (strings, trails) cast neither.
  */
-export function outline(img: Ix, id: Int32Array, dark: number[], ink: number): Ix {
+export function outline(img: Ix, id: Int32Array, dark: number[], ink: number, bare?: Uint8Array): Ix {
   const { w, h } = img, px = img.px.slice();
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const p = y * w + x, v = img.px[p];
     for (const [dx, dy] of N4) {
       const X = x + dx, Y = y + dy, q = Y * w + X;
-      if (X < 0 || Y < 0 || X >= w || Y >= h || img.px[q] < 0) continue;
+      if (X < 0 || Y < 0 || X >= w || Y >= h || img.px[q] < 0 || bare?.[q]) continue;
       if (v < 0) { px[p] = ink; break; }
-      if (id[q] > id[p]) { px[p] = dark[v]; break; }
+      if (!bare?.[p] && id[q] > id[p]) { px[p] = dark[v]; break; }
     }
-  }
-  return { ...img, px };
-}
-
-/** Metal glints: the top-left corner pixel of each patch of the light metal tone turns white (2 px when the patch is wide). */
-export function glints(img: Ix, light: number, white: number): Ix {
-  const { w } = img, px = img.px.slice(), at = (p: number) => (p >= 0 && p < img.px.length ? img.px[p] : -1);
-  for (let p = 0; p < px.length; p++) {
-    const x = p % w;
-    if (img.px[p] !== light || (x > 0 && at(p - 1) === light) || at(p - w) === light) continue;
-    px[p] = white;
-    if (x + 3 < w && at(p + 1) === light && at(p + 2) === light && at(p + 3) === light) px[p + 1] = white;
   }
   return { ...img, px };
 }

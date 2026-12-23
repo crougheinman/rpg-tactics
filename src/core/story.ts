@@ -1,9 +1,12 @@
-// Pure dialogue picker: which lines of src/data/story.json play, given who was given to the Plume.
+// Pure dialogue picker: which lines of src/data/story.json play, given who was given to the Plume. The dead never speak: their line is skipped,
+// or replaced when it sits in an array of alternatives.
+import type { Sfx } from '../audio';
 import { Campaign, RECRUITS, newCampaign } from './game';
 
 /** All given conditions must hold. `plume`: exact count "1" or at least ">=2"; `fallen`: ever sacrificed; `lost`: sacrificed in the battle just won. */
 export interface Cond { plume?: string; fallen?: string; lost?: string; faction?: string }
-export interface Line { who: string; text: string; if?: Cond }
+/** `mood` picks a painted portrait variant (MOODS in portrait.ts), `sfx` plays as the line appears. */
+export interface Line { who: string; text: string; mood?: string; sfx?: Sfx; if?: Cond }
 /** An array is a set of alternatives: only the first line that can play does. */
 export type Beat = Line | Line[];
 
@@ -21,5 +24,5 @@ export function scene(beats: Beat[], c: Campaign, lost: string[] = []) {
     && (!q.fallen || dead.includes(q.fallen))
     && (!q.lost || lost.includes(q.lost))
     && (!q.faction || c.faction === q.faction);
-  return beats.flatMap(b => [b].flat().find(plays) ?? []).map(l => ({ who: l.who, text: fill(l.text, c) }));
+  return beats.flatMap(b => [b].flat().find(plays) ?? []).map(({ if: _, ...l }) => ({ ...l, text: fill(l.text, c) }));
 }
