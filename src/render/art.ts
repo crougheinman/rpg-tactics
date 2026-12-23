@@ -10,7 +10,7 @@ import { FOE_CLOTH, PAINTED_SPECS, foeCloth, paintedFrames, staticFrames } from 
 export * from './keys';
 
 export type Team = 'ally' | 'enemy';
-export type Head = 'bare' | 'band' | 'helm' | 'hood' | 'circlet' | 'tiara' | 'horns' | 'valkyrie'; // valkyrie: SVG portrait only (Gondul is never a unit)
+export type Head = 'bare' | 'band' | 'helm' | 'hood' | 'circlet' | 'tiara' | 'horns' | 'valkyrie'; // valkyrie: SVG portrait only (Gondul is never a unit; her field sprite is gondul.ts)
 
 const hex = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 export const mix = (a: string, b: string, t: number) => {
@@ -52,7 +52,7 @@ const CAST: Record<string, Partial<Look>> = {
   Bersi: { fem: false, old: false, beard: true, scar: true, mood: 0.8, skin: '#d2a283', hair: '#5a3a2c', eye: '#7a5a3a', style: 0, cloth: '#455a7a', head: 'helm' },
   Svala: { fem: true, old: false, scar: false, mood: 0.6, skin: '#f0cfb8', hair: '#2e2a3a', eye: '#4fa6b8', style: 2, cloth: '#3e4a78', head: 'circlet' },
   Hel: { fem: true, old: false, beard: false, scar: false, mood: 0.7, skin: '#ece6e2', hair: '#16141c', eye: '#7fe8f0', style: 1, cloth: '#1b1a24', metal: '#4a4458', trim: '#8a7fa8', accent: '#6fd6e0' },
-  Gondul: { fem: true, old: false, beard: false, scar: false, mood: -0.4, skin: '#f6e6dc', hair: '#c3cde0', eye: '#d09a2c', style: 1, cloth: '#dfe4ee', metal: '#dde3ee', trim: '#d9bf7a', accent: '#a9bce6', head: 'valkyrie' }, // speaker only: feeds the fallback SVG portrait
+  Gondul: { fem: true, old: false, beard: false, scar: false, mood: -0.4, skin: '#f6e6dc', hair: '#c3cde0', eye: '#d09a2c', style: 1, cloth: '#dfe4ee', metal: '#dde3ee', trim: '#d9bf7a', accent: '#a9bce6', head: 'valkyrie' }, // feeds the fallback SVG portrait only; her field sprite (gondul.ts) has its own ramps
 };
 
 export function look(name: string, cls: ClassId, team: Team, seed = hashStr(name)): Look {
@@ -75,30 +75,30 @@ export function look(name: string, cls: ClassId, team: Team, seed = hashStr(name
 // ---------- the pixel painter: materials on an integer grid ----------
 
 /** A material's [light, base, shade] as master palette indices. */
-type Ramp = readonly [number, number, number];
+export type Ramp = readonly [number, number, number];
 // material slots (each sprite or prop fills its own ramps); SHINY ones get a 1 px light rim where nothing is above them
-const INKM = 0, SKIN = 1, HAIR = 2, CLOTH = 3, METAL = 4, ACC = 5, TRIM = 6, WHT = 7, BONE = 8, LEATH = 9, UNDER = 10, GLOW = 11, EYE = 12;
+export const INKM = 0, SKIN = 1, HAIR = 2, CLOTH = 3, METAL = 4, ACC = 5, TRIM = 6, WHT = 7, BONE = 8, LEATH = 9, UNDER = 10, GLOW = 11, EYE = 12;
 const SHINY = new Set([HAIR, METAL, TRIM, WHT, CLOTH]); // top-left light: a 1 px rim of the light tone where nothing is above
 const CH: Record<string, number> = { '0': INKM, s: SKIN, h: HAIR, c: CLOTH, m: METAL, a: ACC, t: TRIM, w: WHT, b: BONE, l: LEATH, u: UNDER, g: GLOW };
 
 let W = 32, H = 32, mat = new Int8Array(0), tone = new Int8Array(0), ids = new Int16Array(0), pid = 0;
 const bareIds = new Set<number>();
 let OY = 0; // the painter's y offset: figures are laid out on rows 0-27 (soles) and painted 3 px lower, so horns and raised staffs keep a margin above
-function begin(w: number, h: number, oy = 0) {
+export function begin(w: number, h: number, oy = 0) {
   W = w; H = h; OY = oy; pid = 0; bareIds.clear();
   mat = new Int8Array(w * h).fill(-1); tone = new Int8Array(w * h); ids = new Int16Array(w * h);
 }
 /** Paint one pixel: material m, tone 0 light / 1 base / 2 shade. */
-function put(x: number, y: number, m: number, t = 1) {
+export function put(x: number, y: number, m: number, t = 1) {
   x = Math.round(x); y = Math.round(y) + OY;
   if (x < 0 || y < 0 || x >= W || y >= H) return;
   const p = y * W + x;
   mat[p] = m; tone[p] = t; ids[p] = pid;
 }
 /** A new part: later parts sit in front, and a part behind gets a dark contour where it meets one in front. Bare parts (strings, trails, sparks) get no ink at all. */
-const part = (f: () => void, bare = false) => { pid++; if (bare) bareIds.add(pid); f(); };
+export const part = (f: () => void, bare = false) => { pid++; if (bare) bareIds.add(pid); f(); return pid; };
 /** Bresenham line between rounded endpoints. */
-function seg(a: Pt, b: Pt, m: number, t = 1) {
+export function seg(a: Pt, b: Pt, m: number, t = 1) {
   let [x0, y0] = a.map(Math.round), [x1, y1] = b.map(Math.round);
   const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
   for (let e = dx + dy; ;) {
@@ -110,15 +110,15 @@ function seg(a: Pt, b: Pt, m: number, t = 1) {
   }
 }
 /** 2 px stroke in one tone (base, or shade for far limbs): two parallel lines, side by side (steep) or stacked (shallow). */
-function thick(a: Pt, b: Pt, m: number, dark = false) {
+export function thick(a: Pt, b: Pt, m: number, dark = false) {
   const steep = Math.abs(b[1] - a[1]) >= Math.abs(b[0] - a[0]), o: Pt = steep ? [1, 0] : [0, 1], t = dark ? 2 : 1;
   seg([a[0] + o[0], a[1] + o[1]], [b[0] + o[0], b[1] + o[1]], m, t);
   seg(a, b, m, t);
 }
-const at = (o: Pt, a: number, d: number): Pt => [o[0] + Math.cos(a) * d, o[1] + Math.sin(a) * d];
+export const at = (o: Pt, a: number, d: number): Pt => [o[0] + Math.cos(a) * d, o[1] + Math.sin(a) * d];
 const ray = (o: Pt, a: number, d0: number, d1: number, m: number, t = 1) => seg(at(o, a, d0), at(o, a, d1), m, t);
 /** Hand-authored pixels: '.' = skip, a material letter (upper case = base, lower case = shade), '0' = ink, '*' = metal light (an edge). */
-function stamp(rows: readonly string[], x0: number, y0: number, flip = false) {
+export function stamp(rows: readonly string[], x0: number, y0: number, flip = false) {
   rows.forEach((r, y) => {
     for (let i = 0; i < r.length; i++) {
       const ch = r[i], lc = ch.toLowerCase();
@@ -166,7 +166,7 @@ const tilted = (a: number, o: Pt, t: Pt) => (p: Pt): Pt => {
 };
 
 /** Materials -> master indices (plus the light rim), part ids, and the bare mask. */
-function resolve(ramps: readonly Ramp[]) {
+export function resolve(ramps: readonly Ramp[]) {
   const n = W * H, px = new Int16Array(n).fill(-1), id = new Int32Array(n), bare = new Uint8Array(n);
   for (let p = 0; p < n; p++) {
     const m = mat[p];
@@ -565,7 +565,7 @@ function hound(P: HoundPose): Pt {
 }
 
 /** The ink is for the silhouette only: an ink pixel with no transparent 4-neighbour (a contour the palette cap snapped to ink) takes `alt`. */
-function inkInside(img: Ix, ink: number, alt: number): Ix {
+export function inkInside(img: Ix, ink: number, alt: number): Ix {
   const { w, h } = img, px = img.px.slice(), o = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && img.px[y * w + x] >= 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (img.px[y * w + x] === ink && o(x - 1, y) && o(x + 1, y) && o(x, y - 1) && o(x, y + 1)) px[y * w + x] = alt;
   return { ...img, px };
@@ -582,7 +582,7 @@ function face(img: Ix, [hx, hy]: Pt, mood: number, glow: boolean, c: { ink: numb
   return { ...img, px };
 }
 
-const rampFor = (c: string): Ramp => ramp(hexRgb(c));
+export const rampFor = (c: string): Ramp => ramp(hexRgb(c));
 
 /** Pure: a unit's FRAMES (180) frames, in ANIM order, as indexed images over `pal` (<= 10 master colours), facing right (foes mirrored to face left). */
 export function spriteFrames(cls: ClassId, seed: number, team: Team, name = '') {

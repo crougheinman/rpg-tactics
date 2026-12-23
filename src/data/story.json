@@ -199,9 +199,9 @@
           { "if": { "plume": ">=2" }, "who": "Wylfred", "text": "I hear them calling. Let them call." }
         ],
         [
-          { "if": { "plume": "0" }, "who": "", "text": "The Valkyrie looks past him, and counts four living faces at the door. Then the winged shape lowers her spear." },
-          { "if": { "plume": "1" }, "who": "", "text": "At the name the winged shape bows her head, and lowers her spear. She does not come to meet him." },
-          { "if": { "plume": ">=2" }, "who": "", "text": "The winged shape sees what is walking toward her, and lowers her spear until the point is level with his heart." }
+          { "if": { "plume": "0" }, "who": "", "text": "The Valkyrie looks past him, and counts four living faces at the door. Then the winged shape lowers her spear.", "cue": "spear" },
+          { "if": { "plume": "1" }, "who": "", "text": "At the name the winged shape bows her head, and lowers her spear. She does not come to meet him.", "cue": "spear" },
+          { "if": { "plume": ">=2" }, "who": "", "text": "The winged shape sees what is walking toward her, and lowers her spear until the point is level with his heart.", "cue": "spear" }
         ]
       ]
     }

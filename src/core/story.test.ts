@@ -55,10 +55,16 @@ describe('story.json', () => {
       const msg = `${at}: ${l.text}`;
       expect(['', 'Hel', 'Gondul', 'Wylfred', ...names], msg).toContain(l.who);
       expect(l.text.trim(), msg).not.toBe('');
-      expect(Object.keys(l).filter(k => !['who', 'text', 'if', 'mood'].includes(k)), msg).toEqual([]);
+      expect(Object.keys(l).filter(k => !['who', 'text', 'if', 'mood', 'cue'].includes(k)), msg).toEqual([]);
       if (l.mood) expect(MOODS.has(`${PAINTED.get(l.who.toLowerCase())}-${l.mood}`), `${msg} [${l.mood}]`).toBe(true);
       for (const [k, v] of Object.entries(l.if ?? {})) expect(ok[k]?.(v!), `${msg} [${k}]`).toBe(true);
     }
+  });
+
+  it('the stage 3 outro always ends on Gondul lowering her spear, and only that beat is cued on the field', () => {
+    expect(all.filter(({ l }) => l.cue).map(({ at, l }) => [at, l.cue, /lowers her spear/.test(l.text)])).toEqual(Array(3).fill(['2 outro', 'spear', true]));
+    for (const gone of [[], ['Orm'], ['Orm', 'Ylva']]) expect(scene(story.stages[2].outro, camp(gone, 'a')).map(l => l.cue).filter(Boolean)).toEqual(['spear']);
+    for (const gone of [[], ['Orm'], ['Orm', 'Ylva']]) expect(scene(story.stages[2].outro, camp(gone, 'a')).at(-1)!.cue).toBe('spear');
   });
 
   it('no dead speaker and no empty scene for any stage x plume count x fallen set x faction', () => {

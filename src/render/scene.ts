@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { ALLY_SPAWN, ENEMY_SPAWN, Grid, Unit, alive, hashStr, neighbours, pathDist, pickNearest, rng, statusTags } from '../core/game';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, Anim, FH, FOOT_X, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, propSprite, unitSheet } from './art';
 import { BLOOD, BRIGHT, DARK_BLOOD, bleed, dropAt, poolAt, redSheet } from './blood';
+import { GH, GW, G_ANCHOR, G_ROWS, G_TOP, Hover, gondulSheet, gondulTile, stepHover } from './gondul';
 import { Ix, MASTER, MASTER_RGB, blit, hash } from './pixel';
 import { BURST, CELL, CineState, END, GLOW_PAD, LAND, LEAVE, OVER, PUFF, RUNES, SMOKE, SPARK, cineAt, dustAt, farewellAt, glowSheet, glyphs, leaveAt, puffAt, runeAt } from './plume';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
@@ -145,6 +146,10 @@ export class View {
   private flip = false; // true when Q/E turned the view so the sides face the other way: every sheet is mirrored
   private sprites = new Map<string, SpriteEntry>();
   private props: { s: THREE.Sprite; tile: number }[] = [];
+  private gondul: { s: THREE.Sprite; tex: THREE.Texture; tile: number; hover: Hover } | null = null; // stage 3 scenery, not a unit: never picked, never on a tile anyone can reach
+  private drop = 0; // buffer pixels the picture is lowered by while the dialogue box would cover Gondul
+  /** Height in CSS px that the dialogue box covers at the top of the screen now (0 = none); set by main. */
+  covered = () => 0;
   private motes!: THREE.Points;
   private moteFall = 0.35;
   private grid!: Grid;
@@ -311,7 +316,17 @@ export class View {
     // Decoration only: never picked, never blocking (and see-through when someone stands on the tile).
     const away = [...units.map(u => [u.x, u.y]), ...ALLY_SPAWN, ...ENEMY_SPAWN], placed: number[][] = [], kinds = STAGE_PROPS[stage] ?? [];
     const order = [...Array(n).keys()].sort((a, b) => hashStr(`${seed}p${a}`) - hashStr(`${seed}p${b}`));
+    const perch = gondulTile(stage, grid);
+    this.gondul = null;
+    this.drop = 0;
+    if (perch !== null) {
+      const tex = pixelTex(gondulSheet().canvas), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.3 }));
+      s.scale.set(GW * PX, GH * PX, 1);
+      this.world.add(s);
+      this.gondul = { s, tex, tile: perch, hover: { row: 'idle', f: 0, low: false } };
+    }
     for (const i of order) {
+      if (i === perch) continue;
       const x = i % grid.w, y = Math.floor(i / grid.w), pk = kinds[placed.length % kinds.length];
       if (!pk || placed.length >= 6) break;
       if ([...away, ...placed].some(([ax, ay]) => Math.abs(ax - x) + Math.abs(ay - y) < 2) || (pk !== 'reeds' && grid.height[i] === 0)) continue;
@@ -371,6 +386,9 @@ export class View {
     const v = victimId ? this.sprites.get(victimId) : undefined;
     if (v) v.hitIn = ATTACK_IMPACT - from + 1;
   }
+
+  /** Gondul (stage 3) lowers her spear toward the party and keeps it there, or raises it again; the move starts when her hover loop comes round. */
+  spear(low: boolean) { if (this.gondul) this.gondul.hover.low = low; }
 
   highlight(tiles: Map<number, Mark>, selected: number | null) {
     this.overlays.forEach((o, i) => {
@@ -675,7 +693,7 @@ export class View {
   private cam() {
     this.camera.position.set(Math.sin(this.yaw) * 20 + this.shakeX, 16 + this.shakeY, Math.cos(this.yaw) * 20);
     this.camera.lookAt(0, 1, 0);
-    this.camera.translateX(this.pan.x + this.quakeX * PX).translateY(this.pan.y + this.quakeY * PX);
+    this.camera.translateX(this.pan.x + this.quakeX * PX).translateY(this.pan.y + (this.quakeY + this.drop) * PX);
     if (this.cine) { this.cine.fx.position.copy(this.camera.position); this.cine.fx.quaternion.copy(this.camera.quaternion); }
   }
 
@@ -776,6 +794,15 @@ export class View {
       const on = occupied.has(p.tile);
       Object.assign(p.s.material, { opacity: on ? 0.35 : 1, alphaTest: on ? 0.01 : 0.5 });
       p.s.position.copy(this.tilePos(p.tile)).add(pBias).add(p.s.userData.off);
+    }
+    if (this.gondul) {
+      const { s, tex, tile, hover } = this.gondul, f = stepHover(hover), rows = G_ROWS.length;
+      tex.repeat.set((this.flip ? -1 : 1) / ANIM_LEN, 1 / rows);
+      tex.offset.set(((f % ANIM_LEN) + (this.flip ? 1 : 0)) / ANIM_LEN, (rows - 1 - Math.floor(f / ANIM_LEN)) / rows);
+      s.center.set(this.flip ? G_ANCHOR[0] : 1 - G_ANCHOR[0], G_ANCHOR[1]); // her sheet faces left, toward the party, like a foe's
+      s.position.copy(this.tilePos(tile)).add(toCam);
+      const box = this.covered(), over = box ? this.toView(s.position).y + G_TOP + 2 - (this.camera.top / PX - box / this.cssPerPx) : -this.drop; // her helm and wings above the box's lower edge
+      this.drop = Math.max(0, this.drop + Math.max(-3, Math.min(3, Math.ceil(over)))); // slides there in whole pixels
     }
     if (this.motes) {
       const a = this.motes.geometry.attributes.position as THREE.BufferAttribute;

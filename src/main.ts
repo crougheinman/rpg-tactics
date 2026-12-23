@@ -12,6 +12,7 @@ import * as UI from './ui/ui';
 
 const SAVE = 'plume-tactics-save';
 const view = new View(UI.$('view'));
+view.covered = () => (document.body.classList.contains('talking') ? UI.$('dialogue').getBoundingClientRect().bottom : 0); // stage 3 keeps Gondul clear of the box
 const painted = preloadPainted();
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const frame = () => new Promise(r => requestAnimationFrame(r));
@@ -353,7 +354,7 @@ async function campaign() {
     const r = G.endStage(c, s);
     const chosen = s.units.find(u => u.plumed && G.alive(u)); // fell in the battle: nothing left to say farewell to
     if (chosen) await farewell(chosen); // before the outro: there the band already speaks of the chosen as dead
-    await UI.dialogue(scene(st.outro, c, r.lost));
+    await UI.dialogue(scene(st.outro, c, r.lost), cue => { if (cue === 'spear') view.spear(true); });
     await UI.screen(`<h2>${st.title} &mdash; cleared</h2><p>Sin offered to Hel: ${s.plumeFilled ? 'filled by the plume' : r.sin} / ${s.quota}
       ${r.met ? 'Hel is sated.' : 'Hel is not sated.'} ${c.stage >= G.STAGES.length ? '' : r.met ? 'A bone relic hardens thy band: +1 ATK, +3 HP to all.' : 'Her hound shall hunt thee in the next battle.'}</p>
       ${UI.fatesHtml(r.fates)}<small>Only the Plume costs lives: the fallen rise again for the next battle.</small>`, [{ label: 'Onward', value: '' }]);

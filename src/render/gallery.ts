@@ -3,6 +3,7 @@
 // textures and side strips per stage, props, and the procedural SVG portraits beside the painted ones.
 import { CLASSES, ClassId, hashStr } from '../core/game';
 import { ANIM_LEN, ANIM_ROWS, FH, FOOT_X, FRAMES, FW, PAINTED_SPRITES, PropKind, SPRITE_FOOT, STAGE_PROPS, Team, paintedKey, propSprite, spriteFrames, unitSheet } from './art';
+import { GH, GW, G_FRAMES, G_ROWS, gondulSheet } from './gondul';
 import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
 import { paintedSlug, portrait, svgPortrait } from './portrait';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
@@ -53,6 +54,12 @@ export function gallery() {
       <div style="display:flex;gap:8px;align-items:flex-end"><canvas data-loop="${cls}|${seed}|${team}|${name}" width="${FW * 3}" height="${FH * 3}" style="${css}"></canvas>${code ? fig(img(ixCanvas(code.frames[0], code.pal), 3), 'code sprite') : ''}${img(s.canvas, 1)}</div>
       <div style="display:flex;overflow-x:auto">${labels}${img(s.canvas, 3, ';flex:none')}</div></div>`;
   };
+  const valkyrie = () => { // scenery with her own frame size: the same layout as sheet(), not a unit
+    const s = gondulSheet(), rows = G_ROWS.map(k => `<div style="height:${GH * 3}px;line-height:${GH * 3}px;width:54px;color:#d8b25a;font-size:11px">${k}</div>`).join('');
+    return `<div id="gondul" style="margin:10px 0"><div style="color:#c8b898;font-size:12px">Gondul (stage 3 scenery, ${GW}x${GH} frames) &middot; ${s.pal.length} colours ${swatches(s.pal)}</div>
+      <div style="display:flex;gap:8px;align-items:flex-end"><canvas data-gondul width="${GW * 3}" height="${GH * 3}" style="${css}"></canvas>${img(s.canvas, 1)}</div>
+      <div style="display:flex;overflow-x:auto"><div style="flex:none">${rows}</div>${img(s.canvas, 3, ';flex:none')}</div></div>`;
+  };
   const classes = Object.keys(CLASSES) as ClassId[], h = (t: string) => `<h2 style="color:#d8b25a;font-weight:normal">${t}</h2>`;
   const kinds: TileKind[] = ['ground', 'rock', 'low'];
   const tiles = STAGES.map((st, i) => {
@@ -79,7 +86,7 @@ export function gallery() {
   el.innerHTML = h(`Master palette (${MASTER.length})`) + `<div>${MASTER.map(c => `<span style="display:inline-block;margin:2px;text-align:center;font-size:10px;color:#a8987c"><span style="display:block;width:40px;height:28px;background:${c}"></span>${c}</span>`).join('')}</div>`
     + h(`Reference scale: ${FW}x${FH} sprites on iso tiles, scene pixel scale (1 px = 1/${PXW} tile), 1x and 3x`)
     + STAGES.map((_, i) => { const c = scaleStrip(i, strip); return `<div>${img(c, 1)}</div><div>${img(c, 3)}</div>`; }).join('')
-    + h(`Named cast: sheet 1x (${FRAMES} frames), live loop 3x, frames 3x`) + [...NAMED, ...FOE_NAMED.filter(([n, , t]) => PAINTED_SPRITES[paintedKey(t, n)])].map(([n, c, t]) => sheet(n, c, t, hashStr(n))).join('')
+    + h(`Named cast: sheet 1x (${FRAMES} frames), live loop 3x, frames 3x`) + [...NAMED, ...FOE_NAMED.filter(([n, , t]) => PAINTED_SPRITES[paintedKey(t, n)])].map(([n, c, t]) => sheet(n, c, t, hashStr(n))).join('') + valkyrie()
     + h('Classes: ally then foe') + classes.map(c => sheet('', c, FOES.includes(c) ? 'enemy' : 'ally', hashStr(`e1${c}`)) + sheet('', c, FOES.includes(c) ? 'ally' : 'enemy', hashStr(`e2${c}`))).join('')
     + h('Variety: three seeds per class, native size') + (['ally', 'enemy'] as Team[]).map(t => `<div>${classes.map(c => [1, 2, 3].map(i => fig(img(frame0(c, hashStr(`v${i}${c}`), t), 1), '')).join('')).join('')}</div>`).join('')
     + h('Terrain per stage: tops at 4x, patch and sides at 3x, props 1x + 3x') + tiles
@@ -97,6 +104,10 @@ export function gallery() {
       const f = t % FRAMES;
       x.drawImage(s.canvas, (f % ANIM_LEN) * FW, Math.floor(f / ANIM_LEN) * FH, FW, FH, 0, 0, FW * 3, FH * 3);
     }
+    const x = el.querySelector<HTMLCanvasElement>('canvas[data-gondul]')!.getContext('2d')!, f = t % G_FRAMES;
+    x.imageSmoothingEnabled = false;
+    x.clearRect(0, 0, GW * 3, GH * 3);
+    x.drawImage(gondulSheet().canvas, (f % ANIM_LEN) * GW, Math.floor(f / ANIM_LEN) * GH, GW, GH, 0, 0, GW * 3, GH * 3);
   }, 1000 / 30);
 }
 const frame0 = (cls: ClassId, seed: number, team: Team) => {

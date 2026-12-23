@@ -117,7 +117,7 @@ const advance = () => new Promise<void>(res => {
 });
 
 /** While talking, body.talking hides the HUD/battle/popups and dims the map (CSS) so only the dialogue box stays lit. */
-export async function dialogue(lines: { who: string; text: string; mood?: string; sfx?: Sfx }[]) {
+export async function dialogue(lines: { who: string; text: string; mood?: string; sfx?: Sfx; cue?: string }[], onCue?: (cue: string) => void) {
   const d = $('dialogue'), spk = { L: $('spkL'), R: $('spkR') }, sides = ['L', 'R'] as const;
   let last: 'L' | 'R' = 'R'; // the first speaker lands on the left
   d.hidden = false;
@@ -132,6 +132,7 @@ export async function dialogue(lines: { who: string; text: string; mood?: string
     if (side) last = side;
     for (const s of sides) { spk[s].hidden = !l.who || !spk[s].dataset.who; spk[s].classList.toggle('on', s === side); }
     if (l.sfx) sfx(l.sfx); // e.g. Hel's laugh as her line appears
+    if (l.cue) onCue?.(l.cue);
     (d.querySelector('.name') as HTMLElement).textContent = l.who;
     (d.querySelector('.text') as HTMLElement).innerHTML = l.who ? esc(l.text) : `<i>${esc(l.text)}</i>`;
     await advance();
