@@ -3,7 +3,7 @@ import { CLASSES, chooseFaction, createStage, newCampaign } from '../core/game';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, FH, FRAMES, FW, PAINTED_SPRITES, paintedKey, paintedLook, spriteFrames, stillFor, stillOf } from './art';
 import { RELEASE } from './arrow';
 import { GONDUL_PNG } from './gondul'; // stage 3 scenery with a pipeline of her own: gondul.test.ts
-import { ATTACK } from '../core/combo';
+import { LAND, MEND } from './mend';
 import { CAST, FLIGHT, RELEASES } from './spell';
 import { COMBO_MOVE, FOE_CLOTH, PAINTED_SPECS, crimson, foeCloth, paintedCombo, paintedFrames, staticFrames } from './painted';
 import { Ix, RGB, dist, flipX } from './pixel';
@@ -166,6 +166,7 @@ describe('painted Wylfred', () => {
 
 const fnv = (fs: Ix[]) => { let h = 0x811c9dc5; for (const f of fs) for (const v of f.px) for (const b of [v & 255, (v >> 8) & 255]) h = Math.imul(h ^ b, 0x01000193); return (h >>> 0).toString(16); };
 const combos: Record<string, Ix[][]> = {};
+const CASTS: Record<string, number> = { Orm: CAST, Hild: MEND }; // spells last as long as what the scene draws for them says
 
 // every character with a combo, no edits needed here for a new one
 describe.each(Object.keys(COMBO_MOVE))('%s\'s combo', name => {
@@ -174,8 +175,8 @@ describe.each(Object.keys(COMBO_MOVE))('%s\'s combo', name => {
   beforeAll(async () => { const s = await load(name); still = s.img; colours = s.pal.length; idle = paintedFrames(still, spec, dx, dy)[0]; combo = combos[name] = paintedCombo(still, spec, dx, dy); });
   const each = (f: (img: Ix, move: number, i: number) => void) => combo.forEach((fs, m) => fs.forEach((img, i) => f(img, m + 1, i)));
 
-  it('is 30 frames per move (a spell: CAST), deterministic, in the still\'s own colours; a spec without one has none', () => {
-    expect(combo.map(m => m.length)).toEqual(Array(n).fill(ATTACK[name.toLowerCase()].hits ? CAST : ANIM_LEN));
+  it('is 30 frames per move (a spell: as its own timeline says), deterministic, in the still\'s own colours; a spec without one has none', () => {
+    expect(combo.map(m => m.length)).toEqual(Array(n).fill(CASTS[name] ?? ANIM_LEN));
     each(f => { expect([f.w, f.h, f.px.length]).toEqual([FW, FH, FW * FH]); expect(Math.max(...f.px)).toBeLessThan(colours); });
     expect(paintedCombo(still, spec, dx, dy).map(m => m.map(f => f.px.join()))).toEqual(combo.map(m => m.map(f => f.px.join())));
     expect(paintedCombo(still, { ...spec, combo: undefined }, dx, dy)).toEqual([]);
@@ -200,6 +201,7 @@ describe.each(Object.keys(COMBO_MOVE))('%s\'s combo', name => {
     }
     for (let a = 0; a < n; a++) for (let b = 0; b < a; b++) expect(diff(combo[a][ATTACK_IMPACT], combo[b][ATTACK_IMPACT])).toBeGreaterThan(80);
   });
+  it('is marked as a cast if it is one, so that a Soul Crush leaves it out', () => { expect(COMBO_MOVE[name].map(m => !!m.cast)).toEqual(Array(n).fill(name in CASTS)); });
   it('COMBO_MOVE: whole pixels for every frame, none on the first and the last', () => {
     for (const [v, len] of COMBO_MOVE[name].flatMap((m, i) => [m.lift, m.slide].map(v => [v, combo[i].length] as const))) { expect(v).toHaveLength(len); expect(v.every(n => Number.isInteger(n) && n >= 0 && n <= 10)).toBe(true); expect([v[0], v[len - 1]]).toEqual([0, 0]); }
   });
@@ -237,6 +239,19 @@ describe('Orm\'s spell', () => {
   it('he thrusts the staff out for every orb he lets go', () => {
     const x = combos.Orm[0].map(f => box(f).x1);
     for (const f of RELEASES) expect(Math.max(...x.slice(f, f + FLIGHT + 1))).toBeGreaterThan(x[0] + 2);
+  });
+});
+
+describe('Hild\'s mending', () => {
+  it('is one clip; her plain animations are what they were without it (update the checksum when her art changes on purpose)', async () => {
+    const [, dx, dy] = PAINTED_SPRITES.Hild;
+    expect(combos.Hild).toHaveLength(1);
+    expect(fnv(paintedFrames((await load('Hild')).img, PAINTED_SPECS.Hild!, dx, dy))).toBe('1f6b9a81');
+  });
+  it('is not her attack: the staff is up while the circle is drawn, and bowed as the light lands, not thrust out', async () => {
+    const [, dx, dy] = PAINTED_SPRITES.Hild, { img } = await load('Hild'), plain = paintedFrames(img, PAINTED_SPECS.Hild!, dx, dy), [m] = combos.Hild;
+    expect(diff(m[LAND], plain[ANIM.attack[ATTACK_IMPACT]])).toBeGreaterThan(80);
+    expect(diff(m[LAND], m[8])).toBeGreaterThan(80);
   });
 });
 

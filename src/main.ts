@@ -169,12 +169,7 @@ function click(i: number) {
   if (sel && !sel.acted && u && u !== sel && G.inRange(s.grid, sel, u)) {
     if (u.team === 'enemy') return void battle(sel, u);
     if (sel.cls === 'priest') {
-      const amt = G.heal(sel, u);
-      view.strike(sel.id);
-      setTimeout(() => { UI.float(view.screenOf(u), `+${amt}`, 'heal'); sfx('heal'); }, IMPACT_MS);
-      UI.log(`${sel.name} mends ${u.name} for ${amt}.`);
-      ev('heal');
-      return afterAction();
+      return void mend(sel, u);
     }
   }
   if (u?.team === 'ally' && !u.acted) { sel = u; origin = null; sfx('click'); ev('select'); return refresh(); }
@@ -187,6 +182,28 @@ function click(i: number) {
   }
   sel = null;
   refresh();
+}
+
+/** The healer casts for 1 s; the rules, the number and the sound come as the light lands on the ally. */
+async function mend(healer: G.Unit, u: G.Unit) {
+  mode = 'busy'; sel = null; aim = null; hovered = null; view.hover(null); // no marks round the circle
+  document.body.classList.add('mend');
+  const show = () => { refresh(); UI.unitPanel(u); }; // the ally's HP fill while the light is on them
+  show();
+  await Promise.all([healer, u].map(a => view.arrived(a.id)));
+  view.mend(healer.id, u.id, () => {
+    const amt = G.heal(healer, u);
+    const p = view.screenOf(u), side = view.screenOf(healer).x > p.x ? -1 : 1;
+    UI.float({ x: p.x + side * (34 + (10 * cv.clientWidth) / cv.width), y: p.y }, `+${amt}`, 'heal'); // beside the light, away from the healer: on it no number can be read
+    sfx('heal');
+    UI.log(`${healer.name} mends ${u.name} for ${amt}.`);
+    show();
+  });
+  await view.settle();
+  document.body.classList.remove('mend');
+  ev('heal');
+  afterAction();
+  if (!touch) hoverAt(mouse.x, mouse.y); // what the cursor rests on
 }
 
 function cancel() {
@@ -602,10 +619,11 @@ if (import.meta.env.DEV) {
 // ---------- input ----------
 
 const cv = view.renderer.domElement;
+const SHOW = '.cine, .crush, .mend'; // a cinematic or a mending is on: the pointer marks nothing
 const hoverAt = (x: number, y: number) => {
   if (!s) return;
   mouse = { x, y };
-  if (document.body.matches('.cine, .crush')) return; // no gold tile wandering through the Plume's dark
+  if (document.body.matches(SHOW)) return; // no gold tile wandering through the Plume's dark, none on the healing circle
   const i = view.pick(x, y);
   if (i === hovered) return UI.placeTip(x, y);
   hovered = i;
@@ -652,7 +670,7 @@ cv.addEventListener('pointerup', e => {
   const d = downs.get(e.pointerId);
   downs.delete(e.pointerId);
   if (!d || d.moved || !s) return;
-  if (view.skipPlume() || document.body.matches('.cine, .crush')) return;
+  if (view.skipPlume() || document.body.matches(SHOW)) return;
   if (e.pointerType === 'touch') return tap(e.clientX, e.clientY);
   const i = view.pick(e.clientX, e.clientY);
   if (i !== null) click(i);

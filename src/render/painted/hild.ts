@@ -1,6 +1,7 @@
 // Hild (public/sprites/hild.png): long pale hair, winged tiara, white and gold robe, a sun staff in the hand on the right. Attack: a holy cast.
 import { ANIM_LEN, ATTACK_IMPACT, EIN, ELIN, EOUT, Pt, smooth } from '../keys';
 import { PaintedSpec, Px, Rig } from './engine';
+import { hildMend } from './hild-mend';
 
 /** T head + tiara, H long hair, B chest, N near arm, F staff sleeve, A staff hand, S staff, G belt + gown, L / R near / far boot. */
 const mask = [
@@ -72,6 +73,7 @@ export const hild: PaintedSpec = {
   attack: [[0, {}], [2, { hand: [23, 21], bob: 1 }], [6, { ...raised, pull: 0.45 }], [9, { ...raised, pull: 0.9 }, ELIN], [10, { ...raised, bob: 0, lean: -1, pull: 1 }],
     [11, { hand: [22, 16], ang: -0.8, tip: 2, lean: 1, far: [0, -2], ff: [1, 0], pull: 1, sway: [1, -2] }, ELIN], [ATTACK_IMPACT, blow, ELIN], [13, { ...blow, fx: 2 }], [14, { ...after, fx: 3 }], [15, { ...after, fx: 4 }], [16, after],
     [17, after], [20, { hand: [22, 16], ang: -0.8, tip: 2, lean: 1, far: [0, -1], ff: [1, 0], sway: [1, -2] }], [22, { hand: [23, 17], lean: 1, sway: [1, -1] }], [25, { hand: [23, 21], br: 1, sway: [1, 0] }], [28, {}], [29, {}]],
+  combo: hildMend,
   clips: {
     // the breath: chest, head, staff, hem, hair, each a beat later; a blink on 16-18
     idle: i => {

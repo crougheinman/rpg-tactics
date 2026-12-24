@@ -58,6 +58,8 @@ Already generic; a new character should need no new scene code unless it adds a 
 - `landed(whole?)`, `arrived(id)` and `settle()` wait for pending blows; `build()` frees the combo textures (the GPU leak guard: geometries / textures must stay flat over repeated builds).
 - A press at the lock shows one extra settling frame of the previous move (`SpriteEntry.cut`) so the join does not jump.
 
+**Field spells (no battle press)**: Hild's mend (`mend.ts`, `painted/hild-mend.ts`, `View.mend()`, `main.ts mend()`) is a clip + scene effect started from the grid phase, not from `ATTACK`: register `COMBO_MOVE.<Name>` and `combo: [clip]` in the spec, give the move `cast: true` (so a Soul Crush's "last move" skips it for the plain attack), add NO `ATTACK` entry (battle pips and locks stay the class's), run the rules at the landing frame, and keep the click busy until `view.settle()`.
+
 ## 5. Battle flow (`main.ts battle()`, `ui.ts`, `index.html`)
 - `press(id)`: `attacks.wait` refuses, `bp.press` runs the rules at press time (as ever), then ONLY the animation starts; damage float, hit sound, shake, chain sfx, sin float, HP/Sin on the sheet and the victim's reaction fire at the BLOW (~0.44 s later) via the `onBlow` callback and the `owed` bookkeeping (whichever blow lands first takes the HP).
 - The battle sheet opens only once the leader has arrived; the phase stays open until the last move played out (`view.landed(true)`).

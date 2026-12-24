@@ -4,8 +4,8 @@ import type { Shot } from '../arrow';
 import type { Clip, Kit, Rig } from './engine';
 
 /** What the scene adds to the whole sprite, in sprite px per frame of each move (the 32 px frame has no room for it; as many as the move's clip is long): `lift` off the ground, `slide` backward,
- *  `shot` an arrow that flies to the target and what comes with it. */
-export interface ComboMove { lift: number[]; slide: number[]; shot?: Shot }
+ *  `shot` an arrow that flies to the target and what comes with it. `cast`: a spell of the scene's (spell.ts, mend.ts), which a Soul Crush leaves out for the plain attack. */
+export interface ComboMove { lift: number[]; slide: number[]; shot?: Shot; cast?: true }
 const still = frames30(() => 0), pad = (...v: number[]) => [...v, ...Array<number>(ANIM_LEN - v.length).fill(0)];
 export const wylfredMove: ComboMove[] = [
   { lift: still, slide: still },

@@ -7,6 +7,7 @@ import { draugr } from './draugr';
 import { PaintedSpec } from './engine';
 import { helHound } from './hel-hound';
 import { hild } from './hild';
+import { hildMove } from './hild-mend';
 import { reaverArcher } from './reaver-archer';
 import { seidrWitch } from './seidr-witch';
 import { svala } from './svala';
@@ -20,8 +21,8 @@ import { ylvaMove } from './ylva-combo';
 export { paintedCombo, paintedFrames, staticFrames } from './engine';
 export { FOE_CLOTH, crimson, foeCloth } from './foe-cloth';
 
-/** What the scene adds to each move of a combo, by name: one entry per clip in the spec's `combo`. */
-export const COMBO_MOVE: Record<string, ComboMove[]> = { Wylfred: wylfredMove, Ylva: ylvaMove, Orm: ormMove };
+/** What the scene adds to each move of a combo, by name: one entry per clip in the spec's `combo`. Hild's is no attack (she has no line in core/combo.ts): it is how she mends on the field. */
+export const COMBO_MOVE: Record<string, ComboMove[]> = { Wylfred: wylfredMove, Ylva: ylvaMove, Orm: ormMove, Hild: hildMove };
 export type { ComboMove };
 
 export const PAINTED_SPECS: Record<string, PaintedSpec | undefined> = {

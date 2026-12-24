@@ -42,6 +42,11 @@ describe('attack speed and combo', () => {
   it('never locks a character without an entry, and gives it the one attack', () => {
     expect(play(new Attacks(), 'hild', [0, 0, 0.01, 0.02])).toEqual([0, 0, 0, 0]);
   });
+  it('leaves priests as they are: Hild\'s mending is a cast for the field, no attack, so her presses are plain and whole', () => {
+    for (const r of newCampaign().roster.filter(r => r.cls === 'priest')) expect(ATTACK[r.id]).toBeUndefined();
+    expect([ATTACK.hild, pipsFor('hild', CLASSES.priest.pips), pipsFor('hild', 7), blowOf('hild')]).toEqual([undefined, CLASSES.priest.pips, 7, 1]);
+    expect(COMBO_MOVE.Hild.every(m => m.cast)).toBe(true); // which a Soul Crush never picks
+  });
   it('gives a character with an entry one press per move and everyone else the pips of the class', () => {
     expect(newCampaign().roster.map(r => pipsFor(r.id, CLASSES[r.cls].pips))).toEqual([4, 3, 1, 1]);
     expect(newCampaign().roster.map(r => blowOf(r.id))).toEqual([0.5, 1, 1, 1]);
@@ -57,7 +62,7 @@ describe('attack speed and combo', () => {
     const last = (id: string, name: string) => COMBO_MOVE[name][ATTACK[id].moves - 1];
     expect(Math.max(...last('wylfred', 'Wylfred').lift)).toBeGreaterThan(5);
     expect(last('ylva', 'Ylva').shot!.wing).toBeDefined();
-    expect(Object.keys(ATTACK)).toEqual(Object.keys(COMBO_MOVE).map(n => n.toLowerCase())); // whoever is missing here strikes with the plain attack
+    expect([...Object.keys(ATTACK), 'hild']).toEqual(Object.keys(COMBO_MOVE).map(n => n.toLowerCase())); // whoever is missing here strikes with the plain attack; Hild's clip is how she mends, no attack
   });
   it('names real allies and as many moves as are painted', () => {
     for (const [id, { moves }] of Object.entries(ATTACK)) {

@@ -21,4 +21,4 @@ const spell: Clip = [[0, rest], [2, { hand: [23, 19], ang: UP + 0.1, bob: 2, tip
 export const ormSpell: Clip[] = [spell];
 
 const none = Array<number>(CAST).fill(0);
-export const ormMove: ComboMove[] = [{ lift: none, slide: none }];
+export const ormMove: ComboMove[] = [{ lift: none, slide: none, cast: true }];

@@ -801,7 +801,7 @@ export function propPixels(kind: PropKind, seed: number, stage: number): Ix {
 }
 
 const props = new Map<string, HTMLCanvasElement>();
-/** An ally's combo: `canvas` = one row per move, as wide as the longest (Wylfred: 4 rows of ANIM_LEN frames, 960 x 128; Ylva: 3; Orm: 1 of 36), same frame grid, anchor and facing as unitSheet. The contact
+/** An ally's combo: `canvas` = one row per move, as wide as the longest (Wylfred: 4 rows of ANIM_LEN frames, 960 x 128; Ylva: 3; Orm: 1 of 36; Hild: 1), same frame grid, anchor and facing as unitSheet. The contact
  * shadow is baked in as there, except where a move lifts the figure off the ground; `shadow` is that shadow alone (one frame) to lay on the tile meanwhile. `moves`: what the scene adds to each. */
 export interface ComboSheet { canvas: HTMLCanvasElement; shadow: HTMLCanvasElement; moves: ComboMove[] }
 const combos = new Map<string, ComboSheet | undefined>();

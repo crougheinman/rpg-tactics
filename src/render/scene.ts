@@ -11,7 +11,8 @@ import { GH, GW, G_ANCHOR, G_ROWS, G_TOP, Hover, gondulSheet, gondulTile, stepHo
 import { Ix, MASTER, MASTER_RGB, blit, hash } from './pixel';
 import { BURST, CELL, CineState, END, GLOW_PAD, LAND, LEAVE, OVER, PUFF, RUNES, SMOKE, SPARK, cineAt, dustAt, farewellAt, glowSheet, glyphs, leaveAt, puffAt, runeAt } from './plume';
 import type { ComboMove } from './painted';
-import { CAST, END as SPELL_END, HITS, IMPACTS, INKS as SPELL_INKS, ORBS, RELEASES, burstAt, circleAt, flightAt, floatAt, orbAt, smokeAt } from './spell';
+import { END as MEND_END, INKS as MEND_INKS, LAND as MENDED, circleAt as mendCircle, lightAt, motesAt } from './mend';
+import { END as SPELL_END, HITS, IMPACTS, INKS as SPELL_INKS, ORBS, RELEASES, burstAt, circleAt, flightAt, floatAt, orbAt, smokeAt } from './spell';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
 import { ZOOM_MAX, nearestWithin, panLimit, viewScale, zoomPan } from './fit';
 
@@ -127,13 +128,14 @@ const TO_GOLD = [3.9, 3.9, 0.26]; // turns the violet of a halo sheet (linear li
 interface SpriteEntry {
   s: THREE.Sprite; tex: THREE.Texture; sheet: Sheet; unit: Unit; badge: THREE.Sprite; badgeKey: string;
   at: THREE.Vector3; tile: number; path: number[]; seg: { from: THREE.Vector3; to: THREE.Vector3; u: number } | null;
-  anim: Anim; f: number; walkF: number; hitIn: number; flash: number; frame: number; phase: number; opacity: number; glow: number; halo: THREE.Sprite | null; // f: frames into the current anim; hitIn: steps until the victim's recoil; flash: red tint steps left
+  anim: Anim; f: number; walkF: number; hitIn: number; flash: number; mended: number; frame: number; phase: number; opacity: number; glow: number; halo: THREE.Sprite | null; // f: frames into the current anim; hitIn: steps until the victim's recoil; flash, mended: red / green tint steps left
   move: number; combo: { tex: THREE.Texture; shadow: THREE.Sprite; moves: ComboMove[]; canvas: HTMLCanvasElement; glow?: THREE.Texture } | null; // move: the combo's row that plays instead of the plain attack while anim is 'attack' (-1: none); shadow: stays on the tile while the move lifts the figure; glow: its halo sheet, made for the first Soul Crush
   cut: { move: number; f: number } | null; // the combo move the current one cut short, and the frame it had come to
 }
 
-/** The combo move a Soul Crush shows: the last; -1, the plain attack, for whoever has none, and for a caster: his spell is too long to land with the others' blows. */
-const finisher = (c: SpriteEntry['combo']) => (c && c.moves.at(-1)!.lift.length === ANIM_LEN ? c.moves.length - 1 : -1);
+/** The combo move a Soul Crush shows: the last; -1, the plain attack, for whoever has none, and for a caster: Orm's spell is too long to land with the others' blows, Hild's mends. */
+const finisher = (c: SpriteEntry['combo']) => (c && !c.moves.at(-1)!.cast ? c.moves.length - 1 : -1);
+const GREEN = new THREE.Color('#c4ffae'); // the tint of a unit whose wounds close
 
 export class View {
   renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -165,9 +167,10 @@ export class View {
   private shots: { a: SpriteEntry; v: SpriteEntry; move: ComboMove; f: number }[] = []; // arrows (and wings) of the combo moves being played; f: the move's frame
   private shotQuads: Quads[]; // [what lies behind its archer, what lies in front], in the screen plane like a Cine's fx; made once, refilled every step
   private shotInks = INKS.map(c => new THREE.Color(c));
-  private spells: { a: SpriteEntry; v: SpriteEntry; bead: boolean; f: number }[] = []; // spells being cast (circle, orbs, explosions, smoke: spell.ts); bead: the caster was Plume-bound as he began
+  private spells: { a: SpriteEntry; v: SpriteEntry; bead: boolean; mend: boolean; f: number }[] = []; // spells being cast (circle, orbs, explosions, smoke: spell.ts), or an ally v being mended (circle, light, motes: mend.ts); bead: the caster was Plume-bound as he began
   private spellQuads: Quads; // one mesh like shotQuads, but every quad has its own depth
   private spellInks = SPELL_INKS.map(c => new THREE.Color(c));
+  private mendInks = MEND_INKS.map(c => new THREE.Color(c));
   private props: { s: THREE.Sprite; tile: number }[] = [];
   private gondul: { s: THREE.Sprite; tex: THREE.Texture; tile: number; hover: Hover } | null = null; // stage 3 scenery, not a unit: never picked, never on a tile anyone can reach
   private drop = 0; // buffer pixels the picture is lowered by while the dialogue box would cover Gondul
@@ -393,7 +396,7 @@ export class View {
       this.world.add(s, badge);
       const moves = u.team === 'ally' ? comboSheet(u.name) : undefined, shadow = moves && new THREE.Sprite(new THREE.SpriteMaterial({ map: pixelTex(moves.shadow), transparent: true, alphaTest: 0.3 }));
       if (shadow) { shadow.scale.copy(s.scale); shadow.visible = false; this.world.add(shadow); }
-      this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', f: 0, walkF: 0, hitIn: 0, flash: 0, frame: 0, phase: Math.floor(r() * ANIM_LEN), opacity: 1, glow: 0, halo: null,
+      this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', f: 0, walkF: 0, hitIn: 0, flash: 0, mended: 0, frame: 0, phase: Math.floor(r() * ANIM_LEN), opacity: 1, glow: 0, halo: null,
         move: -1, cut: null, combo: moves && shadow ? { tex: pixelTex(moves.canvas), shadow, moves: moves.moves, canvas: moves.canvas } : null });
     }
   }
@@ -445,12 +448,21 @@ export class View {
   }
   /** Battle phase: like combo(), for a caster whose spell strikes ORBS times (timeline: spell.ts): the victim recoils at each impact, onBlow(i) runs in that very step, and it falls with the last at the earliest. */
   cast(casterId: string, victimId: string, onBlow: (i: number) => void) {
-    const a = this.sprites.get(casterId), v = this.sprites.get(victimId);
+    const v = this.conjure(casterId, victimId, false);
+    IMPACTS.forEach((f, i) => this.blows.push({ v, left: f + 1, land: () => onBlow(i) }));
+  }
+  /** Field heal (timeline: mend.ts): a circle draws itself under the ally, light comes down on them, and onLand runs in the very step it lands, as they flush green. A healer without a combo sheet makes the plain attack's gesture. */
+  mend(healerId: string, allyId: string, onLand: () => void) {
+    const v = this.conjure(healerId, allyId, true);
+    this.blows.push({ v: undefined, left: MENDED + 1, land: () => { if (v) v.mended = 15; onLand(); } }); // no v: they do not recoil
+  }
+  private conjure(casterId: string, targetId: string, mend: boolean) {
+    const a = this.sprites.get(casterId), v = this.sprites.get(targetId);
     this.strike(casterId);
     if (a) this.play(a, 0);
-    if (a?.combo && a.unit.plumed) a.combo.glow ??= glowTex(a.combo.canvas); // the violet glow stays on him while he casts
-    if (a && v) this.spells = [...this.spells.filter(s => s.a !== a), { a, v, bead: a.unit.plumed, f: 0 }];
-    IMPACTS.forEach((f, i) => this.blows.push({ v, left: f + 1, land: () => onBlow(i) }));
+    if (a?.combo && a.unit.plumed) a.combo.glow ??= glowTex(a.combo.canvas); // the violet glow stays on the caster meanwhile
+    if (a && v) this.spells = [...this.spells.filter(s => s.a !== a), { a, v, bead: a.unit.plumed, mend, f: 0 }];
+    return v;
   }
   /** Frames of the attack clip the unit plays or played last. */
   private length({ combo, move }: SpriteEntry) { return combo?.moves[move]?.lift.length ?? ANIM_LEN; }
@@ -831,17 +843,24 @@ export class View {
     const hw = this.camera.right / PX, hh = this.camera.top / PX, look = this.camera.getWorldDirection(new THREE.Vector3()), { position: p, color } = this.spellQuads.geometry.attributes;
     const deep = (at: THREE.Vector3) => at.clone().sub(this.camera.position).dot(look), back = Math.hypot(look.x, look.z) / -look.y; // back: how much further away the ground is per unit up the screen
     let n = 0;
-    const put = (dots: Dot[], x: number, y: number, z: number, rise = 0) => {
+    const put = (dots: Dot[], x: number, y: number, z: number, rise = 0, inks = this.spellInks) => {
       const x0 = Math.round(x + hw) - hw, y0 = Math.round(y + hh) - hh;
       for (const d of dots) {
         if (n * 4 >= p.count) return;
-        const c = this.spellInks[d.ink];
+        const c = inks[d.ink];
         for (let i = 0; i < 4; i++) { p.setXYZ(n * 4 + i, (x0 + d.x + (i & 1) * d.w) * PX, (y0 + d.y + (i >> 1)) * PX, z - rise * d.y * PX); color.setXYZW(n * 4 + i, c.r, c.g, c.b, d.a); }
         n++;
       }
     };
-    for (const { a, v, bead, f: next } of this.spells) {
-      const f = hold ? next - 1 : next, dir = this.facesLeft(a) ? -1 : 1, feet = this.toView(a.s.position), to = this.toView(v.s.position), ground = this.toView(v.at), front = -deep(v.s.position) + 0.3;
+    for (const { a, v, bead, mend, f: next } of this.spells) {
+      const f = hold ? next - 1 : next;
+      if (mend) { // the ally stands in the light: some of it behind them, a veil of it in front
+        const feet = this.toView(v.s.position), ground = this.toView(v.at), z = -deep(v.s.position), inks = this.mendInks;
+        put(mendCircle(f), ground.x, ground.y, -deep(v.at) + 0.06, back, inks);
+        for (const near of [false, true]) for (const dots of [lightAt(f, near), motesAt(f, near)]) put(dots, feet.x, feet.y, z + (near ? 0.3 : -0.05), 0, inks);
+        continue;
+      }
+      const dir = this.facesLeft(a) ? -1 : 1, feet = this.toView(a.s.position), to = this.toView(v.s.position), ground = this.toView(v.at), front = -deep(v.s.position) + 0.3;
       put(circleAt(f, bead), ground.x, ground.y, -deep(v.at) + 0.06, back);
       const hit = (i: number) => ({ x: Math.round(to.x) + HITS[i][0], y: Math.round(to.y) + 13 + HITS[i][1] }), orbs = Array.from({ length: ORBS }, (_, i) => i);
       for (const i of orbs) { const h = hit(i); put(smokeAt(i, f - IMPACTS[i], bead), h.x, h.y, front); }
@@ -852,7 +871,7 @@ export class View {
       }
       for (const i of orbs) { const h = hit(i); put(burstAt(i, f - IMPACTS[i], bead), h.x, h.y, front + 0.02); }
     }
-    if (!hold) this.spells = this.spells.filter(s => ++s.f < SPELL_END);
+    if (!hold) this.spells = this.spells.filter(s => ++s.f < (s.mend ? MEND_END : SPELL_END));
     this.spellQuads.geometry.setDrawRange(0, n * 6);
     if (n) p.needsUpdate = color.needsUpdate = true;
   }
@@ -875,6 +894,7 @@ export class View {
     else if (!live && !over && !due && e.hitIn <= 0) { e.anim = 'death'; e.f = 0; } // dead with no blow pending (poison, a Plume sacrifice)
     if (e.anim === 'death' && e.f >= ANIM_LEN) { e.anim = 'ko'; e.f = 0; }
     if (e.flash > 0) e.flash--;
+    if (e.mended > 0) e.mended--;
     const moving = live && e.path.length > 0;
     if (moving) { // walk the path one tile segment at a time; hop when the height changes
       e.seg ??= { from: e.at.clone(), to: this.tilePos(e.path[0]), u: 0 };
@@ -984,7 +1004,8 @@ export class View {
       s.visible = m.opacity > 0;
       if (e.flash > 0) m.color.setRGB(1, 1 - 0.58 * k, 1 - 0.65 * k);
       else if (chosen && cine.blood && st!.red) { const g = Math.max(0, 1 - 1.4 * st!.red); m.color.setRGB(1, g, g); } // its own colours lose green and blue, so none turns grey under the red
-      else m.color.setHex(e.anim === 'ko' ? 0x9a9aa4 : unit.team === 'ally' && unit.acted && !cine?.home ? 0x8a8070 : 0xffffff);
+      else m.color.setHex(e.anim === 'ko' ? 0x9a9aa4 : unit.team === 'ally' && unit.acted && !cine?.home && !this.spells.some(c => c.mend && c.a === e) ? 0x8a8070 : 0xffffff);
+      if (e.mended > 0) m.color.lerp(GREEN, e.mended / 15);
       // Plume-bound: the violet glow, held back until the runes are absorbed; it goes out as the unit falls
       e.glow = lit ? (cine!.crush ? st!.glow * glowAt(cine!.f, li) : st!.glow) : Math.max(0, Math.min(1, e.glow + (unit.plumed && alive(unit) ? 1 : -1) / 15));
       if (e.glow > 0 && !e.halo) this.world.add(e.halo = haloSprite(e.sheet));
@@ -997,7 +1018,7 @@ export class View {
         r.material.opacity = st!.red! * e.opacity;
       }
       if (e.halo) {
-        const h = e.halo, gold = lit && cine!.crush, worn = cb?.glow && (gold || cb.moves[e.move].lift.length === CAST) ? cb : null, k = e.glow * (gold ? 1 : glowPulse);
+        const h = e.halo, gold = lit && cine!.crush, worn = cb?.glow && (gold || cb.moves[e.move].cast) ? cb : null, k = e.glow * (gold ? 1 : glowPulse);
         h.visible = e.glow > 0 && s.visible && (!cb || !!worn); // its own frames are the plain sheet's
         h.position.copy(s.position).addScaledVector(toCam, 0.03);
         h.renderOrder = s.renderOrder;
@@ -1016,7 +1037,7 @@ export class View {
         badge.material.map = key ? badgeTexture(key) : null;
         badge.material.needsUpdate = true;
       }
-      const casting = this.spells.some(c => c.a === e && c.f < RELEASES[ORBS - 1]); // the orbs float where badge and arrow stand
+      const casting = this.spells.some(c => c.a === e && c.f < (c.mend ? MENDED : RELEASES[ORBS - 1])); // the orbs float, the staff is raised where badge and arrow stand
       badge.visible = !!key && s.visible && !lit && !casting;
       badge.position.copy(s.position).addScaledVector(up, HEAD); // billboards are screen-aligned: offset along the camera's up
       if (e.tile === this.selTile && alive(unit) && !lit && !casting) arrowAt = badge.position.clone().addScaledVector(up, ((badge.visible ? 11 : 1) + Math.round(1 + wave)) * PX); // the arrow bobs 0-2 px over 30 frames
