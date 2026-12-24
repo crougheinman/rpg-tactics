@@ -34,6 +34,7 @@ describe('audio envelope guard', () => {
     });
     expect(() => sfx('leave')).not.toThrow();
   });
+  it('the Soul Crush swell needs no audio context to be called', () => { expect(() => { sfx('crushCharge'); sfx('crush'); }).not.toThrow(); });
   it('is silent until initAudio runs from a user gesture (no AudioContext is created by sfx)', () => {
     expect(() => sfx('hit')).not.toThrow(); // no AudioContext exists in node: would throw if sfx created one
   });

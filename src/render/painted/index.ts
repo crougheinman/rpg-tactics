@@ -14,8 +14,9 @@ import { orm } from './orm';
 import { wylfred } from './wylfred';
 import { ylva } from './ylva';
 
-export { paintedFrames, staticFrames } from './engine';
+export { paintedCombo, paintedFrames, staticFrames } from './engine';
 export { FOE_CLOTH, crimson, foeCloth } from './foe-cloth';
+export { COMBO_MOVE } from './wylfred-combo';
 
 export const PAINTED_SPECS: Record<string, PaintedSpec | undefined> = {
   Bersi: bersi,

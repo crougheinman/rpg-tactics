@@ -65,12 +65,13 @@ function tone(f: number, t: number, dur: number, type: OscillatorType, vol: numb
   o.stop(e.end + 0.05);
 }
 
-function noise(t: number, dur: number, vol: number, freq: number, type: BiquadFilterType = 'bandpass', dest: AudioNode = master, attack = 0.001) {
-  const e = envelope(t, vol, attack, dur, freq);
+function noise(t: number, dur: number, vol: number, freq: number, type: BiquadFilterType = 'bandpass', dest: AudioNode = master, attack = 0.001, to?: number) {
+  const e = envelope(t, vol, attack, dur, freq, to);
   const b = ctx!.createBuffer(1, Math.ceil(ctx!.sampleRate * (e.end - e.start)), ctx!.sampleRate), d = b.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   const s = ctx!.createBufferSource(), f = ctx!.createBiquadFilter(), g = ctx!.createGain();
-  s.buffer = b; f.type = type; f.frequency.value = e.freq;
+  s.buffer = b; f.type = type; f.frequency.setValueAtTime(e.freq, e.start);
+  if (e.to) f.frequency.exponentialRampToValueAtTime(e.to, e.end);
   g.gain.setValueAtTime(FLOOR, e.start);
   g.gain.linearRampToValueAtTime(e.peak, e.attackEnd);
   g.gain.exponentialRampToValueAtTime(FLOOR, e.end);
@@ -94,8 +95,8 @@ export function laughBursts(n = 9) {
 /** The failing heart under the end of the runes: seconds after 'leave' starts, each beat later and softer than the one before. Pure, so it can be checked. */
 export const HEARTBEATS = [4.2, 4.7, 5.32, 6.1].map((t, i) => ({ t, vol: 0.2 - 0.03 * i }));
 
-let rumble: GainNode | null = null; // the plume's 5 s rumble (and the 5 s of leaving runes) has its own bus, so the explosion, the fall or a skip can cut it
-export type Sfx = 'laugh' | 'laughSoft' | 'leave' | 'toll' | 'hit' | 'chain' | 'heal' | 'rumble' | 'plume' | 'crush' | 'click' | 'death' | 'hurt';
+let rumble: GainNode | null = null; // the plume's 5 s rumble (and the 5 s of leaving runes, and the Soul Crush's swell) has its own bus, so the explosion, the fall or a skip can cut it
+export type Sfx = 'laugh' | 'laughSoft' | 'leave' | 'toll' | 'hit' | 'chain' | 'heal' | 'rumble' | 'plume' | 'crush' | 'crushCharge' | 'click' | 'death' | 'hurt';
 export function sfx(name: Sfx, n = 0) {
   if (!ctx) return;
   const t = ctx.currentTime;
@@ -147,10 +148,21 @@ export function sfx(name: Sfx, n = 0) {
       [57, 60, 63, 66, 69].forEach((m, i) => tone(midi(m), t + i * 0.12, 2.2, 'sawtooth', 0.06, verb, { lp: 1400, detune: (i % 2) * 12 }));
       noise(t, 2, 0.15, 300, 'lowpass');
       break;
+    case 'crushCharge': // 1.5 s: the souls gathering. An open fifth swells and climbs, air rushes in, soft chimes over it; full at frame 40, then near silence for the hit-stop
+      rumble = ctx.createGain();
+      rumble.connect(master); rumble.connect(verb);
+      for (const [m, d] of [[45, 0], [52, 8], [57, -8]]) tone(midi(m), t, 1.9, 'triangle', 0.13, rumble, { to: midi(m + 12), attack: 1.33, detune: d, lp: 1800 });
+      noise(t, 1.9, 0.22, 300, 'bandpass', rumble, 1.33, 3200);
+      [69, 76, 72, 81, 79, 84, 88].forEach((m, i) => tone(midi(m), t + 0.2 + i * 0.16, 0.7, 'sine', 0.05, rumble!, { attack: 0.03 }));
+      rumble.gain.setValueAtTime(1, t + 1.36);
+      rumble.gain.linearRampToValueAtTime(FLOOR, t + 1.46);
+      break;
     case 'crush':
+      rumble?.gain.cancelScheduledValues(t); rumble?.gain.setTargetAtTime(0, t, 0.02);
       noise(t, 0.9, 0.8, 400, 'lowpass');
       tone(90, t, 1.2, 'sawtooth', 0.35, master, { to: 30, lp: 600 });
       [64, 67, 71, 76].forEach((m, i) => tone(midi(m), t + 0.05 * i, 1.5, 'square', 0.05, verb, { lp: 2500 }));
+      [76, 81, 84, 88, 93].forEach((m, i) => tone(midi(m), t + 0.35 + 0.11 * i, 1.6, 'sine', 0.06, verb, { attack: 0.02 })); // the freed souls, in the hall
       break;
   }
 }

@@ -5,7 +5,7 @@
 import { ClassId, hashStr, rng } from '../core/game';
 import { DARK, INK, Ix, MASTER, MASTER_RGB, RGB, SKIN_F, WHITE, blit, cleanup, despeckle, flipX, hexRgb, limitPalette, nearest, outline, ramp, remap } from './pixel';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, CX, EIN, EIO, ELIN, EOUT, FH, FOOT_X, FRAMES, FW, IDLE, Key, Pt, frames30, smooth, track } from './keys';
-import { FOE_CLOTH, PAINTED_SPECS, foeCloth, paintedFrames, staticFrames } from './painted';
+import { COMBO_MOVE, FOE_CLOTH, PAINTED_SPECS, foeCloth, paintedCombo, paintedFrames, staticFrames } from './painted';
 
 export * from './keys';
 
@@ -717,7 +717,7 @@ export const preloadPainted = () => Promise.all(Object.entries(PAINTED_SPRITES).
     stills.set(key, s);
     if (spec) stills.set(key, { ...s, frames: paintedFrames(s.img, spec, dx, dy) });
   } catch (e) { console.warn(`painted sprite ${key}:`, e); }
-})).then(() => sheets.clear()); // a sheet made before its still arrived would keep the code sprite
+})).then(() => { sheets.clear(); combos.clear(); }); // a sheet made before its still arrived would keep the code sprite
 
 /** Canvas sheet for a unit, cached per (cls, seed, team, name). */
 export function unitSheet(cls: ClassId, seed: number, team: Team, name = ''): Sheet {
@@ -801,6 +801,36 @@ export function propPixels(kind: PropKind, seed: number, stage: number): Ix {
 }
 
 const props = new Map<string, HTMLCanvasElement>();
+/** An ally's combo: `canvas` = one row of ANIM_LEN frames per move (Wylfred: 4 rows, 960 x 128), same frame grid, anchor and facing as unitSheet. The contact
+ * shadow is baked in as there, except where COMBO_MOVE lifts the figure off the ground; `shadow` is that shadow alone (one frame) to lay on the tile meanwhile. */
+export interface ComboSheet { canvas: HTMLCanvasElement; shadow: HTMLCanvasElement; moves: number }
+export { COMBO_MOVE };
+const combos = new Map<string, ComboSheet | undefined>();
+/** Cached; undefined if the painted ally has no combo or its still did not load (then play the plain attack). Await preloadPainted() first; the first call builds it. */
+export function comboSheet(name: string): ComboSheet | undefined {
+  if (combos.has(name)) return combos.get(name);
+  const art = stills.get(name), spec = PAINTED_SPECS[name], [, dx, dy] = PAINTED_SPRITES[name] ?? ['', 0, 0], rows = art?.frames && spec ? paintedCombo(art.img, spec, dx, dy) : [];
+  const paint = (w: number, h: number, draw: (d: ImageData) => void) => {
+    const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), d = new ImageData(w, h);
+    draw(d);
+    c.getContext('2d')!.putImageData(d, 0, 0);
+    return c;
+  };
+  const shade = (d: ImageData, ox: number, oy: number) => {
+    for (let y = 28; y < FH; y++) for (let x = 0; x < FW; x++) { // unitSheet's ellipse for a standing unit
+      const o = ((oy + y) * d.width + ox + x) * 4;
+      if (((x + 0.5 - FOOT_X * FW) / 7) ** 2 + ((y + 0.5 - 31) / 1.6) ** 2 <= 1 && !d.data[o + 3]) { d.data.set(MASTER_RGB[INK], o); d.data[o + 3] = 90; }
+    }
+  };
+  const sheet = rows.length ? {
+    moves: rows.length,
+    canvas: paint(FW * ANIM_LEN, FH * rows.length, d => rows.forEach((fs, r) => fs.forEach((f, i) => { blit(f, art!.pal, d.data, d.width, i * FW, r * FH); if (!COMBO_MOVE[r].lift[i]) shade(d, i * FW, r * FH); }))),
+    shadow: paint(FW, FH, d => shade(d, 0, 0)),
+  } : undefined;
+  combos.set(name, sheet);
+  return sheet;
+}
+
 /** Canvas for a prop, cached. */
 export function propSprite(kind: PropKind, seed: number, stage: number): HTMLCanvasElement {
   const key = `${kind}|${seed}|${stage}`, cached = props.get(key);

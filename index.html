@@ -93,6 +93,10 @@
   #battle { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); width: 620px; text-align: center; }
   #battle .units { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
   #battle .ub { width: 112px; padding: 6px; }
+  #battle .ub.locked { position: relative; isolation: isolate; opacity: 1; color: var(--dim); background: #1f1710; } /* resting after a blow: the plate fills up again from the left (ui.ts) */
+  #battle .ub .cool { display: none; } #battle .ub.locked .cool { display: block; position: absolute; inset: 0; z-index: -1; background: #46341f; transform-origin: left; }
+  #battle .ub .moves { display: flex; justify-content: center; gap: 3px; margin-top: 5px; }
+  #battle .moves i { flex: 0 1 16px; height: 6px; background: #120b07; border: 1px solid var(--line); } #battle .moves .done { background: var(--line); } #battle .moves .next { background: var(--gold); border-color: var(--gold); }
   #battle .ub.out { filter: grayscale(1); opacity: .35; }
   #battle .ub kbd { color: var(--gold); font-weight: bold; }
   #battle .chain { font-size: 28px; color: var(--gold); height: 36px; }
@@ -129,11 +133,8 @@
   #screen small { color: var(--dim); display: block; }
   .float { position: absolute; pointer-events: none; font-weight: bold; font-size: 20px; color: #fff; text-shadow: 0 2px 0 #000, 0 0 6px #000;
     transform: translate(-50%, 0); animation: up 1s steps(30) forwards; }
-  .float.heal { color: #9fe07a; } .float.sin { color: #e06cff; font-size: 14px; } .float.crush { color: var(--gold); font-size: 34px; }
+  .float.heal { color: #9fe07a; } .float.sin { color: #e06cff; font-size: 14px; }
   @keyframes up { to { transform: translate(-50%, -50px); opacity: 0; } }
-  #flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
-  #flash.go { animation: flash 1s steps(30); }
-  @keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
   [hidden] { display: none !important; }
 
   /* Conversation: the HUD, battle panel and popups step back and the map dims; only the dialogue box and the busts stay lit. */
@@ -142,6 +143,26 @@
   body.talking #dim { opacity: 1; pointer-events: auto; cursor: pointer; }
   body:is(.talking, .cine) :is(#hud, #battle, #floats) { opacity: 0; visibility: hidden; }
   body.white #banner { top: 14%; color: #5c4078; text-shadow: none; } body.white.low #banner { top: 74%; } /* Destiny Plume: on the white screen, away from the chosen */
+
+  /* Soul Crush (ui.ts cutin / tally, timeline in crush.ts): the battle sheet and the HUD step back; .spent = the souls are free, the HUD returns and its gauge drains */
+  body.crush #battle, body.crush:not(.spent) #hud { opacity: 0; visibility: hidden; }
+  body.crush #banner { top: 13%; font-size: clamp(36px, 10vw, 92px); font-weight: bold; letter-spacing: .1em; margin-right: -.1em; line-height: 1.1; white-space: nowrap; text-shadow: .035em .035em 0 #7c5717, .08em .08em 0 #0b0704; }
+  body.crush.low #banner { top: 70%; font-size: clamp(36px, 7vw, 92px); } /* under a target high on the screen: beside the bust, on upright screens above it */
+  @media (orientation: landscape) { body.crush.low:has(#spkL.cutin) #banner { padding-left: min(48vh, 380px); } body.crush.low:has(#spkR.cutin) #banner { padding-right: min(48vh, 380px); } }
+  @media (orientation: portrait) { body.crush.low #banner { top: 54%; font-size: clamp(36px, 10vw, 92px); } }
+  body.crush #banner.show { animation: stamp .94s; } /* 28 frames: from frame 20 to the blow */
+  @keyframes stamp { 0% { opacity: 0; transform: scale(2.4); animation-timing-function: steps(3); } 11% { opacity: 1; transform: scale(1); animation-timing-function: step-end; } 15% { transform: translate(4px, 5px); animation-timing-function: step-end; } 19%, 100% { opacity: 1; transform: none; } }
+  .spk.cutin { --s: min(48vh, 62vw, 380px); opacity: 1; transform: none; transition: none; animation: cutin .27s steps(8); }
+  #spkL { --off: -105%; } #spkR { --off: 105%; }
+  .spk.cutin.out { transform: translateX(var(--off)); animation: cutout .2s steps(6); }
+  @keyframes cutin { from { transform: translateX(var(--off)); } } @keyframes cutout { from { transform: none; } }
+  .tally { position: absolute; left: 0; top: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 14px; width: max-content; max-width: min(94vw, 460px); font-variant-numeric: lining-nums; pointer-events: none; white-space: nowrap; line-height: 1.15; font-size: 17px; color: var(--ink); text-shadow: 2px 2px 0 #0b0704, -1px -1px 0 #0b0704, 1px -1px 0 #0b0704, -1px 1px 0 #0b0704; }
+  .tally b { font-size: 22px; color: #fff; } .tally em { font: bold 18px Georgia, serif; color: #e08cff; }
+  .tally strong { flex: 0 0 100%; text-align: center; min-height: 1.05em; font-size: clamp(54px, 9vw, 84px); line-height: 1.05; color: #ffc65e; text-shadow: 3px 3px 0 #7c3a17, 6px 6px 0 #0b0704, -2px -2px 0 #0b0704, 2px -2px 0 #0b0704, -2px 2px 0 #0b0704; }
+  .tally :is(span, em) { animation: pop .13s steps(4) calc(var(--i) * .1s) backwards; } .tally.now :is(span, em) { animation: none; }
+  @keyframes pop { from { opacity: 0; transform: translateY(12px) scale(1.5); } }
+  .tally.go { opacity: 0; animation: tallygo .5s steps(15) .4s backwards; } @keyframes tallygo { from { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { body.crush #banner.show { animation: held .9s; } body.crush #battle { transition: none; } @keyframes held { from, to { opacity: 1; } } }
 
   /* The farewell of the Plume's chosen: a white paradise behind the two busts, the box turns to parchment. The painting and its feathers: ui.ts, paradise.ts */
   #paradise { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: #fff; opacity: 0; transition: opacity 1s steps(30); }
@@ -342,7 +363,6 @@
 <div id="spkL" class="spk" hidden></div><div id="spkR" class="spk" hidden></div>
 <div id="dialogue" class="box" hidden><div class="name"></div><div class="text"></div><span class="more" aria-hidden="true">&#9660;</span></div>
 <div id="floats"></div>
-<div id="flash"></div>
 <div id="death" role="status" hidden><i></i><b></b><i></i></div>
 <div id="screen" hidden></div>
 <main id="title" class="dark">

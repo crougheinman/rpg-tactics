@@ -1,5 +1,6 @@
 // DOM overlay: HUD, unit panel, dialogue, screens, battle-phase panel, popups.
 import { BattlePhase, DURATION } from '../core/battle';
+import { ATTACK, Attacks } from '../core/combo';
 import { CLASSES, ClassId, Fate, GAUGE_MAX, MAX_AP, Stage, Unit, hashStr, quotaMet, stageSin, statusTags } from '../core/game';
 import { Sfx, sfx } from '../audio';
 import { FEATHER, FEATHER_INK, paradise as paintParadise } from '../render/paradise';
@@ -110,14 +111,6 @@ export function banner(text: string) {
   b.classList.add('show');
 }
 
-export function flash(color: string) {
-  const f = $('flash');
-  f.style.background = color;
-  f.classList.remove('go');
-  void f.offsetWidth;
-  f.classList.add('go');
-}
-
 export function float(p: { x: number; y: number }, text: string, cls = '') {
   const d = document.createElement('div');
   d.className = `float ${cls}`;
@@ -127,6 +120,41 @@ export function float(p: { x: number; y: number }, text: string, cls = '') {
   $('floats').appendChild(d);
   setTimeout(() => d.remove(), 1000); // the float animation is 30 frames at 30 fps
 }
+
+// ---------- Soul Crush ----------
+
+/** The leader's bust (loaded by openBattle) slides into the bottom corner on that side, or out again; 'none' drops it. */
+export function cutin(show: 'L' | 'R' | 'out' | 'none') {
+  const L = $('spkL'), R = $('spkR');
+  if (show === 'R') R.append(...L.childNodes); // that slot mirrors its bust: it always looks at the target
+  for (const [side, el] of [['L', L], ['R', R]] as const) {
+    if (show === side) { el.hidden = false; el.classList.add('cutin'); }
+    if (show === 'out') el.classList.add('out');
+    if (show === 'none') { el.hidden = true; el.classList.remove('cutin', 'out'); if (el === R) L.append(...R.childNodes); }
+  }
+}
+
+/** The Soul Crush's damage stack, over the target's head (y), or under its feet where the banner leaves no room: each ally's share pops in 3 frames after the one before (CSS), then the total, counted up by the caller, and the sin.
+ *  now: all of it at once. */
+type Stand = { x: number; y: number; feet: number };
+export function tally(head: Stand, parts: { name: string; dmg: number }[], sin: number, now: boolean) {
+  const d = document.createElement('div'), n = parts.length;
+  d.className = `tally${now ? ' now' : ''}`;
+  d.innerHTML = `${n > 1 ? parts.map((p, i) => `<span style="--i:${i}">${esc(p.name)} <b>${p.dmg}</b></span>`).join('') : ''}<strong></strong>${sin ? `<em style="--i:${n + 5}">+${sin} sin</em>` : ''}`;
+  $('floats').append(d);
+  const at = (p: Stand) => {
+    const w = d.offsetWidth / 2 + 8, y = p.y - 4 - d.offsetHeight, top = $('top').getBoundingClientRect().bottom + 6; // the HUD comes back while it stands
+    d.style.transform = `translate(${Math.round(Math.max(w, Math.min(innerWidth - w, p.x)))}px, ${Math.round(y < top ? p.feet : y)}px) translateX(-50%)`;
+  };
+  const total = (v: number) => { d.querySelector('strong')!.textContent = v ? `${v}` : ''; };
+  at(head);
+  return { at, total, show: () => d.classList.add('now'), end: () => { d.classList.add('go'); setTimeout(() => d.remove(), 900); } };
+}
+
+/** The Soul Crush meter of the banner runs empty in 12 steps; the next hud() draws the numbers. */
+export const drainGauge = () => { const i = $('sin').querySelector<HTMLElement>('.meter:nth-child(2) .bar > i')!; Object.assign(i.style, { transition: 'transform .5s steps(12)', transform: 'scaleX(0)' }); };
+/** Middle of the Sin bar: where the souls of an overkill fly. */
+export const sinAt = () => { const r = $('sin').querySelector('.bar')!.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
 
 /** Wait for click / tap (on the box or the dimmed screen around it) / Space / Enter. */
 const advance = () => new Promise<void>(res => {
@@ -224,11 +252,12 @@ export function screen(html: string, buttons: { label: string; value: string; su
 // ---------- battle phase panel ----------
 
 export function openBattle(bp: BattlePhase, onPress: (id: string) => void, onCrush: () => void) {
-  const b = $('battle');
+  const b = $('battle'), l = bp.leader;
+  $('spkL').innerHTML = face(l.name, l.cls, l.team, hashStr(l.id + l.name), 'angry'); // hidden, so it is loaded when a Soul Crush needs it
   b.hidden = false;
   b.innerHTML = `<div><b id="bTarget"></b></div><div class="bar timer"><i id="bTime"></i></div>
     <div class="chain" id="bChain"></div><div>Soul Crush ${bar(bp.gauge, GAUGE_MAX, 'crush')}</div>
-    <div class="units">${bp.allies.map((a, i) => `<button class="ub" data-id="${a.id}"><kbd>${i + 1}</kbd> ${esc(a.name)}<br/><span></span></button>`).join('')}</div>
+    <div class="units">${bp.allies.map((a, i) => `<button class="ub" data-id="${a.id}"><kbd>${i + 1}</kbd> ${esc(a.name)}<br/><span></span>${ATTACK[a.id] ? '<i class="cool"></i>' : ''}</button>`).join('')}</div>
     <button id="crush" disabled>SOUL CRUSH<span class="key"> (Space)</span></button>`;
   b.querySelectorAll<HTMLButtonElement>('.ub').forEach(el => press(el, () => onPress(el.dataset.id!)));
   press($('crush') as HTMLButtonElement, onCrush);
@@ -236,26 +265,32 @@ export function openBattle(bp: BattlePhase, onPress: (id: string) => void, onCru
 
 /** Timed buttons: a finger or pen fires on touch-down (no wait for the lift); the click that follows it is swallowed. A mouse still fires on click. */
 function press(el: HTMLButtonElement, fn: () => void) {
-  let downAt = -1e9;
-  el.onpointerdown = e => { if (e.pointerType !== 'mouse' && !el.disabled) { downAt = performance.now(); fn(); } };
-  el.onclick = () => { if (performance.now() - downAt > 700) fn(); };
+  let fired = false; // by the touch-down whose click is still to come, however long the finger rests
+  el.onpointerdown = e => { fired = e.pointerType !== 'mouse' && !el.disabled; if (fired) fn(); };
+  el.onclick = () => { if (!fired) fn(); fired = false; };
 }
 
-export function renderBattle(bp: BattlePhase, t: number) {
+/** A combo as a strip of cells: gold = the move the next press plays, brown = those before it. */
+const moves = (n = 1, next: number) => n < 2 ? '' : `<span class="moves" role="img" aria-label="Next: move ${next + 1} of ${n}">${Array.from({ length: n }, (_, i) => `<i class="${i < next ? 'done' : i === next ? 'next' : ''}"></i>`).join('')}</span>`;
+
+/** owed: hp and sin already dealt by the rules whose blow has not landed on the field yet. */
+export function renderBattle(bp: BattlePhase, t: number, attacks: Attacks, owed: { hp: number; sin: number }) {
   const tg = bp.target;
-  $('bTarget').innerHTML = `${esc(tg.name)} &middot; HP ${tg.hp}/${tg.maxHp} &middot; <span style="color:#e06cff">Sin ${tg.sin}</span>`;
+  $('bTarget').innerHTML = `${esc(tg.name)} &middot; HP ${tg.hp + owed.hp}/${tg.maxHp} &middot; <span style="color:#e06cff">Sin ${tg.sin - owed.sin}</span>`;
   $('bTime').style.transform = `scaleX(${Math.max(0, 1 - t / DURATION)})`;
   $('bChain').textContent = bp.chain > 1 ? `${bp.chain} CHAIN` : '';
   ($('battle').querySelector('.bar:not(.timer) > i') as HTMLElement).style.transform = `scaleX(${bp.gauge / GAUGE_MAX})`;
   $('battle').querySelectorAll<HTMLButtonElement>('.ub').forEach(el => {
-    const a = bp.allies.find(u => u.id === el.dataset.id)!;
+    const a = bp.allies.find(u => u.id === el.dataset.id)!, wait = bp.pips[a.id] ? attacks.wait(a.id, t) : 0, cool = el.querySelector<HTMLElement>('.cool');
     el.classList.toggle('out', !bp.canJoin(a));
-    el.disabled = !bp.pips[a.id];
-    el.querySelector('span')!.innerHTML = bp.canJoin(a) ? pips(bp.pips[a.id], CLASSES[a.cls].pips) : '<small>out of reach</small>';
+    el.classList.toggle('locked', wait > 0);
+    if (cool) cool.style.transform = `scaleX(${wait ? 1 - Math.ceil(wait * 15) / 15 : 0})`; // fills up again until the next press
+    el.disabled = !bp.pips[a.id] || wait > 0;
+    el.querySelector('span')!.innerHTML = bp.canJoin(a) ? pips(bp.pips[a.id], CLASSES[a.cls].pips) + moves(ATTACK[a.id]?.moves, attacks.next(a.id)) : '<small>out of reach</small>';
   });
   const c = $('crush') as HTMLButtonElement;
   c.disabled = !bp.crushReady;
   c.classList.toggle('ready', bp.crushReady);
 }
 
-export const closeBattle = () => { $('battle').hidden = true; };
+export const closeBattle = () => { $('battle').hidden = true; $('spkL').innerHTML = ''; };

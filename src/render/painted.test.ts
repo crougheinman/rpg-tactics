@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CLASSES, chooseFaction, createStage, newCampaign } from '../core/game';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, FH, FRAMES, FW, PAINTED_SPRITES, paintedKey, paintedLook, spriteFrames, stillFor, stillOf } from './art';
 import { GONDUL_PNG } from './gondul'; // stage 3 scenery with a pipeline of her own: gondul.test.ts
-import { FOE_CLOTH, PAINTED_SPECS, crimson, foeCloth, paintedFrames, staticFrames } from './painted';
+import { COMBO_MOVE, FOE_CLOTH, PAINTED_SPECS, crimson, foeCloth, paintedCombo, paintedFrames, staticFrames } from './painted';
 import { Ix, RGB, dist, flipX } from './pixel';
 import { decode } from './png.fixture';
 
@@ -158,5 +158,59 @@ describe('painted Wylfred', () => {
   it('the blow reaches well past the resting sword on the impact frame', async () => {
     const frames = paintedFrames((await load('Wylfred')).img, spec, dx, dy), [a, b] = [ANIM.attack[0], ANIM.attack[ATTACK_IMPACT]].map(f => box(frames[f]));
     expect(b.x1 - a.x1).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe('Wylfred\'s combo', () => {
+  const [, dx, dy] = PAINTED_SPRITES.Wylfred, spec = PAINTED_SPECS.Wylfred!;
+  let still: Ix, colours: number, idle: Ix, combo: Ix[][];
+  beforeAll(async () => { const s = await load('Wylfred'); still = s.img; colours = s.pal.length; idle = paintedFrames(still, spec, dx, dy)[0]; combo = paintedCombo(still, spec, dx, dy); });
+  const each = (f: (img: Ix, move: number, i: number) => void) => combo.forEach((fs, m) => fs.forEach((img, i) => f(img, m + 1, i)));
+
+  it('is 4 moves of 30 frames, deterministic, in the still\'s own colours; a spec without one has none', () => {
+    expect(combo.map(m => m.length)).toEqual(Array(4).fill(ANIM_LEN));
+    each(f => { expect([f.w, f.h, f.px.length]).toEqual([FW, FH, FW * FH]); expect(Math.max(...f.px)).toBeLessThan(colours); });
+    expect(paintedCombo(still, spec, dx, dy).map(m => m.map(f => f.px.join()))).toEqual(combo.map(m => m.map(f => f.px.join())));
+    expect(paintedCombo(still, { ...spec, combo: undefined }, dx, dy)).toEqual([]);
+  });
+  it('every move starts and ends exactly on idle frame 0, so any may follow any', () => {
+    for (const m of combo) expect([diff(m[0], idle), diff(m[ANIM_LEN - 1], idle)]).toEqual([0, 0]);
+  });
+  it('is never cut by the frame, and a sole or the point of the cut is on the ground row in every frame (the leap itself is COMBO_MOVE\'s)', () => {
+    each((f, m, i) => { const b = box(f); expect([m, i, b.x0 > 0, b.x1 < FW - 1, b.y0 > 0, b.y1]).toEqual([m, i, true, true, true, FH - 1]); });
+  });
+  it('leaves no pinholes and no loose pixels', () => {
+    each((f, m, i) => f.px.forEach((v, p) => {
+      const n = [p - 1, p + 1, p - FW, p + FW].filter(q => f.px[q] >= 0).length;
+      if (v < 0 ? n === 4 : n === 0) throw new Error(`move ${m} frame ${i}: ${v < 0 ? 'hole' : 'loose pixel'} at ${p % FW},${Math.floor(p / FW)}`);
+    }));
+  });
+  it('the blow lands on the impact frame: as far out as the frame allows, well past the resting sword, and further than the frames before it', () => {
+    const rest = box(idle).x1;
+    for (const m of combo) {
+      const x = m.map(f => box(f).x1);
+      expect(x[ATTACK_IMPACT] - rest).toBeGreaterThanOrEqual(6);
+      expect(Math.max(...x.slice(0, ATTACK_IMPACT))).toBeLessThan(x[ATTACK_IMPACT]);
+    }
+  });
+  it('flows: many distinct images, at most 3 alike in a row, and no two moves strike alike', () => {
+    for (const m of combo) {
+      expect(new Set(m.map(f => f.px.join())).size).toBeGreaterThanOrEqual(24);
+      let run = 1;
+      m.forEach((f, i) => { run = i && !diff(f, m[i - 1]) ? run + 1 : 1; expect(run).toBeLessThanOrEqual(3); });
+    }
+    for (let a = 0; a < 4; a++) for (let b = 0; b < a; b++) expect(diff(combo[a][ATTACK_IMPACT], combo[b][ATTACK_IMPACT])).toBeGreaterThan(80);
+  });
+  it('COMBO_MOVE: only the 3rd move slides (back, and in again for the blow) and only the 4th lifts (one arc, down before 18)', () => {
+    const zero = Array(ANIM_LEN).fill(0), [a, b, c, d] = COMBO_MOVE, slide = c.slide, lift = d.lift, top = lift.indexOf(Math.max(...lift));
+    expect(COMBO_MOVE).toHaveLength(combo.length);
+    for (const v of COMBO_MOVE.flatMap(m => [m.lift, m.slide])) { expect(v).toHaveLength(ANIM_LEN); expect(v.every(n => Number.isInteger(n) && n >= 0 && n <= 10)).toBe(true); expect([v[0], v[ANIM_LEN - 1]]).toEqual([0, 0]); }
+    expect([a.lift, a.slide, b.lift, b.slide, c.lift, d.slide]).toEqual(Array(6).fill(zero));
+    expect(Math.max(...slide)).toBeGreaterThanOrEqual(5);
+    expect(slide[ATTACK_IMPACT]).toBeLessThanOrEqual(1);
+    expect(top).toBeGreaterThanOrEqual(8); expect(top).toBeLessThanOrEqual(12);
+    lift.forEach((v, i) => { if (i) expect(i <= top ? v >= lift[i - 1] : v <= lift[i - 1]).toBe(true); });
+    expect(lift.slice(18).every(v => v === 0)).toBe(true);
+    expect(lift[ATTACK_IMPACT]).toBeGreaterThan(0); // the cut comes down with him
   });
 });

@@ -18,6 +18,7 @@ export interface CineState {
   sway?: number; // farewell: whole pixels the floating chosen drifts sideways
   red?: number; // farewell: 0 = its own colours, 1 = soaked in red
   focus?: number; // farewell: 0 = the player's camera, 1 = close up on the chosen
+  hold?: boolean; // Soul Crush: the sprites' clocks stand still
 }
 export function cineAt(f: number): CineState {
   const up = f < FADE ? EIO(ramp(f, 12, 130)) : 1 - EIO(ramp(f, FADE, TOUCH));

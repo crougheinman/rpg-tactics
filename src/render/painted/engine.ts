@@ -4,13 +4,14 @@
 import { ANIM_LEN, Anim, EIN, ELIN, EOUT, FOOT_X, FRAMES, Key, Pt, frames30, smooth, track } from '../keys';
 import { Ix, RGB } from '../pixel';
 
-/** Whole-figure pose; offsets in px from the still. Points and numbers interpolate between keys, `shut` and `fx` switch when their key is reached. */
+/** Whole-figure pose; offsets in px from the still. Points and numbers interpolate between keys, `shut`, `fx` and `back` switch when their key is reached. */
 export interface Rig {
   bob: number; lean: number; br: number; head: Pt; // drop / forward shift of everything above the legs; chest-only drop (the breath); head on top of those
   hand: Pt; ang: number; far: Pt; // weapon hand (absolute, before lean and bob), weapon angle (radians, 0 = forward, + = clockwise), far hand (shield, bow) shift
   nf: Pt; ff: Pt; kneel: number; // near / far foot [shift, lift]; > 0.5: the near shin lies on the ground
   sway: Pt; tail: Pt; tip: number; shut: number; // cape / robe hem, plume or hair tip, weapon tip, eyes shut (0 / 1)
   rot: number; fy: number; // the fall (0 upright, 1 on the back), lift after it
+  two: number; back: number; // the far hand's way from its place (0) to the weapon's grip (1); 1: arm and weapon go behind the figure (stepped)
   pull: number; fx: number; // free for the character's own draw: a gradual one (bow string, staff glow), a stepped one (slash trail strength, arrow gone)
 }
 /** One animation: keyframes (frames 0-29, only what differs from the rest pose; hem and tail follow 2-3 frames late), or the pose of each frame. */
@@ -53,6 +54,8 @@ export interface PaintedSpec {
   draw(k: Kit, p: Rig): void;
   /** Rest -> wind-up -> the blow on ATTACK_IMPACT (12) -> back to rest on 29. */
   attack: Clip;
+  /** Further attacks for the battle phase, played in turn (paintedCombo); same rule as `attack`. */
+  combo?: Clip[];
   /** Px: how far the chest sinks (1), the hem lifts (1.6). */
   idle?: { breath?: number; hem?: number };
   /** Px: half a step (4), foot lift (2), where the hips draw the [near, far] foot ([2, -2]), torso bob (1, upward), [weapon, far] hand swing ([2, 1]), hand lift (1). */
@@ -98,7 +101,11 @@ export function pens(still: Ix, { mask, inks, patch }: Pick<PaintedSpec, 'mask' 
 }
 
 /** Pure: the 6 x ANIM_LEN frames (ANIM order) of the painted figure over the still's own palette, shifted by (dx, dy) onto the sprite anchor. */
-export function paintedFrames(still: Ix, spec: PaintedSpec, dx = 0, dy = 0): Ix[] {
+export const paintedFrames = (still: Ix, spec: PaintedSpec, dx = 0, dy = 0): Ix[] => animator(still, spec, dx, dy).rows();
+/** Pure: ANIM_LEN frames per move of the spec's combo, made exactly like paintedFrames (same palette, same anchor); [] without one. */
+export const paintedCombo = (still: Ix, spec: PaintedSpec, dx = 0, dy = 0): Ix[][] => animator(still, spec, dx, dy).combo();
+
+function animator(still: Ix, spec: PaintedSpec, dx: number, dy: number) {
   const N = still.w, { parts, begin, ink, set, stamp, solid, bar } = pens(still, spec), blacks = (spec.blacks ?? ['K']).map(ink);
   const { hip, boot, kneel } = spec.legs;
   const leg = (k: 'L' | 'R', [fx, lift]: Pt, x0: number) => stamp(k, 0, 0, (_, y) => [x0 + (R(fx) - x0) * Math.min(1, Math.max(0, (y - hip) / (boot - hip))), y >= boot ? -R(lift) : 0]);
@@ -114,10 +121,10 @@ export function paintedFrames(still: Ix, spec: PaintedSpec, dx = 0, dy = 0): Ix[
     return img;
   };
 
-  const [gx, gy] = spec.grip, base: Rig = { bob: 0, lean: 0, br: 0, head: [0, 0], hand: spec.grip, ang: spec.ang, far: [0, 0], nf: [0, 0], ff: [0, 0], kneel: 0, sway: [0, 0], tail: [0, 0], tip: 0, shut: 0, rot: 0, fy: 0, pull: 0, fx: 0 };
+  const [gx, gy] = spec.grip, base: Rig = { bob: 0, lean: 0, br: 0, head: [0, 0], hand: spec.grip, ang: spec.ang, far: [0, 0], nf: [0, 0], ff: [0, 0], kneel: 0, sway: [0, 0], tail: [0, 0], tip: 0, shut: 0, rot: 0, fy: 0, two: 0, back: 0, pull: 0, fx: 0 };
   const play = (clip: Clip, lag = 2): Rig[] => {
     if (typeof clip === 'function') return frames30(i => ({ ...base, ...clip(i) }));
-    const s = track(base, clip, ['shut', 'fx']);
+    const s = track(base, clip, ['shut', 'fx', 'back']);
     return frames30(i => ({ ...s(i), sway: s(i - lag).sway, tail: s(i - lag - 1).tail }));
   };
 
@@ -164,14 +171,19 @@ export function paintedFrames(still: Ix, spec: PaintedSpec, dx = 0, dy = 0): Ix[
     const nx = Math.max(0, 1 - dx - x0) + Math.min(0, N - 2 - dx - x1), ny = N - 1 - R(p.rot) + R(p.fy) - dy - y1; // kept inside the frame and on the ground
     return out.map((_, i) => out[i - ny * W - nx] ?? -1);
   };
-  return [play(c.idle ?? idle), play(c.walk ?? walk), play(spec.attack), play(c.hit ?? hit), fall, play(ko)].flat().map(p => {
+  const finish = (p: Rig): Ix => {
     const big = turned(p), px = new Int16Array(N * N).fill(-1);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const i = (y - dy + O) * W + x - dx + O;
       px[y * N + x] = big[i] < 0 && [i - 1, i + 1, i - W, i + W].every(j => big[j] >= 0) ? big[i - W] : big[i]; // a pinhole between two parts takes the pixel above
     }
+    px.forEach((v, i) => { if (v >= 0 && ![i % N ? i - 1 : -1, i % N < N - 1 ? i + 1 : -1, i - N, i + N].some(j => px[j] >= 0)) px[i] = -1; }); // a crumb of a slash trail that the figure cut off
     return { w: N, h: N, px };
-  });
+  };
+  return {
+    rows: () => [play(c.idle ?? idle), play(c.walk ?? walk), play(spec.attack), play(c.hit ?? hit), fall, play(ko)].flat().map(finish),
+    combo: () => (spec.combo ?? []).map(clip => play(clip).map(finish)),
+  };
 }
 
 /** `src` (W x W) turned left by q about `o` and slid right by t. A plain quarter turn is exact; in between the figure loses its outline, is enlarged 8x with

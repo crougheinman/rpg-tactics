@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { initAudio, setMood, sfx, toggleMute } from './audio';
 import { BattlePhase, Hit } from './core/battle';
+import { ATTACK, Attacks } from './core/combo';
 import * as G from './core/game';
 import { fill, scene } from './core/story';
 import { BATTLE_PAGES, Ev, Training, markTrainingDone, pick, trainingDone } from './core/tutorial';
@@ -8,6 +9,7 @@ import story from './data/story.json';
 import { preloadPainted } from './render/art';
 import { preloadGondul } from './render/gondul';
 import { IMPACT_MS, Mark, View } from './render/scene';
+import { COUNT, CALM, END, FREEZE, HOLD, IMPACT, LIFT, countUp, shares } from './render/crush';
 import { ZOOM_MAX, pinchStep } from './render/fit';
 import { cord, splash } from './ui/title';
 import * as UI from './ui/ui';
@@ -31,6 +33,7 @@ const visibleDt = () => {
 };
 
 let c: G.Campaign, s: G.Stage;
+let attacks = new Attacks(); // attack locks and combos, new with every stage
 let sel: G.Unit | null = null, origin: { x: number; y: number } | null = null;
 let mode: 'idle' | 'busy' | 'battle' = 'busy';
 let aim: 'venom' | null = null;
@@ -255,6 +258,43 @@ async function farewell(u: G.Unit) {
   await laugh;
 }
 
+/** The Soul Crush cinematic (3 s, timeline: crush.ts), or its end state at a tap / click / Space / Enter. The blow h is already dealt: presentation only. */
+async function soulCrush(bp: BattlePhase, h: Hit) {
+  const { target, leader } = bp, band = [leader, ...bp.allies.filter(a => a !== leader && bp.joined.has(a.id))];
+  const dealt = shares(band.map(a => (bp.joined.has(a.id) ? a.atk : 0)), h.dmg), parts = band.map((a, i) => ({ name: a.name, dmg: dealt[i] })).filter(p => p.dmg);
+  const cls = document.body.classList, head = view.screenOf(target), counted = IMPACT + 3 * parts.length; // the total starts when the last share is in
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let stack: ReturnType<typeof UI.tally> | null = null;
+  // the numbers stand over the heads (y) of the target and of the band crowding round it, or under their feet
+  const over = () => { const t = view.screenOf(target), ys = [t, ...band.map(view.screenOf, view)].filter(p => Math.abs(p.x - t.x) < 90).map(p => p.y); return { x: t.x, y: Math.min(...ys), feet: Math.max(...ys) + (30 * cv.clientWidth) / cv.width }; };
+  const blow = (now: boolean) => { if (!calm) UI.$('banner').classList.remove('show'); sfx('crush'); stack = UI.tally(over(), parts, h.overkill, now); if (now) stack.total(h.dmg); };
+  const freed = () => { cls.add('spent'); UI.drainGauge(); }; // the HUD returns
+  UI.$('banner').classList.remove('show'); // an earlier banner would play again in the new style
+  cls.add('crush');
+  cls.toggle('low', calm || head.y < innerHeight * 0.42); // the banner keeps clear of the target and (calm: both show at once) of the numbers
+  cls.toggle('spent', calm); // calm: the HUD stays
+  if (!calm) sfx('crushCharge');
+  const cut = await view.soulCrush(target.id, band.map(a => a.id), f => {
+    if (f === FREEZE) UI.cutin(head.x < innerWidth / 2 ? 'R' : 'L');
+    if (f === (calm ? HOLD : 20)) UI.banner('SOUL CRUSH');
+    if (f === IMPACT) blow(calm);
+    if (!calm && f >= counted && f <= counted + COUNT) stack!.total(countUp(h.dmg, f - counted + 1));
+    if (turning) stack?.at(over());
+    if (f === LIFT) { UI.cutin('out'); freed(); }
+    if (f === END - 6) UI.hud(s, c.plumeUses); // the souls reach the Sin meter
+  }, h.overkill && !calm ? UI.sinAt() : null, calm);
+  UI.$('banner').classList.remove('show');
+  UI.cutin('none');
+  if (cut !== null) {
+    if (cut <= IMPACT) blow(true); else { stack!.total(h.dmg); stack!.show(); }
+    if (cut <= LIFT) freed();
+    await sleep(500);
+  }
+  UI.hud(s, c.plumeUses);
+  stack!.end();
+  cls.remove('crush', 'spent', 'low');
+}
+
 async function battle(leader: G.Unit, target: G.Unit) {
   mode = 'battle';
   aim = null;
@@ -264,38 +304,56 @@ async function battle(leader: G.Unit, target: G.Unit) {
     if (!train.battleSeen) { train.battleSeen = true; await UI.dialogue(BATTLE_PAGES.map(text => ({ who: '', text: pick(text, touch) }))); }
     ev('battle');
   }
-  const bp = new BattlePhase(s, target, leader), team = bp.allies;
-  let t = 0; // visible seconds since the phase opened; pauses while the tab is hidden
+  const bp = new BattlePhase(s, target, leader), team = bp.allies, owed = { hp: 0, sin: 0 }; // owed: dealt by the rules, but its blow has not landed yet
+  let t = 0; // visible seconds since the phase opened; pauses while the tab is hidden and during a Soul Crush
+  let cine: Promise<void> | null = null; // a Soul Crush is playing: no blows, no clock
+  await Promise.all(team.filter(a => ATTACK[a.id] && bp.canJoin(a)).map(a => view.arrived(a.id))); // a move cannot play while he still walks
+  attacks.unlock();
   visibleDt();
-  const onHit = (h: Hit | null) => {
-    if (!h) return;
-    view.strike(h.unitId, target.id, true); // real time: a press lands within ~0.13 s
+  const render = () => UI.renderBattle(bp, t, attacks, owed);
+  const onHit = (h: Hit) => { // the blow lands
     const p = view.screenOf(target);
-    UI.float(p, `${h.dmg}`, h.crush ? 'crush' : '');
+    UI.float(p, `${h.dmg}`);
     if (h.overkill) UI.float({ x: p.x, y: p.y + 26 }, `+${h.overkill} sin`, 'sin');
     if (h.stagger) { UI.float({ x: p.x, y: p.y - 30 }, 'STAGGER', 'sin'); UI.log(`${byId(h.unitId).name}'s chain staggers ${target.name}: it cannot move next phase.`); }
-    sfx(h.crush ? 'crush' : h.chain >= 3 ? 'chain' : 'hit', h.chain);
-    view.shake(h.crush ? 0.7 : 0.18);
-    if (h.crush) { UI.flash('#fff3c0'); UI.banner('SOUL CRUSH'); }
+    sfx(h.chain >= 3 ? 'chain' : 'hit', h.chain);
+    view.shake(0.18);
     UI.hud(s, c.plumeUses);
   };
   const press = (id: string) => {
-    const u = byId(id), ap = u.ap;
+    if (cine || attacks.wait(id, t)) return;
+    const u = byId(id), ap = u.ap, { hp, sin } = target;
     const h = bp.press(id, t);
-    if (h && G.CLASSES[u.cls].skill === 'spell' && ap) UI.log(`${u.name} burns ${ap} AP on a spell.`);
-    onHit(h);
+    if (!h) return;
+    if (G.CLASSES[u.cls].skill === 'spell' && ap) UI.log(`${u.name} burns ${ap} AP on a spell.`);
+    if (!ATTACK[id]) { view.strike(id, target.id, true); return onHit(h); } // real time: a press lands within ~0.13 s
+    const dhp = hp - target.hp, dsin = target.sin - sin; // his whole move plays: all that shows waits for its blow
+    owed.hp += dhp; owed.sin += dsin;
+    view.combo(id, target.id, attacks.take(id, t), () => { owed.hp -= dhp; owed.sin -= dsin; onHit(h); render(); });
   };
-  const crush = () => { const h = bp.soulCrush(t); onHit(h); if (h) ev('crush'); };
+  // a combo's blow on its way lands first; nothing else can happen meanwhile (cine is set: no presses, no clock)
+  const crush = () => { if (!cine && bp.crushReady && !bp.over(t)) cine = view.landed().then(() => soulCrush(bp, bp.soulCrush(t)!)); };
   battleKeys = e => {
     const n = Number(e.key);
     if (n >= 1 && n <= team.length) press(team[n - 1].id);
     if (e.code === 'Space') { e.preventDefault(); crush(); }
   };
   UI.openBattle(bp, press, crush);
-  while (!bp.over(t)) { UI.renderBattle(bp, t); await frame(); t += visibleDt(); }
-  UI.renderBattle(bp, t);
+  while (!bp.over(t)) {
+    render();
+    await frame();
+    const dt = visibleDt();
+    if (!cine) { t += dt; continue; }
+    await cine;
+    cine = null;
+    attacks.unlock(); // it outlasted them
+    visibleDt(); // the cinematic's time does not count
+    ev('crush');
+  }
+  attacks.unlock();
+  render();
   battleKeys = null;
-  await sleep(500);
+  await Promise.all([sleep(500), view.landed(true)]); // the last combo move plays to its end
   UI.closeBattle();
   const { retaliation } = bp.finish();
   if (!G.alive(target)) { sfx('death'); UI.log(`${target.name} is slain. Sin reaped: ${target.sin}.`); }
@@ -350,6 +408,7 @@ async function campaign() {
   for (;;) {
     localStorage.setItem(SAVE, JSON.stringify(c));
     s = G.createStage(c, c.stage);
+    attacks = new Attacks();
     sel = null; aim = null; mode = 'busy';
     view.build(s.grid, s.units, G.STAGES[c.stage].seed, c.stage);
     setMood(c.stage);
@@ -415,6 +474,7 @@ async function training() {
   trainSkipped = false;
   for (;;) {
     s = G.createTraining();
+    attacks = new Attacks();
     train = new Training(s);
     sel = null; aim = null; hovered = null; mode = 'busy';
     view.build(s.grid, s.units, G.TRAINING_SEED, 0);
@@ -533,7 +593,7 @@ const cv = view.renderer.domElement;
 const hoverAt = (x: number, y: number) => {
   if (!s) return;
   mouse = { x, y };
-  if (document.body.classList.contains('cine')) return; // no gold tile wandering through the Plume's dark
+  if (document.body.matches('.cine, .crush')) return; // no gold tile wandering through the Plume's dark
   const i = view.pick(x, y);
   if (i === hovered) return UI.placeTip(x, y);
   hovered = i;
@@ -580,7 +640,7 @@ cv.addEventListener('pointerup', e => {
   const d = downs.get(e.pointerId);
   downs.delete(e.pointerId);
   if (!d || d.moved || !s) return;
-  if (view.skipPlume() || document.body.classList.contains('cine')) return;
+  if (view.skipPlume() || document.body.matches('.cine, .crush')) return;
   if (e.pointerType === 'touch') return tap(e.clientX, e.clientY);
   const i = view.pick(e.clientX, e.clientY);
   if (i !== null) click(i);

@@ -1,6 +1,7 @@
 // Wylfred (public/sprites/wylfred.png): sword low in the near hand, short cape, raven plume. Attack: an overhead cut.
 import { ELIN, Pt } from '../keys';
 import { PaintedSpec, Px, Rig } from './engine';
+import { combo, flash, trail } from './wylfred-combo';
 
 /** T plume, C cape, H head, P pauldron, A sleeve + hand, S sword, B chest, K belt + skirt, F far hand, L / R near / far leg. */
 const mask = [
@@ -37,7 +38,7 @@ const mask = [
   '..........LLLLLL................',
   '................................',
 ];
-const REST = 0.32, GRIP: Pt = [11, 23], SHOULDER: Pt = [11.5, 17]; // sword angle and joints of the still
+const REST = 0.32, GRIP: Pt = [11, 23], SHOULDER: Pt = [11.5, 17], FAR: Pt = [22, 21]; // sword angle, joints and far hand of the still
 const SLEEVE = ['aak', 'cda', 'bvk', 'dbd', 'caf'], HAND = ['qqq', 'jjq', 'jjp']; // 3 px across, shoulder to wrist; the fist
 const BLADE = ['lhvhllhhhhhh', 'Ssllllslllhv']; // guard to tip: lit edge, shaded edge
 const SMEAR = [[-1.9, -0.8], [-1.6, 0], [-0.6, 0.3], [0, 0.45]]; // slash trail [start, end] angles by strength (Rig.fx)
@@ -66,18 +67,36 @@ export const wylfred: PaintedSpec = {
   attack: [[0, {}], [3, { hand: [9, 20], ang: -0.6 }], [8, { hand: [9, 15], ang: -1.8, lean: -1 }], [10, { hand: [9, 16], ang: -1.85, lean: -1, bob: 1, ff: [1, 1] }],
     [11, { hand: [16, 16], ang: -0.8, lean: 1, ff: [2, 1], fx: 1 }, ELIN], [12, blow, ELIN], [13, { ...blow, hand: [16, 20], ang: 0.3, fx: 3 }], [14, { ...low, fx: 4 }], [15, low],
     [19, { ...low, hand: [15, 21], ang: 0.45, lean: 1 }], [23, { hand: [13, 22], ang: 0.36, nf: [-1, 1], ff: [1, 0] }], [26, {}], [29, {}]],
+  combo,
 
   draw({ X, Y, cy, hd, H, ink, set, stamp, solid, bar, legs }, p) {
     const gx = H[0] - X - GRIP[0], gy = H[1] - Y - GRIP[1], asPainted = Math.abs(gx) < 3 && Math.abs(gy) < 2 && Math.abs(p.ang - REST) < 0.06;
     stamp('C', 1, 0, (_, y) => { const t = Math.max(0, (y - 15) / 9); return [X * (1 - t) + p.sway[0] * t, cy * (1 - t) + p.sway[1] * t]; });
     stamp('T', hd[0], hd[1], x => { const t = Math.max(0, (10 - x) / 5); return [p.tail[0] * t, p.tail[1] * t]; });
+    // redrawn at the angle from the still's colours: the sword (shorter where it points toward or away from the viewer, and never past the frame), a sleeve from the shoulder to the hand
+    const room = (at: number, dir: number, lo: number, hi: number) => (Math.abs(dir) < 0.01 ? 99 : ((dir < 0 ? lo : hi) - at) / dir);
+    const full = Math.min(1 - p.pull, p.rot ? 1 : (Math.min(room(H[0], Math.cos(p.ang), 4.1, 31.7), room(H[1], Math.sin(p.ang), 0.6, 29.6)) - 2.5) / 11.1), sword = () => solid(bar(H, p.ang, (u, v) => {
+      if (u >= 2.5 && u < 2.5 + 11.1 * full) return v >= -1 && v < 1 ? ink(BLADE[v < 0 ? 0 : 1][Math.floor((u - 2.5) / full)]) : -1;
+      if (u >= 1.5 && u < 2.5) return Math.abs(v) < 2 ? ink('s') : -1;
+      return u > -4.5 && u < -1.5 && v >= -0.5 && v < 0.5 ? ink(u < -3 ? 'i' : 'l') : -1;
+    }));
+    const sleeve = (s: Pt, h: Pt) => {
+      const a = Math.atan2(h[1] - s[1], h[0] - s[0]), len = Math.max(1, Math.hypot(h[0] - s[0], h[1] - s[1]) - 1);
+      solid(bar(s, a, (u, v) => (u >= -1 && u < len && Math.abs(v) < 1.5 ? ink(SLEEVE[Math.min(4, Math.max(0, Math.floor((u / len) * 5)))][Math.min(2, Math.floor(1.5 - v))]) : -1)));
+    };
+    // the far hand on its way to the pommel; raised above the shoulder it passes behind the head
+    const pom: Pt = [H[0] - 3.6 * Math.cos(p.ang), H[1] - 3.6 * Math.sin(p.ang)], G: Pt = [Math.round(FAR[0] + X + (pom[0] - FAR[0] - X) * p.two), Math.round(FAR[1] + cy + (pom[1] - FAR[1] - cy) * p.two)];
+    const farHand = () => solid(HAND.slice(1).flatMap((row, j) => [...row].slice(1).map((c, i): Px => [G[0] + i, G[1] + j, ink(c)])));
+    if (p.back) sword();
     legs();
     stamp('B', X, cy);
     stamp('K', X, Y);
-    stamp('F', X + Math.round(p.far[0]), cy);
+    if (!p.two) stamp('F', X + Math.round(p.far[0]), cy + Math.round(p.far[1]));
+    else if (G[1] < 14) sleeve([20 + X, 17 + cy], G);
     stamp('H', hd[0], hd[1]);
     if (p.shut) for (const [x, y, c] of [[17, 11, 'e'], [17, 12, 'q'], [18, 12, 'j'], [19, 12, 'q']] as const) set(x + hd[0], y + hd[1], ink(c));
-    if (p.fx) { // the slash: a crescent, thin where the cut began, wide and white at the blade
+    if (p.fx >= 10) trail({ ink, set }, p.fx);
+    else if (p.fx) { // the slash: a crescent, thin where the cut began, wide and white at the blade
       const [a0, a1] = SMEAR[p.fx - 1], o: Pt = [15 + X, 18 + Y];
       for (let y = -17; y < 18; y++) for (let x = -17; x < 18; x++) {
         const t = (Math.atan2(y, x) - a0) / (a1 - a0), d = Math.hypot(x, y);
@@ -87,16 +106,14 @@ export const wylfred: PaintedSpec = {
     if (asPainted) { // the arm and sword as painted: the arm leans from the shoulder to the hand, the tip follows a beat late
       stamp('S', X + gx, Y, x => [0, x > 18 ? Math.round(p.tip) : gy]);
       stamp('A', X, Y, (_, y) => [gx * Math.min(1, Math.max(0, (y - 16) / 6)), y > 19 ? gy : Math.round(p.br)]);
-    } else { // redrawn at the angle from the still's colours
-      const s: Pt = [SHOULDER[0] + X, SHOULDER[1] + cy], a = Math.atan2(H[1] - s[1], H[0] - s[0]), len = Math.max(1, Math.hypot(H[0] - s[0], H[1] - s[1]) - 1);
-      solid(bar(H, p.ang, (u, v) => {
-        if (u >= 2.5 && u < 13.6) return v >= -1 && v < 1 ? ink(BLADE[v < 0 ? 0 : 1][Math.floor(u - 2.5)]) : -1;
-        if (u >= 1.5 && u < 2.5) return Math.abs(v) < 2 ? ink('s') : -1;
-        return u > -4.5 && u < -1.5 && v >= -0.5 && v < 0.5 ? ink(u < -3 ? 'i' : 'l') : -1;
-      }));
-      solid(bar(s, a, (u, v) => (u >= -1 && u < len && Math.abs(v) < 1.5 ? ink(SLEEVE[Math.min(4, Math.max(0, Math.floor((u / len) * 5)))][Math.min(2, Math.floor(1.5 - v))]) : -1)));
+    } else {
+      if (!p.back) sword();
+      if (p.two && G[1] >= 14) sleeve([20 + X, 17 + cy], G);
+      sleeve([SHOULDER[0] + X, SHOULDER[1] + cy], H);
+      if (p.two) farHand();
       solid(HAND.flatMap((row, j) => [...row].map((c, i): Px => [H[0] + i - 1, H[1] + j - 1, ink(c)])));
     }
     stamp('P', X, cy);
+    flash({ ink, set }, p.fx);
   },
 };

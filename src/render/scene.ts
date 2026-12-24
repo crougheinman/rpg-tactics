@@ -3,8 +3,9 @@
 // by an integer factor with nearest-neighbour, so sprites, tile textures and edges share one pixel grid.
 import * as THREE from 'three';
 import { ALLY_SPAWN, ENEMY_SPAWN, Grid, Unit, alive, hashStr, neighbours, pathDist, pickNearest, rng, statusTags } from '../core/game';
-import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, Anim, FH, FOOT_X, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, propSprite, unitSheet } from './art';
+import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, Anim, COMBO_MOVE, FH, FOOT_X, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, comboSheet, propSprite, unitSheet } from './art';
 import { BLOOD, BRIGHT, DARK_BLOOD, bleed, dropAt, poolAt, redSheet } from './blood';
+import { CALM, END as CRUSHED, FREEZE, HOLD, IMPACT, ORB, Rect, SHARDS, SWING, WISPS, crushAt, glowAt, shardAt, slashAt, soulAt, soulGlyphs, wispAt } from './crush';
 import { GH, GW, G_ANCHOR, G_ROWS, G_TOP, Hover, gondulSheet, gondulTile, stepHover } from './gondul';
 import { Ix, MASTER, MASTER_RGB, blit, hash } from './pixel';
 import { BURST, CELL, CineState, END, GLOW_PAD, LAND, LEAVE, OVER, PUFF, RUNES, SMOKE, SPARK, cineAt, dustAt, farewellAt, glowSheet, glyphs, leaveAt, puffAt, runeAt } from './plume';
@@ -97,18 +98,21 @@ function quadGeo(n: number) {
 /** The farewell's blood: what lies on the ground is drawn beneath the chosen, what flies above it; red is the crimson copy of its sprite, faded in over it. */
 interface Blood { red: THREE.Sprite; ground: Quads; air: Quads; flow: ReturnType<typeof bleed> }
 
-/** A running Destiny Plume cinematic, or (with home) the farewell of the chosen after the battle. fx rides on the camera (its units are world units in the screen plane), so pan, zoom and Q/E cannot break it. */
+/** A running Destiny Plume cinematic, or (with home) the farewell of the chosen after the battle, or (with crush) a Soul Crush, whose e is the target. fx rides on the camera (its units are world units in the screen plane), so pan, zoom and Q/E cannot break it. */
 interface Cine {
   e: SpriteEntry; f: number; end: number; at: (f: number) => CineState; done: () => void;
   steady: number; // until this frame the chosen hangs still while the ground quakes
   cueAt: number; cue?: (skipped: boolean) => void; // called once: at frame cueAt (the explosion / the fall), or by a skip
   home?: { zoom: number; pan: THREE.Vector2; to: number }; // farewell: the player's camera, to come back to, and the zoom of the close-up
   blood?: Blood; // farewell: until its end or a skip
+  crush?: { from: number; on: (f: number) => void; souls: number; to: { x: number; y: number } | null }; // from: its first frame; on: called on every step; to: the Sin meter (toView pixels), if souls fly there
+  lit: SpriteEntry[]; // the figures above the dark: e, and in a Soul Crush the band after it
   fx: THREE.Group;
   dark: Quads; rim: Quads; white: Quads;
-  quads: Quads; n: number; // runes and smoke: one mesh of up to QUADS glyph quads, n used
+  quads: Quads; n: number; // runes and smoke: one mesh of glyph quads, n used
 }
 const QUADS = 2 * RUNES.length + SMOKE.length;
+const TO_GOLD = [3.9, 3.9, 0.26]; // turns the violet of a halo sheet (linear light) into flame gold
 
 // at = feet position on the tile; the sprite itself sits DEPTH_BIAS toward the camera along the view axis (invisible in an
 // orthographic view) so the billboard's head is not swallowed by a higher tile behind it.
@@ -117,6 +121,7 @@ interface SpriteEntry {
   s: THREE.Sprite; tex: THREE.Texture; sheet: Sheet; unit: Unit; badge: THREE.Sprite; badgeKey: string;
   at: THREE.Vector3; tile: number; path: number[]; seg: { from: THREE.Vector3; to: THREE.Vector3; u: number } | null;
   anim: Anim; f: number; walkF: number; hitIn: number; flash: number; frame: number; phase: number; opacity: number; glow: number; halo: THREE.Sprite | null; // f: frames into the current anim; hitIn: steps until the victim's recoil; flash: red tint steps left
+  move: number; combo: { tex: THREE.Texture; shadow: THREE.Sprite; moves: number } | null; // move: the combo's row that plays instead of the plain attack while anim is 'attack' (-1: none); shadow: stays on the tile while the move lifts the figure
 }
 
 export class View {
@@ -145,6 +150,7 @@ export class View {
   private sized = '';
   private flip = false; // true when Q/E turned the view so the sides face the other way: every sheet is mirrored
   private sprites = new Map<string, SpriteEntry>();
+  private blows: { v: SpriteEntry | undefined; left: number; land: () => void }[] = []; // combo blows on their way, steps left until they land
   private props: { s: THREE.Sprite; tile: number }[] = [];
   private gondul: { s: THREE.Sprite; tex: THREE.Texture; tile: number; hover: Hover } | null = null; // stage 3 scenery, not a unit: never picked, never on a tile anyone can reach
   private drop = 0; // buffer pixels the picture is lowered by while the dialogue box would cover Gondul
@@ -256,6 +262,8 @@ export class View {
 
   build(grid: Grid, units: Unit[], seed: number, stage = 0) {
     this.endCine();
+    this.blows = [];
+    for (const e of this.sprites.values()) if (e.combo) { e.tex.dispose(); e.combo.tex.dispose(); } // the sheet its sprite does not wear now is not in the world
     // free the last build's GPU memory. Kept: the toon ramp (a gradientMap, not a map) and the one geometry that three shares between all sprites
     this.world.traverse(o => {
       const { geometry, material } = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial | THREE.MeshBasicMaterial[]>;
@@ -358,7 +366,10 @@ export class View {
       badge.renderOrder = 5; // follows the sprite's head in tick()
       badge.visible = false;
       this.world.add(s, badge);
-      this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', f: 0, walkF: 0, hitIn: 0, flash: 0, frame: 0, phase: Math.floor(r() * ANIM_LEN), opacity: 1, glow: 0, halo: null });
+      const moves = u.team === 'ally' ? comboSheet(u.name) : undefined, shadow = moves && new THREE.Sprite(new THREE.SpriteMaterial({ map: pixelTex(moves.shadow), transparent: true, alphaTest: 0.3 }));
+      if (shadow) { shadow.scale.copy(s.scale); shadow.visible = false; this.world.add(shadow); }
+      this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', f: 0, walkF: 0, hitIn: 0, flash: 0, frame: 0, phase: Math.floor(r() * ANIM_LEN), opacity: 1, glow: 0, halo: null,
+        move: -1, combo: moves && shadow ? { tex: pixelTex(moves.canvas), shadow, moves: moves.moves } : null });
     }
   }
 
@@ -377,19 +388,33 @@ export class View {
     }
   }
 
+  private async until(done: () => boolean) { while (!done()) await new Promise(r => requestAnimationFrame(r)); }
   /** Resolves once every unit has finished walking, attacking, recoiling and (for the slain) falling. */
-  async settle() {
+  settle() {
     const busy = (e: SpriteEntry) => e.path.length > 0 || e.hitIn > 0 || e.anim === 'attack' || e.anim === 'hit' || e.anim === 'death';
-    while ([...this.sprites.values()].some(busy)) await new Promise(r => requestAnimationFrame(r));
+    return this.until(() => !this.blows.length && ![...this.sprites.values()].some(busy));
   }
+  /** Resolves once the unit stands on its tile. */
+  arrived(id: string) { return this.until(() => !this.sprites.get(id)?.path.length); }
+  /** Resolves once every combo blow has landed; whole: once the moves have played to their end, too. */
+  landed(whole = false) { return this.until(() => !this.blows.length && !(whole && [...this.sprites.values()].some(e => e.anim === 'attack' && e.move >= 0))); }
 
   /** Grid attack: the attacker plays its 30-frame attack; the victim (if any) recoils, or falls if it is dead, when the blow lands (IMPACT_MS later).
    *  fast (real-time battle phase): skip most of the wind-up so a button press lands within ~0.13 s. */
   strike(attackerId: string, victimId?: string, fast = false) {
     const a = this.sprites.get(attackerId), from = fast ? ATTACK_IMPACT - 3 : 0;
-    if (a) { a.anim = 'attack'; a.f = from; }
+    if (a) { a.anim = 'attack'; a.f = from; a.move = -1; }
     const v = victimId ? this.sprites.get(victimId) : undefined;
     if (v) v.hitIn = ATTACK_IMPACT - from + 1;
+  }
+
+  /** Battle phase: the attacker plays move n (from 0) of its combo, whole; without a combo sheet its plain attack, in the same time. The victim recoils as the blow
+   *  lands (IMPACT_MS later), and onBlow runs in that very step. A victim slain by the rules meanwhile stands until the last blow on its way has landed. */
+  combo(attackerId: string, victimId: string, n: number, onBlow: () => void) {
+    this.strike(attackerId);
+    const a = this.sprites.get(attackerId);
+    if (a?.combo) a.move = n % a.combo.moves;
+    this.blows.push({ v: this.sprites.get(victimId), left: ATTACK_IMPACT + 1, land: onBlow });
   }
 
   /** Gondul (stage 3) lowers her spear toward the party and keeps it there, or raises it again; the move starts when her hover loop comes round. */
@@ -460,9 +485,39 @@ export class View {
     this.endCine();
     const e = this.sprites.get(id);
     if (!e) return onBurst?.(true);
+    this.seek(e);
+    await new Promise<void>(done => { this.cine = { ...this.veil([e]), e, f: 0, end: END, at: cineAt, steady: BURST, cueAt: BURST, cue: onBurst, done }; });
+  }
+
+  /** Panned out of a zoomed view: bring the unit back. */
+  private seek(e: SpriteEntry) {
     const c = this.toView(e.s.position), hw = this.camera.right / PX, hh = this.camera.top / PX;
-    if (Math.abs(c.x) > hw - 24 || Math.abs(c.y) > hh - 48) this.setPan(this.pan.x + c.x * PX, this.pan.y + c.y * PX); // panned out of a zoomed view: bring the chosen back
-    await new Promise<void>(done => { this.cine = { ...this.veil(e), e, f: 0, end: END, at: cineAt, steady: BURST, cueAt: BURST, cue: onBurst, done }; });
+    if (Math.abs(c.x) > hw - 24 || Math.abs(c.y) > hh - 48) this.setPan(this.pan.x + c.x * PX, this.pan.y + c.y * PX);
+  }
+
+  /** The Soul Crush (timeline: crush.ts), after the rules were applied: the band (attacker ids) gathers over the target and strikes it as one; it recoils or, at
+   *  hp 0, falls, once. sin: screen point the freed souls fly to (overkill), else they rise and fade. calm: the reduced-motion version. on(f) runs on every step it
+   *  reaches. Resolves after 3 s or skipPlume() with everything of it disposed; the value is the frame it was skipped at, or null. */
+  async soulCrush(id: string, band: string[], on: (f: number) => void, sin: { x: number; y: number } | null, calm = false) {
+    this.endCine();
+    const e = this.sprites.get(id), lit = [id, ...band].map(i => this.sprites.get(i)!), from = calm ? HOLD : 0, end = calm ? CALM : CRUSHED;
+    if (!e) return null;
+    this.seek(e);
+    const r = this.renderer.domElement.getBoundingClientRect(), k = this.cssPerPx;
+    const to = sin && { x: (sin.x - r.left - r.width / 2) / k, y: (r.top + r.height / 2 - sin.y) / k };
+    if (e.anim === 'ko') e.f = 0; // struck when already slain: the body is there for the blow and fades under the last souls
+    e.hitIn = Infinity; // not before IMPACT, though its hp are gone already
+    if (calm) this.swing(lit, ATTACK_IMPACT);
+    let c!: Cine;
+    await new Promise<void>(done => {
+      c = this.cine = { ...this.veil(lit, soulGlyphs(), 420), e, f: from, end, at: f => crushAt(f, calm), steady: 0, cueAt: -1, done,
+        crush: { from, on, souls: calm ? 0 : (alive(e.unit) ? 14 : 26) + (to ? 6 : 0), to } };
+    });
+    return c.f > c.end ? null : c.f;
+  }
+  /** Starts the band's attack clips at frame f (whoever still walks is on its tile now). */
+  private swing([, ...band]: SpriteEntry[], f: number) {
+    for (const a of band) { if (a.path.length) { a.at.copy(this.tilePos(a.tile)); a.path = []; a.seg = null; } a.anim = 'attack'; a.f = f; a.move = -1; }
   }
 
   /** The farewell (timeline: plume.ts): the camera closes in on the chosen alone in the dark, the runes leave its body for 5 s, it falls and dies.
@@ -474,7 +529,7 @@ export class View {
     const e = this.sprites.get(id);
     if (!e) return onFall(true);
     const home = { zoom: this.zoom, pan: this.pan.clone(), to: Math.min(ZOOM_MAX, this.zoom + 1) };
-    const veil = this.veil(e), blood = this.bleed(e, veil.over);
+    const veil = this.veil([e]), blood = this.bleed(e, veil.over);
     await new Promise<void>(done => { this.cine = { ...veil, blood, e, f: 0, end: OVER, at: farewellAt, steady: 0, cueAt: LAND, cue: onFall, done, home }; });
   }
   endFarewell() { if (this.cine?.home) this.endCine(); }
@@ -545,8 +600,8 @@ export class View {
     for (const [m, n] of used) { m.geometry.setDrawRange(0, n * 6); m.geometry.attributes.position.needsUpdate = m.geometry.attributes.color.needsUpdate = true; }
   }
 
-  /** The overlay group both cinematics draw with; the chosen's billboard moves above it. */
-  private veil(e: SpriteEntry) {
+  /** The overlay group the cinematics draw with, its glyph atlas and room for n quads; the lit figures' billboards move above it. */
+  private veil(lit: SpriteEntry[], cells = glyphs(), n = QUADS) {
     const fx = new THREE.Group(), over = <G extends THREE.BufferGeometry>(geo: G, mat: THREE.MeshBasicMaterial, order: number) => {
       const m = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(geo, mat);
       mat.depthTest = false;
@@ -554,19 +609,19 @@ export class View {
       fx.add(m);
       return m;
     };
-    const cells = glyphs(), ink = new THREE.MeshBasicMaterial({ map: atlas(cells, cells.length), vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false });
+    const ink = new THREE.MeshBasicMaterial({ map: atlas(cells, cells.length), vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false });
     // drawing order: the field (0-6), dark 8, the burst's violet rim 9 and white 10 (farewell: blood on the ground 10), the chosen 11 (blood in the air 11.5), runes and smoke 12
     const dark = over(new THREE.PlaneGeometry(1, 1), unlit(0x07040c, 0), 8), disc = new THREE.CircleGeometry(1, 48);
-    const rim = over(disc, unlit(new THREE.Color(MASTER[28]).getHex(), 1), 9), white = over(disc, unlit(0xffffff, 1), 10), quads = over(quadGeo(QUADS), ink, 12);
+    const rim = over(disc, unlit(new THREE.Color(MASTER[28]).getHex(), 1), 9), white = over(disc, unlit(0xffffff, 1), 10), quads = over(quadGeo(n), ink, 12);
     rim.visible = white.visible = false;
-    e.s.renderOrder = 11;
-    e.s.material.depthTest = false;
+    for (const { s } of lit) { s.renderOrder = 11; s.material.depthTest = false; }
     this.scene.add(fx);
-    return { fx, over, dark, rim, white, quads, n: 0 };
+    return { fx, over, dark, rim, white, quads, n: 0, lit };
   }
   /** Jumps to the cinematic's end state (the farewell's: the body lying in the dark); false when none is running. */
   skipPlume() {
     const c = this.cine;
+    if (c?.crush && c.f < c.crush.from + 10) return true; // the press that called the crush, or its double tap
     if (!c?.home) return this.endCine();
     if (c.f >= c.end) return false;
     if (c.f < 10) return true; // the second half of a double tap on the last line
@@ -586,9 +641,12 @@ export class View {
     this.wipe(c);
     this.scene.remove(c.fx);
     for (const m of c.fx.children as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[]) { m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); }
-    c.e.s.renderOrder = 0;
-    Object.assign(c.e.s.material, { depthTest: true, alphaTest: 0.3 });
-    c.e.glow = 1;
+    for (const e of c.lit) {
+      e.s.renderOrder = 0;
+      Object.assign(e.s.material, { depthTest: true, alphaTest: 0.3 });
+      e.glow = c.crush ? 0 : 1;
+    }
+    if (c.crush && c.e.hitIn === Infinity) c.e.hitIn = 1; // skipped before the blow: it lands now
     c.cue?.(true);
     if (c.home) { // the camera goes home; the body is gone
       this.zoom = c.home.zoom; this.pan.copy(c.home.pan);
@@ -608,15 +666,33 @@ export class View {
     return { x: d.x / PX, y: d.y / PX };
   }
 
-  /** One glyph quad centred on (x, y) (toView pixels), on whole buffer pixels; lit multiplies its colour. */
-  private quad(c: Cine, cell: number, x: number, y: number, a: number, lit = 1) {
-    if (c.n >= QUADS) return;
-    const { position: p, uv, color } = c.quads.geometry.attributes, hw = this.camera.right / PX, hh = this.camera.top / PX, cells = PUFF + 4;
-    const x0 = Math.round(x - CELL / 2 + hw) - hw, y0 = Math.round(y - CELL / 2 + hh) - hh, v = c.n++ * 4;
+  /** One glyph quad centred on (x, y) (toView pixels), on whole buffer pixels; lit multiplies its colour. w x h: the size, for the solid cells. */
+  private quad(c: Cine, cell: number, x: number, y: number, a: number, lit = 1, w = CELL, h = CELL) {
+    const { position: p, uv, color } = c.quads.geometry.attributes, hw = this.camera.right / PX, hh = this.camera.top / PX, cells = (c.quads.material.map!.image as HTMLCanvasElement).width / CELL;
+    if (c.n * 4 >= p.count) return;
+    const x0 = Math.round(x - w / 2 + hw) - hw, y0 = Math.round(y - h / 2 + hh) - hh, v = c.n++ * 4;
     for (let i = 0; i < 4; i++) {
-      p.setXYZ(v + i, (x0 + (i & 1) * CELL) * PX, (y0 + (i >> 1) * CELL) * PX, 0);
+      p.setXYZ(v + i, (x0 + (i & 1) * w) * PX, (y0 + (i >> 1) * h) * PX, 0);
       uv.setXY(v + i, (cell + (i & 1)) / cells, i >> 1);
       color.setXYZW(v + i, lit, lit, lit, a);
+    }
+  }
+
+  /** One step of the Soul Crush's wisps, slashes, shards and freed souls; chest: the target's. */
+  private stepCrush(c: Cine, { souls, to }: NonNullable<Cine['crush']>, chest: { x: number; y: number }) {
+    const f = c.f, rect = ([x, y, w, h, cell]: Rect) => this.quad(c, cell, chest.x + x + w / 2, chest.y + y, 1, 1, w, h);
+    if (c.end !== CALM && f >= FREEZE) c.lit.slice(1).forEach((ally, m) => {
+      const p = this.toView(ally.s.position), sx = p.x - chest.x, sy = p.y + 13 - chest.y;
+      for (let i = 0; i < WISPS; i++) for (const back of [6, 4, 2, 0]) { // the tail first, so the head lies on it
+        const w = wispAt(m, i, f - back, sx, sy);
+        if (w && f < HOLD && !(w.behind && Math.abs(w.x) < 7)) this.quad(c, ORB + Math.ceil(back / 4), chest.x + w.x, chest.y + w.y, back ? w.a * (1 - back / 10) : w.a);
+      }
+    });
+    if (c.end !== CALM) for (let i = 0; i < SHARDS; i++) { const s = shardAt(i, f); if (s) rect(s); }
+    c.lit.slice(1).forEach((_, i) => slashAt(i, f).forEach(rect));
+    for (let i = 0; i < souls; i++) {
+      const dest = to && i % 2 ? { x: to.x - chest.x, y: to.y - chest.y } : null; // every second one is Hel's
+      for (const back of dest ? [4, 2, 0] : [0]) { const s = soulAt(i, f - back, dest); if (s) this.quad(c, back ? ORB + 1 + (back >> 2) : s.cell, chest.x + s.x, chest.y + s.y, back ? 0.6 : s.a); }
     }
   }
 
@@ -634,7 +710,8 @@ export class View {
     c.rim.scale.setScalar(full * st.disc + 10 * PX);
     for (const m of [c.white, c.rim]) { m.position.x = chest.x * PX; m.position.y = chest.y * PX; }
     c.n = 0;
-    if (c.home) {
+    if (c.crush) this.stepCrush(c, c.crush, chest);
+    else if (c.home) {
       for (const r of LEAVE) {
         const p = leaveAt(r, f, hw, hh, chest.x, chest.y), old = leaveAt(r, f - 6, hw, hh, chest.x, chest.y);
         if (old && p) this.quad(c, r.glyph, old.x, old.y, 0.3 * p.a, 1);
@@ -650,7 +727,7 @@ export class View {
       else if (f > r.end && f <= r.end + 6) this.quad(c, SPARK + Math.floor((f - r.end - 1) / 2), chest.x, chest.y, 1, 3);
     }
     const ground = feet.y - st.lift;
-    if (!c.home) for (const s of SMOKE) { const p = puffAt(s, f); if (p) this.quad(c, PUFF + p.size, feet.x + p.x, ground + p.y, p.a); }
+    if (!c.home && !c.crush) for (const s of SMOKE) { const p = puffAt(s, f); if (p) this.quad(c, PUFF + p.size, feet.x + p.x, ground + p.y, p.a); }
     c.quads.geometry.setDrawRange(0, c.n * 6);
     for (const a of Object.values(c.quads.geometry.attributes)) a.needsUpdate = true;
     if (f === c.cueAt) { c.cue?.(false); c.cue = undefined; }
@@ -671,9 +748,9 @@ export class View {
 
   /** One 1/30 s step of a sprite: advances its animation counters and the walk, returns the sheet frame to show. */
   private animate(e: SpriteEntry): number {
-    const live = alive(e.unit), over = e.anim === 'death' || e.anim === 'ko';
-    if (e.hitIn > 0 && --e.hitIn === 0 && !over) { e.anim = live ? 'hit' : 'death'; e.f = 0; e.flash = ANIM_LEN; }
-    else if (!live && !over && e.hitIn <= 0) { e.anim = 'death'; e.f = 0; } // dead with no blow pending (poison, a Plume sacrifice)
+    const live = alive(e.unit), over = e.anim === 'death' || e.anim === 'ko', due = this.blows.some(b => b.v === e); // due: a combo's blow is on its way, and the unit stands until it lands
+    if (e.hitIn > 0 && --e.hitIn === 0 && !over) { e.anim = live || due ? 'hit' : 'death'; e.f = 0; e.flash = ANIM_LEN; }
+    else if (!live && !over && !due && e.hitIn <= 0) { e.anim = 'death'; e.f = 0; } // dead with no blow pending (poison, a Plume sacrifice)
     if (e.anim === 'death' && e.f >= ANIM_LEN) { e.anim = 'ko'; e.f = 0; }
     if (e.flash > 0) e.flash--;
     const moving = live && e.path.length > 0;
@@ -714,21 +791,34 @@ export class View {
   }
 
   private step() {
-    const f30 = this.frame++ % ANIM_LEN, wave = Math.sin((2 * Math.PI * f30) / ANIM_LEN); // one 30-frame cycle = 1 s
+    const cine = this.cine, st = cine && cine.at(cine.f), hold = !!st?.hold; // hold: the sprites' clocks stand still
+    if (cine?.crush) {
+      cine.crush.on(cine.f);
+      if (cine.f === SWING) this.swing(cine.lit, 0);
+      if (cine.f === IMPACT) { cine.e.hitIn = 1; cine.e.flash = ANIM_LEN; } // its hit or death starts in this very step
+    }
+    if (!hold) for (const b of this.blows.filter(b => --b.left <= 0)) {
+      this.blows.splice(this.blows.indexOf(b), 1);
+      if (b.v) b.v.hitIn = 1; // the hit or the fall starts in this very step
+      b.land();
+    }
+    const f30 = (hold ? this.frame : this.frame++) % ANIM_LEN, wave = Math.sin((2 * Math.PI * f30) / ANIM_LEN); // one 30-frame cycle = 1 s
     if (this.yawF < ANIM_LEN) {
       const u = ++this.yawF / ANIM_LEN;
       this.yaw = this.yawFrom + (this.yawTo - this.yawFrom) * u * u * (3 - 2 * u);
       if (this.yawF === ANIM_LEN) { this.yaw = this.yawTo; queueMicrotask(() => this.onViewChange?.()); } // after this step's camera update
     }
-    const cine = this.cine, st = cine && cine.at(cine.f);
     if (cine?.home) this.closeUp(cine, st!.focus!);
-    // ponytail: random jolt, capped so a long shake fades in, snapped to whole buffer pixels (a 0.18 s hit shakes ~3 px, a Soul Crush ~5 px)
+    // ponytail: random jolt, capped so a long shake fades in, snapped to whole buffer pixels (a 0.18 s hit shakes ~3 px)
     const sh = Math.min(this.shakeF > 0 ? this.shakeF-- / FPS : 0, 0.25) * 1.6, jolt = () => Math.round((Math.random() - 0.5) * sh / PX) * PX;
     this.shakeX = jolt(); this.shakeY = jolt();
     if (cine && st) [this.quakeX, this.quakeY] = [1, 2].map(k => Math.round((hash(cine.f, k, 5) * 2 - 1) * st.quake));
     this.cam();
-    const pulse = 0.75 + 0.25 * wave;
-    for (const o of this.overlays) if (o.fill.visible) (o.fill.material as THREE.MeshBasicMaterial).opacity = o.base * pulse;
+    const pulse = 0.75 + 0.25 * wave, seen = cine?.crush ? 1 - st!.dark : 1; // the marked tiles' frames would glare through a Soul Crush's dark
+    for (const o of this.overlays) if (o.fill.visible) {
+      (o.fill.material as THREE.MeshBasicMaterial).opacity = o.base * pulse * seen;
+      (o.frame.material as THREE.MeshBasicMaterial).opacity = 0.95 * seen;
+    }
     (this.hoverMark.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>).material.opacity = 0.7 + 0.3 * pulse;
     const toCam = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(-DEPTH_BIAS);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion), right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
@@ -740,18 +830,30 @@ export class View {
     for (const e of this.sprites.values()) {
       const { s, unit, badge } = e;
       if (alive(unit)) occupied.add(e.tile);
-      const f = this.animate(e);
+      const f = hold ? e.frame : this.animate(e);
       e.frame = f;
       const col = f % ANIM_LEN, row = Math.floor(f / ANIM_LEN);
       e.tex.repeat.x = (this.flip ? -1 : 1) / ANIM_LEN; e.tex.offset.x = (col + (this.flip ? 1 : 0)) / ANIM_LEN;
       e.tex.offset.y = (ANIM_ROWS.length - 1 - row) / ANIM_ROWS.length;
       s.center.x = (unit.team === 'enemy') !== this.flip ? 1 - FOOT_X : FOOT_X; // the feet stay on the tile centre either way
       s.position.copy(e.at).add(toCam);
-      const chosen = cine?.e === e;
-      if (chosen) { // it floats; until the burst it hangs steady while the ground quakes beneath it
-        const still = cine.f < cine.steady ? 1 : 0;
-        s.position.addScaledVector(up, (st!.lift + still * this.quakeY) * PX).addScaledVector(right, ((st!.sway ?? 0) + still * this.quakeX) * PX);
-        s.material.alphaTest = st!.lift > 0 ? 0.5 : 0.3; // no contact shadow under its soles in mid-air
+      const cb = ANIM_ROWS[row] === 'attack' && e.move >= 0 ? e.combo : null; // a combo move: its own sheet, and the steps the 32 px frame has no room for
+      s.material.map = cb ? cb.tex : e.tex;
+      if (e.combo) e.combo.shadow.visible = false;
+      if (cb) {
+        const { lift, slide } = COMBO_MOVE[e.move], away = (unit.team === 'enemy') !== this.flip ? 1 : -1; // backward on the screen
+        cb.tex.repeat.set(e.tex.repeat.x, 1 / cb.moves);
+        cb.tex.offset.set(e.tex.offset.x, (cb.moves - 1 - e.move) / cb.moves);
+        cb.shadow.visible = lift[col] > 0;
+        cb.shadow.position.copy(e.at).addScaledVector(toCam, 0.97); // just behind the figure
+        cb.shadow.center.copy(s.center);
+        s.position.addScaledVector(up, lift[col] * PX).addScaledVector(right, away * slide[col] * PX);
+      }
+      const chosen = cine?.e === e, li = cine ? cine.lit.indexOf(e) : -1, lit = li >= 0;
+      if (lit) { // it floats; until the burst it hangs steady while the ground quakes beneath it. In a Soul Crush the band floats and the target trembles
+        const still = cine!.f < cine!.steady ? 1 : 0, lift = chosen && cine.crush ? 0 : st!.lift;
+        s.position.addScaledVector(up, (lift + still * this.quakeY) * PX).addScaledVector(right, ((chosen ? st!.sway ?? 0 : 0) + still * this.quakeX) * PX);
+        s.material.alphaTest = lift > 0 ? 0.5 : 0.3; // no contact shadow under its soles in mid-air
       }
       const m = s.material, k = e.flash / ANIM_LEN; // the red hit tint fades out over 30 frames
       m.opacity = e.opacity;
@@ -760,7 +862,7 @@ export class View {
       else if (chosen && cine.blood && st!.red) { const g = Math.max(0, 1 - 1.4 * st!.red); m.color.setRGB(1, g, g); } // its own colours lose green and blue, so none turns grey under the red
       else m.color.setHex(e.anim === 'ko' ? 0x9a9aa4 : unit.team === 'ally' && unit.acted && !cine?.home ? 0x8a8070 : 0xffffff);
       // Plume-bound: the violet glow, held back until the runes are absorbed; it goes out as the unit falls
-      e.glow = chosen ? st!.glow : Math.max(0, Math.min(1, e.glow + (unit.plumed && alive(unit) ? 1 : -1) / 15));
+      e.glow = lit ? (cine!.crush ? st!.glow * glowAt(cine!.f, li) : st!.glow) : Math.max(0, Math.min(1, e.glow + (unit.plumed && alive(unit) ? 1 : -1) / 15));
       if (e.glow > 0 && !e.halo) this.world.add(e.halo = haloSprite(e.sheet));
       if (chosen && cine.blood) { // it reddens under the fading glow, and stays red to the end
         const r = cine.blood.red;
@@ -771,14 +873,15 @@ export class View {
         r.material.opacity = st!.red! * e.opacity;
       }
       if (e.halo) {
-        const h = e.halo, k = e.glow * glowPulse;
-        h.visible = e.glow > 0 && s.visible;
+        const h = e.halo, gold = lit && cine!.crush, k = e.glow * (gold ? 1 : glowPulse);
+        h.visible = e.glow > 0 && s.visible && !cb; // its frames are the plain sheet's
         h.position.copy(s.position).addScaledVector(toCam, 0.03);
         h.renderOrder = s.renderOrder;
         h.center.set((s.center.x * FW + GLOW_PAD) / (FW + 2 * GLOW_PAD), (s.center.y * FH + GLOW_PAD) / (FH + 2 * GLOW_PAD));
         const t = h.material.map!;
         t.repeat.x = e.tex.repeat.x; t.offset.copy(e.tex.offset);
-        h.material.color.setScalar(k);
+        h.material.blendSrc = gold ? THREE.SrcAlphaFactor : THREE.OneFactor; // gold: the rim alone, the figure keeps its colours (alpha 0 inside)
+        if (gold) h.material.color.fromArray(TO_GOLD).multiplyScalar(k); else h.material.color.setScalar(k);
         h.material.opacity = Math.min(1, k);
         h.material.depthTest = s.material.depthTest;
       }
@@ -789,9 +892,9 @@ export class View {
         badge.material.map = key ? badgeTexture(key) : null;
         badge.material.needsUpdate = true;
       }
-      badge.visible = !!key && s.visible && !chosen;
+      badge.visible = !!key && s.visible && !lit;
       badge.position.copy(s.position).addScaledVector(up, HEAD); // billboards are screen-aligned: offset along the camera's up
-      if (e.tile === this.selTile && alive(unit)) arrowAt = badge.position.clone().addScaledVector(up, ((badge.visible ? 11 : 1) + Math.round(1 + wave)) * PX); // the arrow bobs 0-2 px over 30 frames
+      if (e.tile === this.selTile && alive(unit) && !lit) arrowAt = badge.position.clone().addScaledVector(up, ((badge.visible ? 11 : 1) + Math.round(1 + wave)) * PX); // the arrow bobs 0-2 px over 30 frames
     }
     this.selArrow.visible = !!arrowAt;
     if (arrowAt) this.selArrow.position.copy(arrowAt);
@@ -811,7 +914,7 @@ export class View {
       const box = this.covered(), over = box ? this.toView(s.position).y + G_TOP + 2 - (this.camera.top / PX - box / this.cssPerPx) : -this.drop; // her helm and wings above the box's lower edge
       this.drop = Math.max(0, this.drop + Math.max(-3, Math.min(3, Math.ceil(over)))); // slides there in whole pixels
     }
-    if (this.motes) {
+    if (this.motes && !hold) {
       const a = this.motes.geometry.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < a.count; i++) {
         let y = a.getY(i) - STEP_DT * this.moteFall;
