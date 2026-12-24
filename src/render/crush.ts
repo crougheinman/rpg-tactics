@@ -4,8 +4,8 @@ import { Ix, hash } from './pixel';
 import { EIN, EIO, EOUT } from './keys';
 import { CELL, CineState } from './plume';
 
-/** 0 everything stops and dims; FREEZE the souls leave the band; SWING the attack clips start; CHARGE the ring collapses; HOLD it is gone: white flash, 4 frames of
- *  hit-stop; IMPACT every blow lands (clip frame 12); LIFT the dark lifts, the HUD returns; END over. CALM: where the reduced-motion version (HOLD onward) ends. */
+/** 0 everything stops and dims; FREEZE the souls leave the band; SWING the attack clips start (of whoever has a combo: its last move); CHARGE the ring collapses; HOLD it is gone: white flash, 4 frames of
+ *  hit-stop; IMPACT every blow lands (clip frame 12: 16 frames after SWING, for the hit-stop takes 4); LIFT the dark lifts, the HUD returns; END over. CALM: where the reduced-motion version (HOLD onward) ends. */
 export const FREEZE = 6, SWING = 32, CHARGE = 36, HOLD = 44, IMPACT = 48, CALM = 60, LIFT = 64, END = 90;
 const ramp = (f: number, a: number, b: number) => Math.max(0, Math.min(1, (f - a) / (b - a)));
 

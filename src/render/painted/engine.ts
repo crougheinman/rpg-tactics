@@ -54,7 +54,7 @@ export interface PaintedSpec {
   draw(k: Kit, p: Rig): void;
   /** Rest -> wind-up -> the blow on ATTACK_IMPACT (12) -> back to rest on 29. */
   attack: Clip;
-  /** Further attacks for the battle phase, played in turn (paintedCombo); same rule as `attack`. */
+  /** Further attacks for the battle phase, played in turn (paintedCombo); same rule as `attack`, but a keyframed one runs to its last key, however long that is. */
   combo?: Clip[];
   /** Px: how far the chest sinks (1), the hem lifts (1.6). */
   idle?: { breath?: number; hem?: number };
@@ -102,7 +102,7 @@ export function pens(still: Ix, { mask, inks, patch }: Pick<PaintedSpec, 'mask' 
 
 /** Pure: the 6 x ANIM_LEN frames (ANIM order) of the painted figure over the still's own palette, shifted by (dx, dy) onto the sprite anchor. */
 export const paintedFrames = (still: Ix, spec: PaintedSpec, dx = 0, dy = 0): Ix[] => animator(still, spec, dx, dy).rows();
-/** Pure: ANIM_LEN frames per move of the spec's combo, made exactly like paintedFrames (same palette, same anchor); [] without one. */
+/** Pure: the frames of each move of the spec's combo (ANIM_LEN, or up to its last key), made exactly like paintedFrames (same palette, same anchor); [] without one. */
 export const paintedCombo = (still: Ix, spec: PaintedSpec, dx = 0, dy = 0): Ix[][] => animator(still, spec, dx, dy).combo();
 
 function animator(still: Ix, spec: PaintedSpec, dx: number, dy: number) {
@@ -125,7 +125,7 @@ function animator(still: Ix, spec: PaintedSpec, dx: number, dy: number) {
   const play = (clip: Clip, lag = 2): Rig[] => {
     if (typeof clip === 'function') return frames30(i => ({ ...base, ...clip(i) }));
     const s = track(base, clip, ['shut', 'fx', 'back']);
-    return frames30(i => ({ ...s(i), sway: s(i - lag).sway, tail: s(i - lag - 1).tail }));
+    return Array.from({ length: clip.at(-1)![0] + 1 }, (_, i) => ({ ...s(i), sway: s(i - lag).sway, tail: s(i - lag - 1).tail }));
   };
 
   // idle: a breath, each part a beat after the one before it; a blink on 16-18

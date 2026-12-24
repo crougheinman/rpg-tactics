@@ -1,6 +1,6 @@
 // DOM overlay: HUD, unit panel, dialogue, screens, battle-phase panel, popups.
 import { BattlePhase, DURATION } from '../core/battle';
-import { ATTACK, Attacks } from '../core/combo';
+import { ATTACK, Attacks, pipsFor } from '../core/combo';
 import { CLASSES, ClassId, Fate, GAUGE_MAX, MAX_AP, Stage, Unit, hashStr, quotaMet, stageSin, statusTags } from '../core/game';
 import { Sfx, sfx } from '../audio';
 import { FEATHER, FEATHER_INK, paradise as paintParadise } from '../render/paradise';
@@ -281,12 +281,12 @@ export function renderBattle(bp: BattlePhase, t: number, attacks: Attacks, owed:
   $('bChain').textContent = bp.chain > 1 ? `${bp.chain} CHAIN` : '';
   ($('battle').querySelector('.bar:not(.timer) > i') as HTMLElement).style.transform = `scaleX(${bp.gauge / GAUGE_MAX})`;
   $('battle').querySelectorAll<HTMLButtonElement>('.ub').forEach(el => {
-    const a = bp.allies.find(u => u.id === el.dataset.id)!, wait = bp.pips[a.id] ? attacks.wait(a.id, t) : 0, cool = el.querySelector<HTMLElement>('.cool');
+    const a = bp.allies.find(u => u.id === el.dataset.id)!, wait = bp.pips[a.id] || ATTACK[a.id]?.hits ? attacks.wait(a.id, t) : 0, cool = el.querySelector<HTMLElement>('.cool');
     el.classList.toggle('out', !bp.canJoin(a));
     el.classList.toggle('locked', wait > 0);
-    if (cool) cool.style.transform = `scaleX(${wait ? 1 - Math.ceil(wait * 15) / 15 : 0})`; // fills up again until the next press
+    if (cool) cool.style.transform = `scaleX(${wait ? 1 - Math.ceil(wait * 15) / 15 : 0})`; // fills up again until the next press; a caster's, as long as the cast lasts
     el.disabled = !bp.pips[a.id] || wait > 0;
-    el.querySelector('span')!.innerHTML = bp.canJoin(a) ? pips(bp.pips[a.id], CLASSES[a.cls].pips) + moves(ATTACK[a.id]?.moves, attacks.next(a.id)) : '<small>out of reach</small>';
+    el.querySelector('span')!.innerHTML = bp.canJoin(a) ? pips(bp.pips[a.id], pipsFor(a.id, CLASSES[a.cls].pips)) + moves(ATTACK[a.id]?.moves, attacks.next(a.id)) : '<small>out of reach</small>';
   });
   const c = $('crush') as HTMLButtonElement;
   c.disabled = !bp.crushReady;

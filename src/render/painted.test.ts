@@ -1,7 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CLASSES, chooseFaction, createStage, newCampaign } from '../core/game';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, FH, FRAMES, FW, PAINTED_SPRITES, paintedKey, paintedLook, spriteFrames, stillFor, stillOf } from './art';
+import { RELEASE } from './arrow';
 import { GONDUL_PNG } from './gondul'; // stage 3 scenery with a pipeline of her own: gondul.test.ts
+import { ATTACK } from '../core/combo';
+import { CAST, FLIGHT, RELEASES } from './spell';
 import { COMBO_MOVE, FOE_CLOTH, PAINTED_SPECS, crimson, foeCloth, paintedCombo, paintedFrames, staticFrames } from './painted';
 import { Ix, RGB, dist, flipX } from './pixel';
 import { decode } from './png.fixture';
@@ -161,22 +164,26 @@ describe('painted Wylfred', () => {
   });
 });
 
-describe('Wylfred\'s combo', () => {
-  const [, dx, dy] = PAINTED_SPRITES.Wylfred, spec = PAINTED_SPECS.Wylfred!;
+const fnv = (fs: Ix[]) => { let h = 0x811c9dc5; for (const f of fs) for (const v of f.px) for (const b of [v & 255, (v >> 8) & 255]) h = Math.imul(h ^ b, 0x01000193); return (h >>> 0).toString(16); };
+const combos: Record<string, Ix[][]> = {};
+
+// every character with a combo, no edits needed here for a new one
+describe.each(Object.keys(COMBO_MOVE))('%s\'s combo', name => {
+  const [, dx, dy] = PAINTED_SPRITES[name], spec = PAINTED_SPECS[name]!, n = COMBO_MOVE[name].length;
   let still: Ix, colours: number, idle: Ix, combo: Ix[][];
-  beforeAll(async () => { const s = await load('Wylfred'); still = s.img; colours = s.pal.length; idle = paintedFrames(still, spec, dx, dy)[0]; combo = paintedCombo(still, spec, dx, dy); });
+  beforeAll(async () => { const s = await load(name); still = s.img; colours = s.pal.length; idle = paintedFrames(still, spec, dx, dy)[0]; combo = combos[name] = paintedCombo(still, spec, dx, dy); });
   const each = (f: (img: Ix, move: number, i: number) => void) => combo.forEach((fs, m) => fs.forEach((img, i) => f(img, m + 1, i)));
 
-  it('is 4 moves of 30 frames, deterministic, in the still\'s own colours; a spec without one has none', () => {
-    expect(combo.map(m => m.length)).toEqual(Array(4).fill(ANIM_LEN));
+  it('is 30 frames per move (a spell: CAST), deterministic, in the still\'s own colours; a spec without one has none', () => {
+    expect(combo.map(m => m.length)).toEqual(Array(n).fill(ATTACK[name.toLowerCase()].hits ? CAST : ANIM_LEN));
     each(f => { expect([f.w, f.h, f.px.length]).toEqual([FW, FH, FW * FH]); expect(Math.max(...f.px)).toBeLessThan(colours); });
     expect(paintedCombo(still, spec, dx, dy).map(m => m.map(f => f.px.join()))).toEqual(combo.map(m => m.map(f => f.px.join())));
     expect(paintedCombo(still, { ...spec, combo: undefined }, dx, dy)).toEqual([]);
   });
   it('every move starts and ends exactly on idle frame 0, so any may follow any', () => {
-    for (const m of combo) expect([diff(m[0], idle), diff(m[ANIM_LEN - 1], idle)]).toEqual([0, 0]);
+    for (const m of combo) expect([diff(m[0], idle), diff(m.at(-1)!, idle)]).toEqual([0, 0]);
   });
-  it('is never cut by the frame, and a sole or the point of the cut is on the ground row in every frame (the leap itself is COMBO_MOVE\'s)', () => {
+  it('is never cut by the frame, and something of the figure is on the ground row in every frame (a leap is COMBO_MOVE\'s)', () => {
     each((f, m, i) => { const b = box(f); expect([m, i, b.x0 > 0, b.x1 < FW - 1, b.y0 > 0, b.y1]).toEqual([m, i, true, true, true, FH - 1]); });
   });
   it('leaves no pinholes and no loose pixels', () => {
@@ -185,26 +192,32 @@ describe('Wylfred\'s combo', () => {
       if (v < 0 ? n === 4 : n === 0) throw new Error(`move ${m} frame ${i}: ${v < 0 ? 'hole' : 'loose pixel'} at ${p % FW},${Math.floor(p / FW)}`);
     }));
   });
-  it('the blow lands on the impact frame: as far out as the frame allows, well past the resting sword, and further than the frames before it', () => {
-    const rest = box(idle).x1;
-    for (const m of combo) {
-      const x = m.map(f => box(f).x1);
-      expect(x[ATTACK_IMPACT] - rest).toBeGreaterThanOrEqual(6);
-      expect(Math.max(...x.slice(0, ATTACK_IMPACT))).toBeLessThan(x[ATTACK_IMPACT]);
-    }
-  });
   it('flows: many distinct images, at most 3 alike in a row, and no two moves strike alike', () => {
     for (const m of combo) {
       expect(new Set(m.map(f => f.px.join())).size).toBeGreaterThanOrEqual(24);
       let run = 1;
       m.forEach((f, i) => { run = i && !diff(f, m[i - 1]) ? run + 1 : 1; expect(run).toBeLessThanOrEqual(3); });
     }
-    for (let a = 0; a < 4; a++) for (let b = 0; b < a; b++) expect(diff(combo[a][ATTACK_IMPACT], combo[b][ATTACK_IMPACT])).toBeGreaterThan(80);
+    for (let a = 0; a < n; a++) for (let b = 0; b < a; b++) expect(diff(combo[a][ATTACK_IMPACT], combo[b][ATTACK_IMPACT])).toBeGreaterThan(80);
   });
-  it('COMBO_MOVE: only the 3rd move slides (back, and in again for the blow) and only the 4th lifts (one arc, down before 18)', () => {
-    const zero = Array(ANIM_LEN).fill(0), [a, b, c, d] = COMBO_MOVE, slide = c.slide, lift = d.lift, top = lift.indexOf(Math.max(...lift));
-    expect(COMBO_MOVE).toHaveLength(combo.length);
-    for (const v of COMBO_MOVE.flatMap(m => [m.lift, m.slide])) { expect(v).toHaveLength(ANIM_LEN); expect(v.every(n => Number.isInteger(n) && n >= 0 && n <= 10)).toBe(true); expect([v[0], v[ANIM_LEN - 1]]).toEqual([0, 0]); }
+  it('COMBO_MOVE: whole pixels for every frame, none on the first and the last', () => {
+    for (const [v, len] of COMBO_MOVE[name].flatMap((m, i) => [m.lift, m.slide].map(v => [v, combo[i].length] as const))) { expect(v).toHaveLength(len); expect(v.every(n => Number.isInteger(n) && n >= 0 && n <= 10)).toBe(true); expect([v[0], v[len - 1]]).toEqual([0, 0]); }
+  });
+});
+
+describe('Wylfred\'s four cuts', () => {
+  it('are pixel for pixel what they were before Ylva had a combo (update the checksum when his art changes on purpose)', () => {
+    expect(fnv(combos.Wylfred.flat())).toBe('20912e31');
+  });
+  it('land on the impact frame: as far out as the frame allows, well past the resting sword, and further than the frames before it', () => {
+    for (const m of combos.Wylfred) {
+      const x = m.map(f => box(f).x1);
+      expect(x[ATTACK_IMPACT] - x[0]).toBeGreaterThanOrEqual(6);
+      expect(Math.max(...x.slice(0, ATTACK_IMPACT))).toBeLessThan(x[ATTACK_IMPACT]);
+    }
+  });
+  it('only the 3rd move slides (back, and in again for the blow) and only the 4th lifts (one arc, down before 18)', () => {
+    const zero = Array(ANIM_LEN).fill(0), [a, b, c, d] = COMBO_MOVE.Wylfred, slide = c.slide, lift = d.lift, top = lift.indexOf(Math.max(...lift));
     expect([a.lift, a.slide, b.lift, b.slide, c.lift, d.slide]).toEqual(Array(6).fill(zero));
     expect(Math.max(...slide)).toBeGreaterThanOrEqual(5);
     expect(slide[ATTACK_IMPACT]).toBeLessThanOrEqual(1);
@@ -212,5 +225,38 @@ describe('Wylfred\'s combo', () => {
     lift.forEach((v, i) => { if (i) expect(i <= top ? v >= lift[i - 1] : v <= lift[i - 1]).toBe(true); });
     expect(lift.slice(18).every(v => v === 0)).toBe(true);
     expect(lift[ATTACK_IMPACT]).toBeGreaterThan(0); // the cut comes down with him
+  });
+});
+
+describe('Orm\'s spell', () => {
+  it('is one clip; his plain animations are what they were without it (update the checksum when his art changes on purpose)', async () => {
+    const [, dx, dy] = PAINTED_SPRITES.Orm;
+    expect(combos.Orm).toHaveLength(1);
+    expect(fnv(paintedFrames((await load('Orm')).img, PAINTED_SPECS.Orm!, dx, dy))).toBe('57f16b82');
+  });
+  it('he thrusts the staff out for every orb he lets go', () => {
+    const x = combos.Orm[0].map(f => box(f).x1);
+    for (const f of RELEASES) expect(Math.max(...x.slice(f, f + FLIGHT + 1))).toBeGreaterThan(x[0] + 2);
+  });
+});
+
+describe('Ylva\'s three shots', () => {
+  const height = (m: number, i: number) => { const b = box(combos.Ylva[m][i]); return b.y1 - b.y0 + 1; };
+  it('are three; her plain animations are what they were without them (update the checksum when her art changes on purpose)', async () => {
+    const [, dx, dy] = PAINTED_SPRITES.Ylva;
+    expect(combos.Ylva).toHaveLength(3);
+    expect(fnv(paintedFrames((await load('Ylva')).img, PAINTED_SPECS.Ylva!, dx, dy))).toBe('8b945894');
+  });
+  it('1 is shot upright, 2 and 3 from a crouch at least 4 px lower that lasts from the draw to well after the blow', () => {
+    for (let i = 0; i < ANIM_LEN; i++) expect(height(0, 0) - height(0, i)).toBeLessThanOrEqual(1);
+    for (const m of [1, 2]) for (let i = 3; i <= 18; i++) expect(height(0, 0) - height(m, i)).toBeGreaterThanOrEqual(4);
+  });
+  it('the string lets go on the release: the picture changes there, and each move has its arrow; only the 3rd has the wing, whole just before it', () => {
+    for (const m of combos.Ylva) expect(diff(m[RELEASE - 1], m[RELEASE])).toBeGreaterThan(100);
+    const [a, b, c] = COMBO_MOVE.Ylva.map(m => m.shot!);
+    expect([a.wing, b.wing, c.wing!.length]).toEqual([undefined, undefined, RELEASE]);
+    const grow = c.wing!.map(w => w?.grow ?? 0);
+    expect(grow).toEqual([...grow].sort((x, y) => x - y));
+    expect([grow[0], grow[RELEASE - 1]]).toEqual([0, 1]);
   });
 });

@@ -2,6 +2,7 @@
 // planted at every other step. Attack: the crystal charges, a thrust of the staff, a burst.
 import { ANIM_LEN, EIN, ELIN, EOUT, Pt, smooth } from '../keys';
 import { Clip, PaintedSpec, Rig } from './engine';
+import { ormSpell } from './orm-spell';
 
 /** H hood + face, W beard, B torso, N near sleeve + fist, G robe skirt + cape, L / R boots, A staff hand + cuff, S / Z staff above / below the hand. */
 const mask = [
@@ -86,6 +87,7 @@ export const orm: PaintedSpec = {
   pivot: [15, 30],
   attack: [[0, {}], [3, { hand: [23, 17], ang: REST + 0.08, tip: 0, bob: 1, pull: 0.2 }], [7, { ...raise, pull: 0.7 }], [10, raise], [11, { ...cast, hand: [23, 14], ang: -0.95, tip: -5, lean: 0, pull: 0.8 }, ELIN], [12, { ...cast, fx: 1 }, ELIN],
     [13, { ...cast, fx: 2, pull: 0.5 }, ELIN], [15, { ...cast, fx: 3, pull: 0.5 }], [17, { ...cast, pull: 0.4 }], [21, { hand: [23, 15], ang: -1.15, tip: -4, bob: 1, ff: [1, 0], pull: 0.2 }], [25, { hand: [23, 18], ang: REST + 0.06 }], [28, {}], [29, {}]],
+  combo: ormSpell, // one move: the spell of the battle phase
   clips: {
     idle, walk,
     hit: [[0, recoil], [3, { ...recoil, bob: 2, head: [-1, 1], ang: REST - 0.16 }, EOUT], [5, { ...recoil, bob: 2, head: [-1, 1], ang: REST - 0.16 }], [10, { ...recoil, lean: -1, nf: [-2, 1] }], [14, { lean: -1, shut: 1, nf: [-2, 0], ff: [1, 0], tail: [0, 1] }],

@@ -1,6 +1,7 @@
 // Headless balance guard: a greedy "reasonable player" plays whole campaigns on seeded maps.
 import { describe, expect, it } from 'vitest';
 import { BattlePhase, CHAIN_WINDOW, DURATION } from './battle';
+import { ATTACK, Attacks } from './combo';
 import * as G from './game';
 
 type Rand = () => number;
@@ -8,15 +9,18 @@ const pos = (g: G.Grid, i: number) => ({ x: i % g.w, y: Math.floor(i / g.w) });
 const foes = (s: G.Stage) => s.units.filter(u => u.team === 'enemy' && G.alive(u));
 const team = (s: G.Stage) => s.units.filter(u => u.team === 'ally' && G.alive(u));
 
-/** A human-ish battle phase: presses spaced 0.3-0.9 s, 15% of gaps fumble the chain; Soul Crush as soon as it is ready. */
+/** A human-ish battle phase: presses spaced 0.3-0.9 s, 15% of gaps fumble the chain, nobody pressed while his button rests; Soul Crush as soon as it is ready. */
 function fight(s: G.Stage, leader: G.Unit, target: G.Unit, r: Rand) {
-  const bp = new BattlePhase(s, target, leader);
+  const bp = new BattlePhase(s, target, leader), rest = new Attacks();
   const order = bp.allies.filter(a => bp.pips[a.id] > 0).sort((a, b) => (a === leader ? -1 : b === leader ? 1 : 0));
   let t = 0;
-  for (let round = 0; round < 3 && !bp.over(t); round++) for (const a of order) {
-    if (!bp.pips[a.id] || bp.over(t) || !G.alive(target)) continue;
+  for (let round = 0; round < Math.max(...Object.values(ATTACK).map(a => a.moves)) && !bp.over(t); round++) for (const a of order) {
+    if (!bp.pips[a.id] || !G.alive(target)) continue;
+    t += rest.wait(a.id, t) * (ATTACK[a.id]?.lock ?? 0);
+    if (bp.over(t)) break;
     bp.press(a.id, t);
-    if (bp.crushReady) bp.soulCrush((t += 0.2));
+    rest.take(a.id, t);
+    if (bp.crushReady) { bp.soulCrush((t += 0.2)); rest.unlock(); }
     t += r() < 0.15 ? CHAIN_WINDOW + 0.1 : 0.3 + r() * 0.6;
   }
   if (bp.crushReady && t < DURATION && G.alive(target)) bp.soulCrush(t);

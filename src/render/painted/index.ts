@@ -11,12 +11,18 @@ import { reaverArcher } from './reaver-archer';
 import { seidrWitch } from './seidr-witch';
 import { svala } from './svala';
 import { orm } from './orm';
+import { ormMove } from './orm-spell';
 import { wylfred } from './wylfred';
+import { ComboMove, wylfredMove } from './wylfred-combo';
 import { ylva } from './ylva';
+import { ylvaMove } from './ylva-combo';
 
 export { paintedCombo, paintedFrames, staticFrames } from './engine';
 export { FOE_CLOTH, crimson, foeCloth } from './foe-cloth';
-export { COMBO_MOVE } from './wylfred-combo';
+
+/** What the scene adds to each move of a combo, by name: one entry per clip in the spec's `combo`. */
+export const COMBO_MOVE: Record<string, ComboMove[]> = { Wylfred: wylfredMove, Ylva: ylvaMove, Orm: ormMove };
+export type { ComboMove };
 
 export const PAINTED_SPECS: Record<string, PaintedSpec | undefined> = {
   Bersi: bersi,

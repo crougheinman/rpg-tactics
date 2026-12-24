@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CALM, CHARGE, COUNT, END, FREEZE, HOLD, IMPACT, SHARDS, SWING, WISPS, countUp, crushAt, glowAt, ringAt, shardAt, shares, slashAt, soulAt, soulGlyphs, wispAt } from './crush';
+import { FLIGHT, RELEASE, reachAt } from './arrow';
 import { ATTACK_IMPACT } from './keys';
+import { COMBO_MOVE } from './painted';
 import { CELL } from './plume';
 
 const all = Array.from({ length: END + 1 }, (_, f) => f);
@@ -12,6 +14,14 @@ describe('soul crush timeline', () => {
     for (let f = SWING; f < IMPACT; f++) if (!crushAt(f).hold) clip++;
     expect(clip).toBe(ATTACK_IMPACT);
     expect(all.filter(f => crushAt(f).hold)).toEqual([0, 1, 2, 3, 4, 5, 44, 45, 46, 47]);
+  });
+  it('Ylva\'s wing is whole before the hit-stop, her arrow hangs in the air through it and lands with the blow', () => {
+    const shown: number[] = []; // the clip frame on screen at each cinematic frame
+    for (let f = SWING, clip = 0; f <= IMPACT; f++) shown[f] = crushAt(f).hold ? shown[f - 1] : clip++;
+    expect(shown.indexOf(RELEASE)).toBe(HOLD - FLIGHT);
+    expect(shown.slice(HOLD, IMPACT + 1)).toEqual([ATTACK_IMPACT - 1, ATTACK_IMPACT - 1, ATTACK_IMPACT - 1, ATTACK_IMPACT - 1, ATTACK_IMPACT]);
+    for (const d of [20, 60, 200]) { expect(reachAt(d, shown[IMPACT - 1])).toBeLessThan(d); expect(reachAt(d, shown[IMPACT])).toBe(d); }
+    expect(COMBO_MOVE.Ylva.at(-1)!.shot!.wing![shown[HOLD - FLIGHT - 1]]!.grow).toBe(1);
   });
   it.each([false, true])('dim and flash stay within 0..1, whole pixels, two white frames, nothing left at the end (calm: %s)', calm => {
     for (const f of all) {

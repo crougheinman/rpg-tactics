@@ -1,12 +1,21 @@
-// How fast a character attacks in the battle phase, and which attack comes next. Pure: main.ts feeds it the phase's clock, ui.ts draws it.
+// How fast and how often a character attacks in the battle phase, and which attack comes next. Pure: main.ts feeds it the phase's clock, ui.ts draws it.
 
-/** One line per character (unit id) that does not strike as fast as the button is pressed. lock: seconds the button rests after a press (its animation is 1 s
- *  long); moves: attacks played in turn, one per press (the art: a `combo` in its PaintedSpec). Everyone else: no lock, the one plain attack. */
-export const ATTACK: Record<string, { lock: number; moves: number }> = {
-  wylfred: { lock: 1, moves: 4 },
+/** One line per character (unit id) that does not strike as fast as the button is pressed. lock: seconds the button rests after a press (a move is
+ *  1 s long; a press before that cuts its settling back to rest); moves: attacks played in turn, one per press (the art: a `combo` in its PaintedSpec), and the
+ *  presses it has in a battle phase; blow: a hit's share of its full damage (tuned with sim.test.ts). Everyone else: no lock, the one plain attack, the presses of its
+ *  class, whole blows. hits: a spell whose damage lands in that many parts (render/spell.ts); a single press for the rules. */
+export const ATTACK: Record<string, { lock: number; moves: number; blow?: number; hits?: number }> = {
+  wylfred: { lock: 0.8, moves: 4, blow: 0.5 }, // a swordsman has 2 presses: four halves for two whole blows
+  ylva: { lock: 1, moves: 3 },
+  orm: { lock: 1.2, moves: 1, hits: 4 }, // a mage's single press; the lock is the length of the cast
 };
 
-/** Make one per stage: the move carries over from one battle phase to the next, the lock does not (each phase has its own clock t, in seconds). */
+/** Presses per battle phase: one per combo move, or else the class's pips. */
+export const pipsFor = (id: string, classPips: number) => ATTACK[id]?.moves ?? classPips;
+/** What one of its hits is multiplied by. */
+export const blowOf = (id: string) => ATTACK[id]?.blow ?? 1;
+
+/** Make one per stage (a Soul Crush shows the last move, but is no press: it takes none and locks nothing): the move carries over from one battle phase to the next, the lock does not (each phase has its own clock t, in seconds). */
 export class Attacks {
   private count = new Map<string, number>();
   private free = new Map<string, number>();

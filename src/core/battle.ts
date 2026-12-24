@@ -1,3 +1,4 @@
+import { blowOf, pipsFor } from './combo';
 import { CLASSES, GAUGE_MAX, Grid, SIN_CAP, Unit, alive, applyStatus, damage, heightMult, inRange } from './game';
 
 export interface Hit { unitId: string; dmg: number; chain: number; overkill: number; crush: boolean; stagger?: boolean }
@@ -22,7 +23,7 @@ export class BattlePhase {
 
   constructor(public arena: Arena, public target: Unit, public leader: Unit) {
     this.allies = arena.units.filter(u => u.team === 'ally' && alive(u));
-    for (const a of this.allies) this.pips[a.id] = this.canJoin(a) ? CLASSES[a.cls].pips : 0;
+    for (const a of this.allies) this.pips[a.id] = this.canJoin(a) ? pipsFor(a.id, CLASSES[a.cls].pips) : 0;
   }
 
   get gauge() { return this.arena.gauge; }
@@ -42,7 +43,7 @@ export class BattlePhase {
     if (!a || this.over(t) || !this.pips[id]) return null;
     this.pips[id]--;
     this.joined.add(id);
-    let mult = heightMult(this.arena.grid, a, this.target);
+    let mult = heightMult(this.arena.grid, a, this.target) * blowOf(id);
     if (CLASSES[a.cls].skill === 'spell' && a.ap > 0) { mult *= 1 + 0.5 * a.ap; a.ap = 0; } // AP-fuelled spell
     const h = this.hit(id, a.atk, mult, t, false);
     if (a.cls === 'knight' && h.chain >= STAGGER_CHAIN && applyStatus(this.target, 'stagger')) h.stagger = true;

@@ -1,4 +1,5 @@
 // Pure game logic: no DOM, no Three.js. Everything deterministic from seeds.
+import { blowOf } from './combo';
 
 export const rng = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -329,7 +330,7 @@ export function venomArrow(s: Stage, a: Unit, t: Unit): number | null {
 export function attackPreview(s: Stage, a: Unit, t: Unit) {
   const dh = hAt(s.grid, a) - hAt(s.grid, t), mult = heightMult(s.grid, a, t);
   const joiners = s.units.filter(u => u.team === 'ally' && alive(u) && (u === a || !u.acted) && inRange(s.grid, u, t)).length;
-  return { dmg: damage(a.atk, t.def, mult), mult, dh, rangeBonus: rangeBonus(s.grid, a.cls, a, t), joiners };
+  return { dmg: damage(a.atk, t.def, mult * blowOf(a.id)), mult, dh, rangeBonus: rangeBonus(s.grid, a.cls, a, t), joiners };
 }
 
 /** Destiny Plume: once per stage, non-hero ally. Boost, full party heal, fills quota, cures/blocks statuses; the ally dies when the battle ends. */

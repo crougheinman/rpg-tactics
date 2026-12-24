@@ -63,11 +63,24 @@ describe('battle phase', () => {
     return { target, sword, archer, mage, priest, bp: new BattlePhase(arena(target, sword, archer, mage, priest), target, sword) };
   };
 
-  it('in-range units join with class pips, out-of-range and spent units are greyed', () => {
+  it('in-range units without a combo join with class pips, out-of-range and spent units are greyed', () => {
     const { bp, mage, priest } = setup();
     expect(bp.pips).toEqual({ w: CLASSES.swordsman.pips, a: CLASSES.archer.pips, m: 0, p: 0 });
     expect(bp.press(mage.id, 0.1)).toBeNull();
     expect(bp.press(priest.id, 0.1)).toBeNull();
+  });
+
+  it('a character with a combo has one press per move, whatever its class, and its hits are its share of a full blow', () => {
+    const target = makeUnit('t', 'T', 'brute', 'enemy', 3, 3), band = newCampaign().roster.map((r, i) => makeUnit(r.id, r.name, r.cls, 'ally', [3, 3, 2, 4][i], [4, 2, 3, 3][i], 0, !!r.hero));
+    target.hp = 500;
+    const bp = new BattlePhase(arena(target, ...band), target, band[0]);
+    expect(bp.pips).toEqual({ wylfred: 4, ylva: 3, orm: CLASSES.mage.pips, hild: CLASSES.priest.pips });
+    const hits = [0, 0.8, 1.6, 2.4, 3.2].map(t => bp.press('wylfred', t));
+    expect(hits.map(h => h?.dmg ?? 0)).toEqual([...[1, 2, 3, 4].map(n => damage(band[0].atk, target.def, 0.5 * chainMult(n))), 0]);
+    expect([bp.pips.wylfred, bp.gauge]).toEqual([0, 4 * GAUGE_PER_HIT]);
+    expect(bp.press('ylva', 3.2)!.dmg).toBe(damage(band[1].atk, target.def, chainMult(5)));
+    const s = { ...createStage(newCampaign(), 0), grid: flat(), units: [target, ...band] };
+    expect(attackPreview(s, band[0], target).dmg).toBe(hits[0]!.dmg); // the tooltip promises what the first hit deals
   });
 
   it('pips are consumed and exhaust', () => {

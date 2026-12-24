@@ -5,7 +5,7 @@
 import { ClassId, hashStr, rng } from '../core/game';
 import { DARK, INK, Ix, MASTER, MASTER_RGB, RGB, SKIN_F, WHITE, blit, cleanup, despeckle, flipX, hexRgb, limitPalette, nearest, outline, ramp, remap } from './pixel';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, CX, EIN, EIO, ELIN, EOUT, FH, FOOT_X, FRAMES, FW, IDLE, Key, Pt, frames30, smooth, track } from './keys';
-import { COMBO_MOVE, FOE_CLOTH, PAINTED_SPECS, foeCloth, paintedCombo, paintedFrames, staticFrames } from './painted';
+import { COMBO_MOVE, ComboMove, FOE_CLOTH, PAINTED_SPECS, foeCloth, paintedCombo, paintedFrames, staticFrames } from './painted';
 
 export * from './keys';
 
@@ -801,15 +801,14 @@ export function propPixels(kind: PropKind, seed: number, stage: number): Ix {
 }
 
 const props = new Map<string, HTMLCanvasElement>();
-/** An ally's combo: `canvas` = one row of ANIM_LEN frames per move (Wylfred: 4 rows, 960 x 128), same frame grid, anchor and facing as unitSheet. The contact
- * shadow is baked in as there, except where COMBO_MOVE lifts the figure off the ground; `shadow` is that shadow alone (one frame) to lay on the tile meanwhile. */
-export interface ComboSheet { canvas: HTMLCanvasElement; shadow: HTMLCanvasElement; moves: number }
-export { COMBO_MOVE };
+/** An ally's combo: `canvas` = one row per move, as wide as the longest (Wylfred: 4 rows of ANIM_LEN frames, 960 x 128; Ylva: 3; Orm: 1 of 36), same frame grid, anchor and facing as unitSheet. The contact
+ * shadow is baked in as there, except where a move lifts the figure off the ground; `shadow` is that shadow alone (one frame) to lay on the tile meanwhile. `moves`: what the scene adds to each. */
+export interface ComboSheet { canvas: HTMLCanvasElement; shadow: HTMLCanvasElement; moves: ComboMove[] }
 const combos = new Map<string, ComboSheet | undefined>();
 /** Cached; undefined if the painted ally has no combo or its still did not load (then play the plain attack). Await preloadPainted() first; the first call builds it. */
 export function comboSheet(name: string): ComboSheet | undefined {
   if (combos.has(name)) return combos.get(name);
-  const art = stills.get(name), spec = PAINTED_SPECS[name], [, dx, dy] = PAINTED_SPRITES[name] ?? ['', 0, 0], rows = art?.frames && spec ? paintedCombo(art.img, spec, dx, dy) : [];
+  const art = stills.get(name), spec = PAINTED_SPECS[name], moves = COMBO_MOVE[name], [, dx, dy] = PAINTED_SPRITES[name] ?? ['', 0, 0], rows = art?.frames && spec && moves ? paintedCombo(art.img, spec, dx, dy) : [];
   const paint = (w: number, h: number, draw: (d: ImageData) => void) => {
     const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), d = new ImageData(w, h);
     draw(d);
@@ -823,8 +822,8 @@ export function comboSheet(name: string): ComboSheet | undefined {
     }
   };
   const sheet = rows.length ? {
-    moves: rows.length,
-    canvas: paint(FW * ANIM_LEN, FH * rows.length, d => rows.forEach((fs, r) => fs.forEach((f, i) => { blit(f, art!.pal, d.data, d.width, i * FW, r * FH); if (!COMBO_MOVE[r].lift[i]) shade(d, i * FW, r * FH); }))),
+    moves,
+    canvas: paint(FW * Math.max(...rows.map(r => r.length)), FH * rows.length, d => rows.forEach((fs, r) => fs.forEach((f, i) => { blit(f, art!.pal, d.data, d.width, i * FW, r * FH); if (!moves[r].lift[i]) shade(d, i * FW, r * FH); }))),
     shadow: paint(FW, FH, d => shade(d, 0, 0)),
   } : undefined;
   combos.set(name, sheet);
