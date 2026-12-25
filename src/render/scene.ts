@@ -3,7 +3,7 @@
 // by an integer factor with nearest-neighbour, so sprites, tile textures and edges share one pixel grid.
 import * as THREE from 'three';
 import { ALLY_SPAWN, ENEMY_SPAWN, Grid, Unit, alive, hashStr, neighbours, pathDist, pickNearest, rng, statusTags } from '../core/game';
-import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, Anim, FH, FOOT_X, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, comboSheet, propSprite, unitSheet } from './art';
+import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, Anim, FH, FOOT_X, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, comboSheet, propPixels, propSprite, unitSheet } from './art';
 import { Dot, INKS, RELEASE, arrowAt, dustAt as wingDust, wingAt } from './arrow';
 import { BLOOD, BRIGHT, DARK_BLOOD, bleed, dropAt, poolAt, redSheet } from './blood';
 import { CALM, END as CRUSHED, FREEZE, HOLD, IMPACT, ORB, Rect, SHARDS, SWING, WISPS, crushAt, glowAt, shardAt, slashAt, soulAt, soulGlyphs, wispAt } from './crush';
@@ -14,6 +14,7 @@ import type { ComboMove } from './painted';
 import { END as MEND_END, INKS as MEND_INKS, LAND as MENDED, circleAt as mendCircle, lightAt, motesAt } from './mend';
 import { END as SPELL_END, HITS, IMPACTS, INKS as SPELL_INKS, ORBS, RELEASES, burstAt, circleAt, flightAt, floatAt, orbAt, smokeAt } from './spell';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
+import { CEIL, CLOUD_H, CLOUD_W, Cell, FACES, FACE_H, FACE_W, FLOOR, HORIZON, LIP_H, MIST, Place, RING, Surround, backdrop, clouds, faces, hazeOf, landTop, mistAt, mistSea, surround } from './surround';
 import { ZOOM_MAX, nearestWithin, panLimit, viewScale, zoomPan } from './fit';
 
 const STEP = 0.5; // world height per terrain level
@@ -55,6 +56,15 @@ const pixelTex = (c: HTMLCanvasElement) => {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 };
+const ixTex = (im: Ix) => { // no canvas: a data texture, flipped so that v runs up as in pixelTex
+  const d = new Uint8ClampedArray(im.w * im.h * 4), flip = new Int16Array(im.px.length);
+  for (let y = 0; y < im.h; y++) flip.set(im.px.subarray(y * im.w, (y + 1) * im.w), (im.h - 1 - y) * im.w);
+  blit({ ...im, px: flip }, MASTER_RGB, d, im.w);
+  const t = new THREE.DataTexture(d, im.w, im.h); // nearest-filtered by default
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+};
 /** Pack equally sized indexed images into a cols-wide atlas texture. */
 function atlas(imgs: Ix[], cols: number) {
   const { w, h } = imgs[0], c = document.createElement('canvas');
@@ -94,6 +104,31 @@ function haloSprite(sheet: Sheet) {
   s.scale.set((FW + 2 * GLOW_PAD) * PX, (FH + 2 * GLOW_PAD) * PX, 1);
   s.userData.own = tex;
   return s;
+}
+
+/** A scenery material: the vertex attribute haze = (how far the land has dissolved 0..1, brightness). Both, and the sinking of everything into the mist below y = -1, go in stippled steps on the
+ *  texture's own pixels: first the haze's colour, then holes that show the painted backdrop, so the land has no edge. corner (billboards only): offset from the foot in the screen plane. */
+function hazy<M extends THREE.MeshToonMaterial | THREE.MeshBasicMaterial>(mat: M, place: Place, mode: 'land' | 'board' | 'mist' = 'land'): M {
+  const mist = mistAt(place), [r, g, b] = MASTER_RGB[hazeOf(place)].map(v => (v / 255).toFixed(4));
+  mat.customProgramCacheKey = () => `haze${mode}${place}`;
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('void main() {', `attribute vec2 haze; attribute vec2 corner; varying vec2 vHaze; varying vec3 vAt;\nvoid main() { vHaze = haze; vAt = position;`)
+      .replace('#include <project_vertex>', `#include <project_vertex>${mode === 'board' ? '\nmvPosition.xyz += vec3(corner, 0.3); vAt.y += corner.y; gl_Position = projectionMatrix * mvPosition;' : ''}`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', `varying vec2 vHaze; varying vec3 vAt;
+        const int B4[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+        void main() {
+          ivec2 tx = ivec2(${mode === 'mist' ? 'gl_FragCoord.xy' : 'floor(vMapUv * vec2(textureSize(map, 0)))'}) & 3;
+          float dith = (float(B4[tx.y * 4 + tx.x]) + 0.5) / 16.0;
+          ${mode === 'mist' ? `float r = length(vAt.xz); if (dith < max((r - ${mist.from.toFixed(1)}) / ${(mist.to - mist.from).toFixed(1)}, (${(mist.gap + 3.5).toFixed(1)} - r) / 3.5)) discard;` : `float gone = max(vHaze.x, clamp((-0.6 - vAt.y) / 6.0, 0.0, 1.0));
+          if (dith < (gone - 0.45) / 0.55) discard;`}`)
+      .replace('#include <fog_fragment>', '#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, min(0.6, smoothstep(fogNear, fogFar, vFogDepth)));\n#endif') // the far side of the ring stays land, not a flat shape
+      .replace('#include <dithering_fragment>', mode === 'mist' ? '' : `
+          gl_FragColor.rgb *= vHaze.y;
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(${r}, ${g}, ${b}), min(1.0, floor(gone * 1.7 * 5.0 + dith) / 5.0));`);
+  };
+  return mat;
 }
 
 type Quads = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -176,6 +211,10 @@ export class View {
   private drop = 0; // buffer pixels the picture is lowered by while the dialogue box would cover Gondul
   /** Height in CSS px that the dialogue box covers at the top of the screen now (0 = none); set by main. */
   covered = () => 0;
+  private around: Surround | null = null; // the scenery round the grid (surround.ts): decoration, never in `tiles`, so never picked
+  private land: Place = 0;
+  private drift: { tex: THREE.Texture; every: number }[] = []; // clouds and mist: one texel every so many steps
+  private sky: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; // the clouds in front of the painted backdrop; rides on the camera
   private motes!: THREE.Points;
   private moteFall = 0.35;
   private grid!: Grid;
@@ -226,6 +265,9 @@ export class View {
       this.scene.add(m);
       return m;
     });
+    this.sky = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ alphaTest: 0.5, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+    this.sky.renderOrder = -10; this.sky.frustumCulled = false; this.sky.visible = false; // drawn first, over the backdrop and under the whole world
+    this.scene.add(this.sky);
     this.spellQuads.renderOrder = 4; // over the marked tiles, under a Soul Crush's dark
     // window resize covers rotation and most URL-bar changes; the visual viewport catches the rest on mobile browsers
     addEventListener('resize', () => this.resize());
@@ -255,8 +297,22 @@ export class View {
     Object.assign(this.renderer.domElement.style, { width: `${(bw * n) / dpr}px`, height: `${(bh * n) / dpr}px` });
     Object.assign(this.camera, { left: (-bw * PX) / 2, right: (bw * PX) / 2, top: (bh * PX) / 2, bottom: (-bh * PX) / 2 });
     this.camera.updateProjectionMatrix();
+    this.paintSky();
     if (this.motes) (this.motes.material as THREE.PointsMaterial).size = 2 / this.renderer.getPixelRatio();
     queueMicrotask(() => this.onViewChange?.());
+  }
+
+  /** The painted distance, exactly as large as the buffer; it belongs to the screen and stays put when the view turns, pans or shakes. */
+  private paintSky() {
+    if (!this.grid) return;
+    const w = this.camera.right * 2 / PX, h = this.camera.top * 2 / PX, old = this.scene.background;
+    this.scene.background = ixTex(backdrop(this.land, Math.round(w), Math.round(h)));
+    if (old instanceof THREE.Texture) old.dispose();
+    const map = this.sky.material.map!;
+    map.repeat.x = Math.round(w) / CLOUD_W;
+    this.sky.geometry.dispose();
+    this.sky.geometry = new THREE.PlaneGeometry(w * PX, CLOUD_H * PX).translate(((Math.round(w) & 1) * PX) / 2, (Math.round(h * (0.5 - HORIZON)) - 4) * PX, -1);
+    this.sky.visible = true;
   }
 
   /** Touch drag: slide the camera in the screen plane, a few tiles at most each way. */
@@ -288,7 +344,75 @@ export class View {
   }
   private tilePos(i: number) { return this.pos(i % this.grid.w, Math.floor(i / this.grid.w)); }
 
-  build(grid: Grid, units: Unit[], seed: number, stage = 0) {
+  /** The scenery ring: columns merged into one mesh (tops, faces with their overhanging lips), trees and stones into a second (billboards turned by the shader), a sheet of mist below. Four draw calls. */
+  private landscape(seed: number, place: Place) {
+    const { grid, world } = this, ring = this.around = surround(grid, seed, place), { cells, at } = ring;
+    const level = (x: number, y: number) => (x >= 0 && y >= 0 && x < grid.w && y < grid.h ? grid.height[y * grid.w + x] : at(x, y)?.h ?? FLOOR);
+    const pos: number[] = [], nor: number[] = [], uv: number[] = [], haze: number[] = [], corner: number[] = [], index: number[][] = [[], []];
+    const quad = (m: number, p: number[][], n: number[], t: number[], hz: number[]) => { // corners tl, tr, bl, br; t: u0, v0 (top), u1, v1 (bottom)
+      const o = pos.length / 3;
+      for (const [i, c] of p.entries()) { pos.push(...c); nor.push(...n); uv.push(i & 1 ? t[2] : t[0], i > 1 ? t[3] : t[1]); haze.push(...hz); }
+      index[m].push(o, o + 2, o + 1, o + 1, o + 2, o + 3);
+    };
+    const mesh = (mats: THREE.Material[]) => {
+      const geo = new THREE.BufferGeometry(), attr = (a: number[], k: number) => new THREE.BufferAttribute(new Float32Array(a), k);
+      geo.setAttribute('position', attr(pos, 3)).setAttribute('normal', attr(nor, 3)).setAttribute('uv', attr(uv, 2)).setAttribute('haze', attr(haze, 2));
+      if (corner.length) geo.setAttribute('corner', attr(corner, 2));
+      geo.setIndex(index.flat());
+      mats.forEach((_, i) => geo.addGroup(i ? index[0].length : 0, index[i].length, i));
+      const m = new THREE.Mesh(geo, mats);
+      m.frustumCulled = false;
+      world.add(m);
+      for (const a of [pos, nor, uv, haze, corner, ...index]) a.length = 0;
+    };
+    const dim = (d: number) => 0.74 - 0.34 * Math.min(1, d / RING); // darker than the playable ground, more so toward the screen's edge
+    const N4 = [[-1, 0], [0, -1], [1, 0], [0, 1]], cols = Math.ceil(Math.sqrt(cells.length)), rows = Math.ceil(cells.length / cols), tops = cells.map(c => {
+      const hs = N4.map(([a, b]) => level(c.x + a, c.y + b) - c.h);
+      return landTop(place, c, seed, hs.map(v => v > 0), hs.map(v => v < 0));
+    });
+    const side = faces(place, seed), W = side.w, H = side.h;
+    cells.forEach((c: Cell, i) => {
+      const x = c.x - grid.w / 2, z = c.y - grid.h / 2, y = (c.h + 1) * STEP, hz = [c.fade, dim(c.d)], cx = i % cols, cy = Math.floor(i / cols);
+      quad(0, [[x, y, z], [x + 1, y, z], [x, y, z + 1], [x + 1, y, z + 1]], [0, 1, 0], [cx / cols, 1 - cy / rows, (cx + 1) / cols, 1 - (cy + 1) / rows], hz);
+      N4.forEach(([a, b], e) => {
+        const to = level(c.x + a, c.y + b);
+        if (to >= c.h || (place === 1 && to === FLOOR)) return; // (the fen has no cliffs: its water just ends in the mist)
+        const m = Math.max(0, FACES.indexOf(c.kind)), low = (to + 1) * STEP, o = 0.006, k = a ? c.y : c.x, u0 = (m * FACE_W + (((k % 4) + 4) % 4) * TILE) / W, u1 = u0 + TILE / W, V = (yy: number) => 1 - ((CEIL + 1) * STEP - yy) * TILE / H;
+        const px = a > 0 ? x + 1 : x, pz = b > 0 ? z + 1 : z, L = e === 0 ? [px, z] : e === 1 ? [x + 1, pz] : e === 2 ? [px, z + 1] : [x, pz], R = e === 0 ? [px, z + 1] : e === 1 ? [x, pz] : e === 2 ? [px, z] : [x + 1, pz];
+        const face = (d: number, y1: number, y0: number, t: number[]) => quad(1, [[L[0] + a * d, y1, L[1] + b * d], [R[0] + a * d, y1, R[1] + b * d], [L[0] + a * d, y0, L[1] + b * d], [R[0] + a * d, y0, R[1] + b * d]], [a, 0, b], t, hz);
+        face(0, y, low, [u0, V(y), u1, V(low)]);
+        const lip = Math.min(LIP_H, (y - low) * TILE);
+        if (c.kind !== 'low') face(o, y, y - lip / TILE, [u0, 1 - FACE_H / H, u1, 1 - (FACE_H + lip) / H]);
+      });
+    });
+    const toon = (map: THREE.Texture) => hazy(new THREE.MeshToonMaterial({ map, gradientMap: this.toonRamp, alphaTest: 0.5 }), place);
+    mesh([toon(atlas(tops, cols)), toon(ixTex(side))]);
+    // trees, stones, wrecks: every distinct picture once in one strip
+    const art = new Map<string, { im: Ix; u: number }>();
+    let w = 0, h = 1;
+    for (const p of ring.props) if (!art.has(p.kind + p.seed)) { const im = propPixels(p.kind, p.seed * 7 + 1, place); art.set(p.kind + p.seed, { im, u: w }); w += im.w; h = Math.max(h, im.h); }
+    if (w) {
+      const strip: Ix = { w, h, px: new Int16Array(w * h).fill(-1) };
+      for (const { im, u } of art.values()) for (let y = 0; y < im.h; y++) strip.px.set(im.px.subarray(y * im.w, (y + 1) * im.w), y * w + u);
+      for (const p of ring.props) {
+        const { im, u } = art.get(p.kind + p.seed)!, foot = [p.x + 0.5 - grid.w / 2, (p.h + 1) * STEP, p.y + 0.5 - grid.h / 2], l = (-im.w / 2) * PX, t = (im.h - 2) * PX;
+        quad(0, [foot, foot, foot, foot], [0, 1, 0], [u / w, 1, (u + im.w) / w, 1 - im.h / h], [p.fade, dim(p.d) * 0.95]);
+        corner.push(l, t, -l, t, l, -2 * PX, -l, -2 * PX);
+      }
+      mesh([hazy(new THREE.MeshBasicMaterial({ map: ixTex(strip), alphaTest: 0.5 }), place, 'board')]);
+    }
+    const sea = ixTex(mistSea(place)), size = 4 * MIST / TILE, puff = ixTex(clouds(place));
+    sea.wrapS = sea.wrapT = puff.wrapS = THREE.RepeatWrapping;
+    sea.repeat.set(4, 4);
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2).translate(0, mistAt(place).y, 0), hazy(new THREE.MeshBasicMaterial({ map: sea, alphaTest: 0.5, fog: false }), place, 'mist'));
+    world.add(plane);
+    this.sky.material.map?.dispose();
+    this.sky.material.map = puff; this.sky.material.needsUpdate = true;
+    this.drift = [{ tex: puff, every: 5 }, { tex: sea, every: 9 }];
+  }
+
+  /** place: the land around the grid, by default the stage's own (the training yard has its own land but stage 1's tiles). */
+  build(grid: Grid, units: Unit[], seed: number, stage = 0, place = stage as Place) {
     this.endCine();
     this.blows = []; this.shots = []; this.spells = [];
     for (const e of this.sprites.values()) if (e.combo) for (const t of [e.tex, e.combo.tex, e.combo.glow, e.halo?.userData.own as THREE.Texture | undefined]) t?.dispose(); // the sheets its sprite and halo do not wear now are not in the world
@@ -302,6 +426,9 @@ export class View {
     this.sprites.clear();
     this.tiles = []; this.overlays = []; this.props = [];
     this.grid = grid;
+    this.land = place;
+    this.landscape(seed, place);
+    this.paintSky();
     this.pan.set(0, 0);
     if (this.zoom !== 1) { this.zoom = 1; this.resize(); }
     const r = rng(seed), outline = new THREE.MeshBasicMaterial({ color: 0x120c08, side: THREE.BackSide });
@@ -346,7 +473,6 @@ export class View {
     const pts = new Float32Array(600);
     for (let i = 0; i < pts.length; i++) pts[i] = (r() - 0.5) * (i % 3 === 1 ? 12 : 16) + (i % 3 === 1 ? 6 : 0);
     const env = ENV[stage] ?? ENV[0];
-    (this.scene.background as THREE.Color).setHex(env.fog);
     (this.scene.fog as THREE.Fog).color.setHex(env.fog);
     this.hemi.color.setHex(env.sky); this.hemi.groundColor.setHex(env.ground); this.sun.color.setHex(env.sun);
     this.moteFall = env.fall;
@@ -508,7 +634,7 @@ export class View {
     const depth = (tile: number) => this.tilePos(tile).sub(this.camera.position).dot(dir);
     const cands: { tile: number; depth: number }[] = [];
     const ht = this.raycaster.intersectObjects(this.tiles, false)[0];
-    if (ht) cands.push({ tile: ht.object.userData.tile as number, depth: depth(ht.object.userData.tile) });
+    if (ht && !this.buried(ht.point, dir)) cands.push({ tile: ht.object.userData.tile as number, depth: depth(ht.object.userData.tile) });
     const live = [...this.sprites.values()].filter(e => alive(e.unit));
     for (const h of this.raycaster.intersectObjects(live.map(e => e.s), false)) {
       const e = live.find(e => e.s === h.object)!, tile = e.unit.y * this.grid.w + e.unit.x;
@@ -522,6 +648,15 @@ export class View {
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
     const bodies = live.map(e => ({ tile: e.unit.y * this.grid.w + e.unit.x, ...this.toScreen(e.s.position.clone().addScaledVector(up, 13 * PX)) }));
     return nearestWithin(cx, cy, bodies, Math.min(24, Math.max(16, 16 * this.cssPerPx))) ?? t;
+  }
+
+  /** Is this point of a playable column hidden by the scenery (its buried side, say)? Walks back toward the camera over the scenery's heights. */
+  private buried(p: THREE.Vector3, dir: THREE.Vector3) {
+    for (let t = 0.02; t < 1.8 * RING; t += 0.1) {
+      const c = this.around?.at(Math.floor(p.x - dir.x * t + this.grid.w / 2), Math.floor(p.z - dir.z * t + this.grid.h / 2));
+      if (c && p.y - dir.y * t < (c.h + 1) * STEP) return true;
+    }
+    return false;
   }
 
   /** A quarter turn over 30 steps (1 s), eased; pressing again mid-turn continues from where the camera is. */
@@ -920,7 +1055,7 @@ export class View {
     this.camera.position.set(Math.sin(this.yaw) * 20 + this.shakeX, 16 + this.shakeY, Math.cos(this.yaw) * 20);
     this.camera.lookAt(0, 1, 0);
     this.camera.translateX(this.pan.x + this.quakeX * PX).translateY(this.pan.y + (this.quakeY + this.drop) * PX);
-    for (const o of [this.cine?.fx, this.spellQuads, ...this.shotQuads]) if (o) { o.position.copy(this.camera.position); o.quaternion.copy(this.camera.quaternion); }
+    for (const o of [this.cine?.fx, this.sky, this.spellQuads, ...this.shotQuads]) if (o) { o.position.copy(this.camera.position); o.quaternion.copy(this.camera.quaternion); }
   }
 
   /** Called every display frame: runs the 30 fps simulation steps that are due, then draws. */
@@ -1062,6 +1197,7 @@ export class View {
       const box = this.covered(), over = box ? this.toView(s.position).y + G_TOP + 2 - (this.camera.top / PX - box / this.cssPerPx) : -this.drop; // her helm and wings above the box's lower edge
       this.drop = Math.max(0, this.drop + Math.max(-3, Math.min(3, Math.ceil(over)))); // slides there in whole pixels
     }
+    if (!hold) for (const { tex, every } of this.drift) if (this.frame % every === 0) tex.offset.x = (tex.offset.x + 1 / (tex.image as { width: number }).width) % 1;
     if (this.motes && !hold) {
       const a = this.motes.geometry.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < a.count; i++) {

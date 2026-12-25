@@ -752,16 +752,18 @@ export function unitSheet(cls: ClassId, seed: number, team: Team, name = ''): Sh
 
 // ---------- props (same painter, master colours) ----------
 
-export type PropKind = 'tree' | 'beam' | 'reeds' | 'runestone' | 'banner';
+export type PropKind = 'tree' | 'beam' | 'reeds' | 'runestone' | 'banner' | 'pine' | 'gallows' | 'gable' | 'column' | 'boulder' | 'stump' | 'stake'; // from pine on: only in the land around the grid (surround.ts)
 export const STAGE_PROPS: PropKind[][] = [['tree', 'beam'], ['tree', 'reeds'], ['runestone', 'banner']];
-const PROP_SIZE: Record<PropKind, [number, number]> = { tree: [26, 40], beam: [24, 24], reeds: [14, 16], runestone: [14, 22], banner: [16, 36] };
+const PROP_SIZE: Record<PropKind, [number, number]> = { tree: [26, 40], beam: [24, 24], reeds: [14, 16], runestone: [14, 22], banner: [16, 36],
+  pine: [30, 56], gallows: [30, 44], gable: [40, 46], column: [16, 46], boulder: [24, 18], stump: [16, 14], stake: [8, 20] };
 
 /** Pure: an indexed prop image (master indices). Its bottom-centre pixel row, 2 px up, is where it stands. */
 export function propPixels(kind: PropKind, seed: number, stage: number): Ix {
   const [w, h] = PROP_SIZE[kind], r = rng(seed), j = (a: number) => (r() - 0.5) * a, g = h - 3, mx = w / 2;
   // slots reused as prop materials: 1 bark/stone/pole, 2 ember (shiny), 3 cloth/rope/reed, 4 stone (shiny), 5 frost, 6 rune/gold, 7 pole (shiny)
   const ramps: Ramp[] = [[INK, INK, INK], rampFor(stage === 0 ? '#3a2820' : '#463b44'), [34, 33, 33], kind === 'reeds' ? [32, 31, 30] : kind === 'banner' ? rampFor('#5c4078') : rampFor('#b88c58'),
-    rampFor('#66748a'), [7, 6, 5], kind === 'banner' ? rampFor('#e6c46a') : [35, 35, 35], rampFor('#3c4658'), rampFor('#5e402c'), [31, 30, 29]];
+    rampFor('#66748a'), [7, 6, 5], kind === 'banner' ? rampFor('#e6c46a') : [35, 35, 35], rampFor('#3c4658'), rampFor(stage === 0 ? '#3a2820' : '#5e402c'), [31, 30, 29]];
+  if (kind === 'boulder' && stage !== 2) ramps[4] = [4, 3, 2]; // warm stone
   begin(w, h);
   if (kind === 'tree') {
     const lean = j(3);
@@ -791,6 +793,40 @@ export function propPixels(kind: PropKind, seed: number, stage: number): Ix {
     part(() => poly([[1, g + 1], [1, g - 9], [3, g - 16], [8, g - 18], [12, g - 13], [13, g - 4], [13, g + 1]], 4));
     part(() => { seg([3, g - 15], [8, g - 17], 5, 1); seg([8, g - 17], [11, g - 13], 5, 2); put(4, g - 16, 5, 0); });
     part(() => { seg([6, g - 13], [6, g - 2], 6); seg([6, g - 12], [9, g - 9], 6); seg([6, g - 8], [9, g - 5], 6); }, false);
+  } else if (kind === 'pine') { // tiers of drooping boughs, lit from the left; snow on them in the cold hall
+    const tiers = 6, top = 3 + Math.floor(r() * 7), leaf = 9;
+    part(() => poly([[mx - 1, g + 1], [mx - 1, g - 9], [mx + 2, g - 9], [mx + 2, g + 1]], 8));
+    for (let i = tiers - 1; i >= 0; i--) part(() => {
+      const y = top + ((g - 6 - top) * (i + 1)) / tiers, half = 2.5 + (i + 1) * 1.7 + j(1.2), up = (g - top) / tiers + 4;
+      for (let x = -Math.round(half); x <= half; x++) {
+        const t = Math.abs(x) / half, y0 = y - up * (1 - t), y1 = y + 1 - (r() < 0.4 ? 1 : 0) + (Math.abs(x) % 3 === 0 ? 1 : 0);
+        for (let Y = Math.round(y0); Y <= y1; Y++) put(mx + x, Y, leaf, x > half * 0.25 || Y > y - 1 ? 2 : x < -half * 0.3 && Y < y0 + 2 ? 0 : 1);
+      }
+    });
+  } else if (kind === 'gallows') {
+    part(() => { poly([[6, g + 1], [6, 5], [9, 5], [9, g + 1]], 1); poly([[4, 4], [26, 4], [26, 7], [4, 7]], 1); thick([9, 13], [15, 7], 1, true); thick([4, g + 1], [7, g - 5], 1, true); });
+    part(() => { const x = 22, n = 12 + Math.floor(r() * 4); seg([x, 7], [x, n], 3); for (const [dx, dy] of [[-1, 1], [1, 1], [-1, 2], [1, 2], [0, 3]]) put(x + dx, n + dy, 3, dy > 2 ? 2 : 1); });
+  } else if (kind === 'gable') {
+    part(() => { thick([4, g], [mx, 6], 1, true); thick([w - 5, g], [mx, 6], 1); poly([[mx - 1, g + 1], [mx - 1, 8], [mx + 2, 8], [mx + 2, g + 1]], 1); thick([9, g - 13], [w - 12, g - 13], 1); });
+    part(() => { for (let i = 0; i < 5; i++) put(6 + Math.floor(r() * (w - 12)), g - Math.floor(r() * 12), 2, i % 2 ? 2 : 0); }, true);
+  } else if (kind === 'column') { // a fluted column, broken off at a slant
+    const cut = 4 + Math.floor(r() * 22);
+    part(() => { poly([[3, g + 1], [3, cut + 3], [6, cut], [10, cut + 5], [13, cut + 2], [13, g + 1]], 4); });
+    part(() => { for (const x of [6, 9]) seg([x, cut + 5], [x, g - 3], 4, 2); seg([4, cut + 4], [4, g - 3], 4, 0); });
+    part(() => { poly([[1, g + 1], [1, g - 2], [15, g - 2], [15, g + 1]], 4); seg([3, cut + 2], [6, cut], 5, 0); seg([2, g - 2], [10, g - 2], 5, 1); });
+  } else if (kind === 'boulder') {
+    const a = 6 + Math.floor(r() * 6), m = 4;
+    part(() => poly([[2, g + 1], [3, g - 5], [7, g - a], [13, g - a - 2], [19, g - 5], [21, g + 1]], m));
+    part(() => { seg([4, g - 5], [7, g - a + 1], m, 0); seg([7, g - a + 1], [12, g - a - 1], m, 0); seg([12, g - a], [14, g - 3], m, 2); });
+    if (stage === 1 || stage === 3) part(() => { for (let x = 6; x < 15; x++) for (let y = 0; y < 1 + r() * 3; y++) put(x, g - a - 1 + y + (x < 9 ? 1 : 0), 9, y ? 2 : 1); });
+    if (stage === 2) part(() => { for (let x = 6; x < 17; x++) put(x, g - a - 1 + (x > 13 ? x - 13 : x < 9 ? 1 : 0), 5, 0); });
+  } else if (kind === 'stump') {
+    part(() => { poly([[4, g + 1], [5, g - 5], [6, g - 7], [8, g - 5], [10, g - 8], [11, g - 4], [12, g + 1]], 1); seg([2, g + 1], [5, g - 1], 1, 2); seg([14, g + 1], [11, g - 1], 1, 2); });
+    if (stage === 0) part(() => { put(8, g - 3, 2, 0); put(9, g - 2, 2, 2); }, true);
+  } else if (kind === 'stake') {
+    if (stage === 0) { const x = 3 + Math.round(j(3)), t = 6 + Math.floor(r() * 9); part(() => { thick([3, g + 1], [x, g - t], 1); put(x, g - t - 1, 1); }); } // a charred fence post
+    else part(() => poly([[2, g + 1], [2, g - 12 - Math.floor(r() * 3)], [4, g - 15], [6, g - 12], [6, g + 1]], 8));
+    if (stage === 1) part(() => { seg([2, g - 8], [5, g - 8], 3); seg([2, g - 7], [5, g - 7], 3, 2); }); // a mooring rope
   } else {
     part(() => { seg([2, g + 1], [2, 1], 7); seg([2, 2], [13, 2], 7, 2); });
     part(() => poly([[3, 3], [13, 3], [13, 20], [11, 23], [9, 19], [7, 24], [5, 20], [3, 22]], 3));

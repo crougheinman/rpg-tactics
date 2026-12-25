@@ -14,7 +14,7 @@ export const STAGE_LOOK: StageLook[] = [
 ];
 
 /** Dithered ramp lookup: v in [0, 1] picks a ramp step, with Bayer noise blurring the step edges into pixel stipple. */
-const step = (ramp: number[], v: number, x: number, y: number) =>
+export const step = (ramp: number[], v: number, x: number, y: number) =>
   ramp[Math.max(0, Math.min(ramp.length - 1, Math.floor(v * ramp.length + (BAYER4[(y & 3) * 4 + (x & 3)] - 7.5) / 26)))];
 
 const RUNES = [ // 5x5 glyphs (Elder Futhark-ish): fehu, algiz, tiwaz, ingwaz

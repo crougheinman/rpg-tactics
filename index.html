@@ -74,7 +74,7 @@
   #hud #btnEnd:active:not(:disabled) { box-shadow: inset 3px 3px 0 #7c5717, inset -3px -3px 0 #f0d080; }
   #log { left: 16px; bottom: 166px; width: 264px; max-height: 76px; overflow: hidden; padding: 0 8px; border: solid transparent; border-width: 4px 0; font-size: 12px; line-height: 17px; color: #b9a988; background: rgba(14, 9, 6, .7); pointer-events: none; }
   #log > :first-child { color: var(--ink); } #log:empty { display: none; }
-  #help { right: 16px; bottom: 92px; font-size: 12px; color: var(--dim); text-align: right; pointer-events: none; }
+  #help { right: 16px; bottom: 92px; font-size: 12px; color: var(--dim); text-align: right; pointer-events: none; padding: 5px 8px; background: rgba(14, 9, 6, .7); }
   #tools { display: none; }
   #tip { left: 0; top: 0; width: 230px; pointer-events: none; font-size: 12px; z-index: 4; }
   #tip .pv { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); color: var(--ink); }
@@ -203,7 +203,7 @@
     #hud :is(#tools, #sheet, #btnEnd, #actions) { pointer-events: auto; }
     #top { grid-area: top; justify-self: center; width: min(100%, 640px); }
     #log { grid-area: log; place-self: start; max-width: 330px; max-height: 80px; font-size: 13px; line-height: 18px; }
-    #help { grid-area: tools; align-self: start; }
+    #help { grid-area: tools; align-self: start; background: none; color: #ece2cc; text-shadow: 1px 1px 0 #0e0906, -1px 0 0 #0e0906, 0 -1px 0 #0e0906, 0 2px 0 #0e0906; }
     #coach { grid-area: log; place-self: start; max-width: 560px; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
     #coach .row { display: contents; } #coach .n { align-self: end; } #coach .row > span { grid-area: 1 / 2 / 3 / 3; align-self: start; display: grid; width: 66px; }
     body:has(#coach:not([hidden])) #log { display: none; }

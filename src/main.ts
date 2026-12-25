@@ -12,6 +12,7 @@ import { IMPACT_MS, Mark, View } from './render/scene';
 import { COUNT, CALM, END, FREEZE, HOLD, IMPACT, LIFT, countUp, shares } from './render/crush';
 import { ZOOM_MAX, pinchStep } from './render/fit';
 import { split } from './render/spell';
+import { YARD } from './render/surround';
 import { cord, splash } from './ui/title';
 import * as UI from './ui/ui';
 
@@ -506,7 +507,7 @@ async function training() {
     attacks = new Attacks();
     train = new Training(s);
     sel = null; aim = null; hovered = null; mode = 'busy';
-    view.build(s.grid, s.units, G.TRAINING_SEED, 0);
+    view.build(s.grid, s.units, G.TRAINING_SEED, 0, YARD);
     setMood(0);
     UI.$('hud').hidden = false;
     UI.$('log').innerHTML = '';
@@ -563,7 +564,7 @@ function backdrop(on: boolean) {
   s = undefined!; sel = null; // the yard just trained in is over
   if (!on) return view.home();
   const yard = G.createTraining();
-  view.build(yard.grid, yard.units, G.TRAINING_SEED, 0);
+  view.build(yard.grid, yard.units, G.TRAINING_SEED, 0, YARD);
   view.highlight(new Map(), null);
   view.hover(null);
   UI.$('title').classList.remove('dark');
