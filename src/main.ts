@@ -12,7 +12,7 @@ import { HelWant, preloadHel } from './render/hel';
 import { IMPACT_MS, Mark, View } from './render/scene';
 import { COUNT, CALM, END, FREEZE, HOLD, IMPACT, LIFT, countUp, shares } from './render/crush';
 import { ZOOM_MAX, pinchStep } from './render/fit';
-import { split } from './render/spell';
+import { SPELLS } from './render/casts';
 import { YARD } from './render/surround';
 import { cord, splash } from './ui/title';
 import * as UI from './ui/ui';
@@ -337,13 +337,13 @@ async function battle(leader: G.Unit, target: G.Unit) {
   attacks.unlock();
   visibleDt();
   const render = () => UI.renderBattle(bp, t, attacks, owed);
-  const onHit = (h: Hit, off = { x: 0, y: 0 }, last = true) => { // the blow lands; off: px the number stands away from the target's head; last: the HUD may show what the rules have dealt
+  const onHit = (h: Hit, off = { x: 0, y: 0 }, last = true, shake = 0.18) => { // the blow lands; off: px the number stands away from the target's head; last: the HUD may show what the rules have dealt; shake: seconds
     const p = view.screenOf(target);
     if (h.dmg) UI.float({ x: p.x + off.x, y: p.y + off.y }, `${h.dmg}`);
     if (h.overkill) UI.float({ x: p.x, y: p.y + 26 }, `+${h.overkill} sin`, 'sin');
     if (h.stagger) { UI.float({ x: p.x, y: p.y - 30 }, 'STAGGER', 'sin'); UI.log(`${byId(h.unitId).name}'s chain staggers ${target.name}: it cannot move next phase.`); }
     sfx(h.chain >= 3 ? 'chain' : 'hit', h.chain);
-    view.shake(0.18);
+    view.shake(shake);
     if (last) UI.hud(s, c.plumeUses);
   };
   const press = (id: string) => {
@@ -358,13 +358,13 @@ async function battle(leader: G.Unit, target: G.Unit) {
     const land = (n: number) => { const hp = Math.min(n, owed.hp); owed.hp -= hp; owed.sin -= n - hp; }; // whichever blow lands first takes the hp, though the rules dealt it to an earlier press
     const move = attacks.take(id, t);
     if (!ATTACK[id].hits) return view.combo(id, target.id, move, () => { land(dhp + dsin); onHit(h); render(); });
-    const parts = split(h.dmg), last = parts.length - 1;
-    let left = dhp; // one hit for the rules, shown as four: each orb takes its share of the hp, the last one the rest, and with it come the sin and the chain's stagger
+    const { split, shake } = SPELLS[u.name], parts = split(h.dmg), last = parts.length - 1;
+    let left = dhp; // one hit for the rules, shown as several (Orm's orbs, Svala's crows): each takes its share of the hp, the last one the rest, and with it come the sin and the chain's stagger
     view.cast(id, target.id, i => {
       const hp = i < last ? Math.min(left, parts[i]) : left;
       left -= hp;
       land(i < last ? hp : hp + dsin);
-      onHit({ ...h, dmg: parts[i], ...(i < last && { overkill: 0, stagger: false }), ...(i && { chain: 1 }) }, { x: 30 * (i - 1.5), y: -26 }, i === last); // only the first rings the chain; the numbers side by side, clear of the fire
+      onHit({ ...h, dmg: parts[i], ...(i < last && { overkill: 0, stagger: false }), ...(i && { chain: 1 }) }, { x: 30 * (i - last / 2), y: -26 }, i === last, shake); // only the first rings the chain; the numbers side by side, clear of the fire
       render();
     });
   };

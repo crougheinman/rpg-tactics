@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { SPELLS } from '../render/casts';
 import { COMBO_MOVE, PAINTED_SPECS } from '../render/painted';
 import { ATTACK_IMPACT } from '../render/keys';
-import { CAST, IMPACTS } from '../render/spell';
 import { ATTACK, Attacks, blowOf, gaugeOf, pipsFor } from './combo';
-import { CLASSES, newCampaign } from './game';
+import { CLASSES, chooseFaction, newCampaign } from './game';
+
+/** Everyone who can stand on the player's side. */
+const allies = () => (['a', 'b'] as const).flatMap(f => { const c = newCampaign(); chooseFaction(c, f); return c.roster; });
+const ally = (id: string) => allies().find(r => r.id === id)!;
 
 /** Presses at the given times of one phase; the move each one plays, null = refused. */
 const play = (a: Attacks, id: string, times: number[]) => times.map(t => (a.wait(id, t) ? null : a.take(id, t)));
@@ -31,21 +35,25 @@ describe('attack speed and combo', () => {
     expect(play(a, 'wylfred', [0, 1])).toEqual([1, 2]);
     expect(new Attacks().next('wylfred')).toBe(0);
   });
-  it('Orm has the one press of a mage; the lock is as long as his cast, and all four parts of it land before', () => {
-    expect(ATTACK.orm).toEqual({ lock: 1.2, moves: 1, hits: 4 });
-    expect(pipsFor('orm', 9)).toBe(CLASSES[newCampaign().roster.find(r => r.id === 'orm')!.cls].pips);
-    expect(play(new Attacks(), 'orm', [0, 0.5, 1.19, 1.2])).toEqual([0, null, null, 0]);
-    expect(ATTACK.orm.lock * 30).toBe(CAST);
-    expect(IMPACTS).toHaveLength(ATTACK.orm.hits!);
-    expect(IMPACTS[3] / 30).toBeLessThan(ATTACK.orm.lock);
+  it.each([['orm', 4], ['hild', 1], ['svala', 3]])('%s has the one press of the class, with %i impacts; the lock is as long as the cast, and all of it lands before', (id, hits) => {
+    const { name, cls } = ally(id), { impacts, move } = SPELLS[name];
+    expect(ATTACK[id]).toEqual({ lock: 1.2, moves: 1, hits });
+    expect(pipsFor(id, 9)).toBe(CLASSES[cls].pips);
+    expect([blowOf(id), gaugeOf(id, 20)]).toEqual([1, 20]); // one hit for the rules, whole
+    expect(play(new Attacks(), id, [0, 0.5, 1.19, 1.2])).toEqual([0, null, null, 0]);
+    expect(COMBO_MOVE[name][move].lift).toHaveLength(ATTACK[id].lock * 30);
+    expect(impacts).toHaveLength(hits);
+    expect(impacts.at(-1)! / 30).toBeLessThan(ATTACK[id].lock);
   });
   it('never locks a character without an entry, and gives it the one attack', () => {
-    expect(play(new Attacks(), 'hild', [0, 0, 0.01, 0.02])).toEqual([0, 0, 0, 0]);
+    expect(play(new Attacks(), 'bersi', [0, 0, 0.01, 0.02])).toEqual([0, 0, 0, 0]);
   });
-  it('leaves priests as they are: Hild\'s mending is a cast for the field, no attack, so her presses are plain and whole', () => {
-    for (const r of newCampaign().roster.filter(r => r.cls === 'priest')) expect(ATTACK[r.id]).toBeUndefined();
-    expect([ATTACK.hild, pipsFor('hild', CLASSES.priest.pips), pipsFor('hild', 7), blowOf('hild')]).toEqual([undefined, CLASSES.priest.pips, 7, 1]);
-    expect(COMBO_MOVE.Hild.every(m => m.cast)).toBe(true); // which a Soul Crush never picks
+  it('goes by the character, not the class: any other priest or mage has plain, whole presses and no lock', () => {
+    for (const cls of ['priest', 'mage'] as const) expect([ATTACK[cls], pipsFor(cls, CLASSES[cls].pips), blowOf(cls), new Attacks().wait(cls, 0)]).toEqual([undefined, CLASSES[cls].pips, 1, 0]);
+  });
+  it('Hild\'s mending is the clip before her blast, and no press', () => {
+    expect([SPELLS.Hild.move, ATTACK.hild.moves, COMBO_MOVE.Hild.length]).toEqual([1, 1, 2]);
+    for (const n of Object.keys(SPELLS)) expect(COMBO_MOVE[n].every(m => m.cast)).toBe(true); // which a Soul Crush never picks
   });
   it('gives a character with an entry one press per move and everyone else the pips of the class', () => {
     expect(newCampaign().roster.map(r => pipsFor(r.id, CLASSES[r.cls].pips))).toEqual([4, 3, 1, 1]);
@@ -63,11 +71,12 @@ describe('attack speed and combo', () => {
     const last = (id: string, name: string) => COMBO_MOVE[name][ATTACK[id].moves - 1];
     expect(Math.max(...last('wylfred', 'Wylfred').lift)).toBeGreaterThan(5);
     expect(last('ylva', 'Ylva').shot!.wing).toBeDefined();
-    expect([...Object.keys(ATTACK), 'hild']).toEqual(Object.keys(COMBO_MOVE).map(n => n.toLowerCase())); // whoever is missing here strikes with the plain attack; Hild's clip is how she mends, no attack
+    expect(Object.keys(ATTACK).sort()).toEqual(Object.keys(COMBO_MOVE).map(n => n.toLowerCase()).sort()); // whoever is missing here strikes with the plain attack
+    expect(Object.keys(ATTACK).filter(id => ATTACK[id].hits).sort()).toEqual(Object.keys(SPELLS).map(n => n.toLowerCase()).sort());
   });
-  it('names real allies and as many moves as are painted', () => {
-    for (const [id, { moves }] of Object.entries(ATTACK)) {
-      const r = newCampaign().roster.find(u => u.id === id)!;
+  it('names real allies and as many moves as are painted (a caster: the spell is among them)', () => {
+    for (const [id, { moves: n, hits }] of Object.entries(ATTACK)) {
+      const r = ally(id), moves = hits ? COMBO_MOVE[r.name].length : n;
       expect(PAINTED_SPECS[r.name]!.combo).toHaveLength(moves);
       expect(COMBO_MOVE[r.name]).toHaveLength(moves);
     }

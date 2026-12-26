@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { Dot } from './arrow';
-import { ATTACK } from '../core/combo';
 import { BEAD, CAST, DRAW, END, FLIGHT, IMPACTS, INKS, ORBS, RELEASES, SMOKE, SUMMON, TRAIL, burstAt, circleAt, element, flightAt, floatAt, orbAt, puffAt, smokeAt, split } from './spell';
 
 const frames = Array.from({ length: END + 4 }, (_, i) => i - 2), orbs = Array.from({ length: ORBS }, (_, i) => i), both = [false, true];
@@ -23,7 +22,6 @@ describe('the damage', () => {
     }
     expect([split(22), split(1), split(0)]).toEqual([[6, 6, 5, 5], [1, 0, 0, 0], [0, 0, 0, 0]]);
   });
-  it('is split like that for whoever has `hits`', () => { for (const { hits } of Object.values(ATTACK)) if (hits) expect(hits).toBe(ORBS); });
 });
 
 describe('the timeline', () => {

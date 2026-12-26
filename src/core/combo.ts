@@ -2,12 +2,14 @@
 
 /** One line per character (unit id) that does not strike as fast as the button is pressed. lock: seconds the button rests after a press (a move is
  *  1 s long; a press before that cuts its settling back to rest); moves: attacks played in turn, one per press (the art: a `combo` in its PaintedSpec), and the
- *  presses it has in a battle phase; blow: a hit's share of its full damage (tuned with sim.test.ts). Everyone else: no lock, the one plain attack, the presses of its
- *  class, whole blows. gauge: what a hit adds to the Soul Crush gauge, if not battle.ts GAUGE_PER_HIT. hits: a spell whose damage lands in that many parts (render/spell.ts); a single press for the rules. */
+ *  presses it has in a battle phase (Hild's `combo` holds her mending on the field, too, which is no press); blow: a hit's share of its full damage (tuned with sim.test.ts). Everyone else: no lock, the one plain attack, the presses of its
+ *  class, whole blows. gauge: what a hit adds to the Soul Crush gauge, if not battle.ts GAUGE_PER_HIT. hits: a spell whose damage lands in that many parts (render/casts.ts), all of it a single press and a single hit for the rules; the lock is the length of the cast. */
 export const ATTACK: Record<string, { lock: number; moves: number; blow?: number; gauge?: number; hits?: number }> = {
   wylfred: { lock: 0.8, moves: 4, blow: 0.6, gauge: 10 }, // a swordsman has 2 presses: four lighter blows, which fill the Soul Crush gauge as much as two
   ylva: { lock: 1, moves: 3 },
-  orm: { lock: 1.2, moves: 1, hits: 4 }, // a mage's single press; the lock is the length of the cast
+  orm: { lock: 1.2, moves: 1, hits: 4 }, // a mage's single press: four orbs
+  hild: { lock: 1.2, moves: 1, hits: 1 }, // a priest's single press: a blast of light
+  svala: { lock: 1.2, moves: 1, hits: 3 }, // a mage's: three crows
 };
 
 /** Presses per battle phase: one per combo move, or else the class's pips. */

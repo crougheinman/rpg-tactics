@@ -2,8 +2,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CLASSES, chooseFaction, createStage, newCampaign } from '../core/game';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, FH, FRAMES, FW, PAINTED_SPRITES, paintedKey, paintedLook, spriteFrames, stillFor, stillOf } from './art';
 import { RELEASE } from './arrow';
+import { CAST as CROWS, FROM, RELEASES as THROWS } from './crows';
 import { GONDUL_PNG } from './gondul'; // scenery with a pipeline of their own: gondul.test.ts, hel.test.ts
 import { HEL_PNG } from './hel';
+import { CAST as BLAST, RELEASE as BLASTED } from './hild-blast';
 import { LAND, MEND } from './mend';
 import { CAST, FLIGHT, RELEASES } from './spell';
 import { COMBO_MOVE, FOE_CLOTH, PAINTED_SPECS, crimson, foeCloth, paintedCombo, paintedFrames, staticFrames } from './painted';
@@ -167,7 +169,13 @@ describe('painted Wylfred', () => {
 
 const fnv = (fs: Ix[]) => { let h = 0x811c9dc5; for (const f of fs) for (const v of f.px) for (const b of [v & 255, (v >> 8) & 255]) h = Math.imul(h ^ b, 0x01000193); return (h >>> 0).toString(16); };
 const combos: Record<string, Ix[][]> = {};
-const CASTS: Record<string, number> = { Orm: CAST, Hild: MEND }; // spells last as long as what the scene draws for them says
+const CASTS: Record<string, number[]> = { // casters: the length of each move's clip, as long as what the scene draws for it says
+  Orm: [CAST],
+  Svala: [CROWS],
+  Hild: [MEND, BLAST],
+};
+/** A leap that turns the figure over in mid-air: the highest its lift goes (else 10), and the frames in which it need not stand on the frame's ground row, for it turns about the frame's middle. */
+const FLIPS: Record<string, { top: number; air: [number, number] }> = { Svala: { top: 16, air: [9, 25] } };
 
 // every character with a combo, no edits needed here for a new one
 describe.each(Object.keys(COMBO_MOVE))('%s\'s combo', name => {
@@ -177,7 +185,7 @@ describe.each(Object.keys(COMBO_MOVE))('%s\'s combo', name => {
   const each = (f: (img: Ix, move: number, i: number) => void) => combo.forEach((fs, m) => fs.forEach((img, i) => f(img, m + 1, i)));
 
   it('is 30 frames per move (a spell: as its own timeline says), deterministic, in the still\'s own colours; a spec without one has none', () => {
-    expect(combo.map(m => m.length)).toEqual(Array(n).fill(CASTS[name] ?? ANIM_LEN));
+    expect(combo.map(m => m.length)).toEqual(CASTS[name] ?? Array(n).fill(ANIM_LEN));
     each(f => { expect([f.w, f.h, f.px.length]).toEqual([FW, FH, FW * FH]); expect(Math.max(...f.px)).toBeLessThan(colours); });
     expect(paintedCombo(still, spec, dx, dy).map(m => m.map(f => f.px.join()))).toEqual(combo.map(m => m.map(f => f.px.join())));
     expect(paintedCombo(still, { ...spec, combo: undefined }, dx, dy)).toEqual([]);
@@ -185,8 +193,8 @@ describe.each(Object.keys(COMBO_MOVE))('%s\'s combo', name => {
   it('every move starts and ends exactly on idle frame 0, so any may follow any', () => {
     for (const m of combo) expect([diff(m[0], idle), diff(m.at(-1)!, idle)]).toEqual([0, 0]);
   });
-  it('is never cut by the frame, and something of the figure is on the ground row in every frame (a leap is COMBO_MOVE\'s)', () => {
-    each((f, m, i) => { const b = box(f); expect([m, i, b.x0 > 0, b.x1 < FW - 1, b.y0 > 0, b.y1]).toEqual([m, i, true, true, true, FH - 1]); });
+  it('is never cut by the frame, and something of the figure is on the ground row in every frame (a leap is COMBO_MOVE\'s; a flip has none under it while it turns)', () => {
+    each((f, m, i) => { const b = box(f), [from, to] = FLIPS[name]?.air ?? [0, -1], air = i >= from && i <= to; expect([m, i, b.x0 > 0, b.x1 < FW - 1, b.y0 > 0, air ? b.y1 <= FH - 1 && COMBO_MOVE[name][m - 1].lift[i] > 0 : b.y1 === FH - 1]).toEqual([m, i, true, true, true, true]); });
   });
   it('leaves no pinholes and no loose pixels', () => {
     each((f, m, i) => f.px.forEach((v, p) => {
@@ -204,7 +212,7 @@ describe.each(Object.keys(COMBO_MOVE))('%s\'s combo', name => {
   });
   it('is marked as a cast if it is one, so that a Soul Crush leaves it out', () => { expect(COMBO_MOVE[name].map(m => !!m.cast)).toEqual(Array(n).fill(name in CASTS)); });
   it('COMBO_MOVE: whole pixels for every frame, none on the first and the last', () => {
-    for (const [v, len] of COMBO_MOVE[name].flatMap((m, i) => [m.lift, m.slide].map(v => [v, combo[i].length] as const))) { expect(v).toHaveLength(len); expect(v.every(n => Number.isInteger(n) && n >= 0 && n <= 10)).toBe(true); expect([v[0], v[len - 1]]).toEqual([0, 0]); }
+    for (const [v, len] of COMBO_MOVE[name].flatMap((m, i) => [m.lift, m.slide].map(v => [v, combo[i].length] as const))) { expect(v).toHaveLength(len); expect(v.every(n => Number.isInteger(n) && n >= 0 && n <= (FLIPS[name]?.top ?? 10))).toBe(true); expect([v[0], v[len - 1]]).toEqual([0, 0]); }
   });
 });
 
@@ -244,15 +252,55 @@ describe('Orm\'s spell', () => {
 });
 
 describe('Hild\'s mending', () => {
-  it('is one clip; her plain animations are what they were without it (update the checksum when her art changes on purpose)', async () => {
+  it('is one clip, before her blast; her plain animations are what they were without them (update the checksum when her art changes on purpose)', async () => {
     const [, dx, dy] = PAINTED_SPRITES.Hild;
-    expect(combos.Hild).toHaveLength(1);
+    expect(combos.Hild).toHaveLength(2);
     expect(fnv(paintedFrames((await load('Hild')).img, PAINTED_SPECS.Hild!, dx, dy))).toBe('1f6b9a81');
   });
   it('is not her attack: the staff is up while the circle is drawn, and bowed as the light lands, not thrust out', async () => {
     const [, dx, dy] = PAINTED_SPRITES.Hild, { img } = await load('Hild'), plain = paintedFrames(img, PAINTED_SPECS.Hild!, dx, dy), [m] = combos.Hild;
     expect(diff(m[LAND], plain[ANIM.attack[ATTACK_IMPACT]])).toBeGreaterThan(80);
     expect(diff(m[LAND], m[8])).toBeGreaterThan(80);
+  });
+});
+
+describe('Hild\'s blast', () => {
+  /** Pixels of the figure left of and above her head in the still: only hair that is blown up gets there. */
+  const up = (i: number) => combos.Hild[1][i].px.filter((v, p) => v >= 0 && p % FW < 5 && p < 11 * FW).length;
+  it('her hair hangs at first, stands up before she lets go, and hangs again at the end', () => {
+    expect([up(0), up(BLAST - 1)]).toEqual([0, 0]);
+    for (let i = 13; i <= BLASTED; i++) expect([i, up(i) > 12]).toEqual([i, true]);
+    expect(up(8)).toBeLessThan(up(13));
+  });
+  it('it flutters while it stands: no two frames of the charge alike', () => { for (let i = 10; i < BLASTED; i++) expect(diff(combos.Hild[1][i], combos.Hild[1][i - 1])).toBeGreaterThan(10); });
+});
+
+describe('Svala\'s backflip', () => {
+  it('is one clip; her plain animations are what they were without it (update the checksum when her art changes on purpose)', async () => {
+    const [, dx, dy] = PAINTED_SPRITES.Svala;
+    expect(combos.Svala).toHaveLength(1);
+    expect(fnv(paintedFrames((await load('Svala')).img, PAINTED_SPECS.Svala!, dx, dy))).toBe('12d7f73e');
+  });
+  it('goes high up and down in one arc, drifts back a little and is home again', () => {
+    const [{ lift, slide }] = COMBO_MOVE.Svala, top = lift.indexOf(Math.max(...lift));
+    expect(lift[top]).toBeGreaterThanOrEqual(14);
+    lift.forEach((v, i) => { if (i) expect(i <= top ? v >= lift[i - 1] : v <= lift[i - 1]).toBe(true); });
+    expect(Math.max(...slide)).toBeGreaterThanOrEqual(3); expect(Math.max(...slide)).toBeLessThanOrEqual(8);
+  });
+  it('turns her once round, backward: the robe goes to the front, over her head on top, to the back, and down again', async () => {
+    const { img } = await load('Svala'), { mask, inks } = PAINTED_SPECS.Svala!, [m] = combos.Svala, worn = (parts: string) => new Set([...img.px].filter((_, q) => parts.includes(mask[Math.floor(q / FW)][q % FW])));
+    const head = worn('HTSN'), robe = new Set([...worn('KBF')].filter(v => !head.has(v))), skin = img.px[inks.H[1] * FW + inks.H[0]];
+    const mean = (f: Ix, is: (v: number) => boolean) => { const p = [...f.px].flatMap((v, q) => (is(v) ? [[q % FW, Math.floor(q / FW)]] : [])); return [0, 1].map(k => p.reduce((s, c) => s + c[k], 0) / p.length); };
+    const [start, back, over, front, end] = [9, 13, 17, 21, 25].map(i => { const [a, b] = [mean(m[i], v => robe.has(v)), mean(m[i], v => v === skin)]; return [a[0] - b[0], a[1] - b[1]]; }); // from the face to the robe
+    expect([start[1], back[0], -over[1], -front[0], end[1]].map(d => d > 4)).toEqual([true, true, true, true, true]);
+  });
+  it('she lets the crows go in mid-air, near where the scene makes them appear', () => {
+    const [{ lift, slide }] = COMBO_MOVE.Svala;
+    THROWS.forEach((f, i) => {
+      const b = box(combos.Svala[0][f]), x = FROM[i][0] + 14 + slide[f], y = FH - 1 - FROM[i][1] + lift[f];
+      expect(lift[f]).toBeGreaterThan(10);
+      expect([x >= b.x0 && x <= b.x1 + 4, y >= b.y0 && y <= b.y1]).toEqual([true, true]);
+    });
   });
 });
 

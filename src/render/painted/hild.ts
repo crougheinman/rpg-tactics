@@ -1,6 +1,7 @@
 // Hild (public/sprites/hild.png): long pale hair, winged tiara, white and gold robe, a sun staff in the hand on the right. Attack: a holy cast.
 import { ANIM_LEN, ATTACK_IMPACT, EIN, ELIN, EOUT, Pt, smooth } from '../keys';
 import { PaintedSpec, Px, Rig } from './engine';
+import { hildAttack } from './hild-attack';
 import { hildMend } from './hild-mend';
 
 /** T head + tiara, H long hair, B chest, N near arm, F staff sleeve, A staff hand, S staff, G belt + gown, L / R near / far boot. */
@@ -65,6 +66,7 @@ export const hild: PaintedSpec = {
     B: [15, 12, ['.tlzvvzK', '', 'K', 'Kl......K', 'Klt.....K', 'Kd', 'KK']],
     G: [22, 10, ['.Kx.......K', 'Kun', '', '', '', '...........K']],
     W: [29, 17, ['bBb', 'KKKK']], // the far boot stepping: in the still only its tip shows
+    Q: [15, 9, ['..KK', '..KK', '.KKK', '..KK', '..KK', '.KKK', '.KKK', '.KKK', '.KKK', '.KKK']], // the outline of her back and near sleeve, where the blown-up hair leaves it bare
     S: [10, 21, ['.K', '.K', '', '.K', '', '.K', '.K', '.K', '.K', '', '', '', 'KbK', 'K', 'K', 'K', 'K', '', 'KK']],
   },
   grip: GRIP, ang: REST,
@@ -73,7 +75,7 @@ export const hild: PaintedSpec = {
   attack: [[0, {}], [2, { hand: [23, 21], bob: 1 }], [6, { ...raised, pull: 0.45 }], [9, { ...raised, pull: 0.9 }, ELIN], [10, { ...raised, bob: 0, lean: -1, pull: 1 }],
     [11, { hand: [22, 16], ang: -0.8, tip: 2, lean: 1, far: [0, -2], ff: [1, 0], pull: 1, sway: [1, -2] }, ELIN], [ATTACK_IMPACT, blow, ELIN], [13, { ...blow, fx: 2 }], [14, { ...after, fx: 3 }], [15, { ...after, fx: 4 }], [16, after],
     [17, after], [20, { hand: [22, 16], ang: -0.8, tip: 2, lean: 1, far: [0, -1], ff: [1, 0], sway: [1, -2] }], [22, { hand: [23, 17], lean: 1, sway: [1, -1] }], [25, { hand: [23, 21], br: 1, sway: [1, 0] }], [28, {}], [29, {}]],
-  combo: hildMend,
+  combo: [...hildMend, ...hildAttack], // 0: her mending on the field, 1: her blast in the battle phase
   clips: {
     // the breath: chest, head, staff, hem, hair, each a beat later; a blink on 16-18
     idle: i => {
@@ -92,7 +94,8 @@ export const hild: PaintedSpec = {
 
   draw({ X, Y, cy, hd, H, ink, set, stamp, solid, bar }, p) {
     const loose = p.fx === LOOSE, lying = loose && p.rot === 1, [gx, gy] = loose ? [lying ? H[0] - DROP[0] - X - 3 : -3, 0] : [H[0] - X - GRIP[0], H[1] - Y - GRIP[1]], held = !loose && Math.abs(p.ang - REST) < 0.12; // hand shift (lying: it rests on the belly and rises a beat after it); held: the staff as painted
-    stamp('H', 0, 0, (_, y) => { const t = Math.min(1, Math.max(0, (y - 11) / 13)); return [Math.max(3 - LEFT[y], Math.round(hd[0] * (1 - t) + p.sway[0] * t)), hd[1] * (1 - t) + p.sway[1] * t]; });
+    if (p.wind[0] > 0.12) { stamp('Q', X, cy); solid(blown(p.wind, hd, ink)); }
+    else stamp('H', 0, 0, (_, y) => { const t = Math.min(1, Math.max(0, (y - 11) / 13)); return [Math.max(3 - LEFT[y], Math.round(hd[0] * (1 - t) + p.sway[0] * t)), hd[1] * (1 - t) + p.sway[1] * t]; });
     if (held) stamp('S', X + gx, Y + gy);
     stamp('B', X, cy);
     // the gown hangs from the belt to a hem that stays on the ground; as she sinks it folds behind the hem and spreads
@@ -126,6 +129,36 @@ export const hild: PaintedSpec = {
     if (loose) solid(staff);
   },
 };
+
+/** Her locks, from their root under the tiara (it goes with the head) over a bend to the tip (both fixed in the frame): hanging, and blown straight up. [half width at the root, root, bend, tip, bend up, tip up]. */
+const LOCKS: [number, Pt, Pt, Pt, Pt, Pt][] = [
+  [1.7, [20, 8], [24, 12], [23, 16], [25, 7], [22, 1]],
+  [1.9, [18, 6], [20, 6], [20, 8], [17, 4], [19, 1]],
+  [2, [15, 6], [14, 6], [14, 8], [12, 4], [15, 1]],
+  [2, [12, 7], [11, 6], [11, 8], [8, 5], [11, 1]],
+  [2.6, [11, 14], [8, 20], [9, 25], [3, 18], [5, 9]],
+  [2.6, [10, 12], [4, 17], [5, 23], [4, 11], [5, 3]],
+  [2.4, [10, 10], [6, 13], [4, 19], [5, 7], [8, 1]],
+];
+const TONES = ['w', 'q', 'l', 't', 's', 'h', 'd'];
+/** The hair in the wind: every lock a tapering curve, light on its left, dark where it passes under the next; the tips rise after the bends and flutter one after another. */
+function blown([up, time]: Pt, hd: Pt, ink: (k: string) => number): Px[] {
+  const px = new Map<string, Px>(), mix = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  LOCKS.forEach(([wide, root, bend, tip, bendUp, tipUp], i) => {
+    const o: Pt = [root[0] + hd[0], root[1] + hd[1]], b = mix(bend, bendUp, Math.min(1, up * 1.25)), e = mix(tip, tipUp, up ** 1.3), wave = (lag: number) => up * Math.sin(0.75 * time + 1.9 * i - lag);
+    b[0] += 0.7 * wave(0); e[0] += 1.5 * wave(1.1); e[1] += 0.9 * wave(2.2);
+    for (let n = 0; n <= 40; n++) {
+      const t = n / 40, s = 1 - t, x = s * s * o[0] + 2 * s * t * b[0] + t * t * e[0], y = s * s * o[1] + 2 * s * t * b[1] + t * t * e[1], r = 0.45 + (wide - 0.45) * (1 - t ** 1.7);
+      for (let Y = Math.floor(y - r); Y <= y + r + 1; Y++) for (let X = Math.floor(x - r); X <= x + r + 1; X++) {
+        const d = Math.hypot(X - x, Y - y);
+        if (d > r || X < 4 || Y < 1) continue;
+        const side = (X - x + 0.4 * (Y - y)) / r, tone = Math.max(0, Math.min(6, Math.round(1.6 + 2.6 * side + (t < 0.3 ? 2 : t > 0.8 ? 0.5 : 0))));
+        px.set(`${X},${Y}`, [X, Y, ink(TONES[tone])]);
+      }
+    }
+  });
+  return [...px.values()];
+}
 
 /** The light of the sun at `mid`: gathering (pull 0..1), then the flash (fx 1) and its ring going out (2-4). No pixel stands alone. */
 function light(p: Rig, [mx, my]: Pt, sun: Pt[], put: (x: number, y: number, k: string) => void) {

@@ -2,6 +2,7 @@
 // crystal, the staff is thrust forward and they burst. The robe hides her legs: she shuffles, and sinks into the robe instead of kneeling.
 import { EIN, ELIN, EOUT, Key, Pt, smooth, track } from '../keys';
 import { Kit, PaintedSpec, Px, Rig } from './engine';
+import { svalaAttack } from './svala-attack';
 
 /** T ponytail, H head + top knot, S staff, N staff hand, A its hanging sleeve, B chest, F far arm, K skirt, L / R near / far boot. The loose sparks are left out: SPARKS. */
 const mask = [
@@ -46,7 +47,8 @@ const HAND = ['HHS', 'TPS'], GLOW = ['', 'E', 'M', 'N', 's', 'r']; // the fist; 
 const SPARKS = [[8, 5, 3, 1], [14, 5, 4, -1], [8, 9, 1, 1], [10, 9, 4, 1], [10, 10, 4, -1], [10, 14, 2, -1], [13, 13, 4, 1], [13, 14, 3, -1], [14, 14, 4, -1]];
 const clamp = (t: number) => Math.min(1, Math.max(0, t)), R = Math.round;
 
-// Rig fields used her own way: tip = how far the hand has slid up the staff, pull = the sparks' clock (frame), fx = the attack's frame (0 = no spell; -1 = the crystal is out)
+// Rig fields used her own way: tip = how far the hand has slid up the staff, pull = the sparks' clock (frame), fx = the attack's frame (0 = no spell; -1 = the crystal is out),
+// two = how far she has drawn her knees up in mid-air (0-1), back = her free arm in the flip: 1 cocked, 2 flung out at the target (svala-attack.ts)
 const base: Partial<Rig> = { bob: 0, lean: 0, br: 0, head: [0, 0], hand: GRIP, ang: REST, far: [0, 0], nf: [0, 0], ff: [0, 0], sway: [0, 0], tail: [0, 0], tip: 0, shut: 0, rot: 0, fy: 0, fx: 0 };
 const play = (keys: Key<Partial<Rig>>[], spell = false) => {
   const s = track(base, keys, ['shut', 'fx']);
@@ -80,6 +82,7 @@ export const svala: PaintedSpec = {
   pivot: [15, 30],
   attack: play([[0, {}], [3, { hand: [12, 18], bob: 1, tip: 1 }], [8, raised, EOUT], [10, { ...raised, bob: 1 }], [11, { ...raised, hand: [14, 16], ang: -0.95, lean: 1, ff: [2, 1], tail: [0, 0] }, ELIN], [12, thrust, ELIN], [13, { ...thrust, bob: 2 }],
     [17, { ...thrust, ang: -0.42, sway: [1, 0], tail: [1, 0] }], [21, { ...thrust, hand: [14, 19], ang: -0.6, tip: 3, lean: 1, bob: 0, nf: [-1, 0], ff: [1, 0], sway: [0, 0], tail: [0, 0] }], [24, { tip: 1 }, ELIN], [26, {}], [29, {}]], true),
+  combo: svalaAttack,
   clips: {
     idle: i => {
       const u = i / 30, br = R(smooth(u, 0)), gust = R(smooth(u, 0.24));
@@ -98,20 +101,21 @@ export const svala: PaintedSpec = {
   },
 
   draw(k, p) {
-    const { X, Y, cy, hd, H, ink, set, stamp, solid, bar, legs } = k, gx = H[0] - X - GRIP[0], gy = H[1] - Y - GRIP[1], f = p.fx, out = f < 0;
-    const lying = p.rot > 0.9, c = Math.cos(p.ang), s = Math.sin(p.ang), asPainted = Math.abs(p.ang - REST) < 0.06 && Math.abs(gx) < 4;
+    const { X, Y, cy, hd, H, ink, set, stamp, solid, bar, legs } = k, gx = H[0] - X - GRIP[0], gy = H[1] - Y - GRIP[1], f = p.fx, out = f < 0, turning = p.flip % 4 > 0;
+    const lying = p.rot > 0.9, c = Math.cos(p.ang), s = Math.sin(p.ang), asPainted = Math.abs(p.ang - REST) < 0.06 && Math.abs(gx) < 4 && !turning, airborne = p.two > 0 || turning;
     stamp('U', hd[0], hd[1]);
     stamp('T', hd[0], hd[1], (x, y) => { const t = clamp(((x < 8 ? 12 : y) - 4) / 9) * clamp((14 - x) / 3); return [p.tail[0] * t, p.tail[1] * t]; });
-    legs();
+    if (airborne) for (const [part, [fx, up]] of [['R', p.ff], ['L', p.nf]] as const) stamp(part, X + R(fx + 3 * p.two), Y - R(up + 4 * p.two)); // off the ground: the boots come up with the knees
+    else legs();
     if (Y > 2 && !lying) { // the robe pools around her
       const pool: Px[] = [];
       for (let y = 31 - Y, w = 0; y < 30; y++) for (let x = 8 - (w = (y - 25) * (0.5 - p.rot)); x < 22 + w; x++) pool.push([R(x), y, ink('21113311'[(R(x) + (y >> 1)) & 7])]);
       solid(pool);
     }
     // the skirt hangs from the hips; its hem stays at its height, swings
-    stamp('K', 0, 0, (x, y) => { const t = clamp((y - 21) / 6); return [X * (1 - t) + p.sway[0] * t, Y * (1 - t) + (x < 12 || x > 19 ? p.sway[1] * t : 0)]; });
+    stamp('K', 0, 0, (x, y) => { const t = clamp((y - 21) / 6); if (airborne) return [X + (p.sway[0] + 2 * p.two + (15 - x) * 0.3 * p.two) * t, Y + (p.sway[1] - 3 * p.two) * t]; return [X * (1 - t) + p.sway[0] * t, Y * (1 - t) + (x < 12 || x > 19 ? p.sway[1] * t : 0)]; });
     stamp('B', X, cy);
-    stamp('F', X + R(p.far[0]), cy + R(p.far[1]));
+    if (!p.back) stamp('F', X + R(p.far[0]), cy + R(p.far[1]));
     stamp('H', hd[0], hd[1]);
     if (p.shut) for (const [x, y, q] of [[15, 12, 'P'], [20, 12, 'P'], [15, 13, 'c'], [16, 13, 'c'], [19, 13, 'c'], [20, 13, 'c'], [15, 14, 'P'], [20, 14, 'H']] as const) set(x + hd[0], y + hd[1], ink(q));
     if (f > 0) spell(k, f, [H[0] + (13 - p.tip) * c, H[1] + (13 - p.tip) * s], false);
@@ -137,6 +141,11 @@ export const svala: PaintedSpec = {
       if (f > 0) spell(k, f, [H[0] + (13 - p.tip) * c, H[1] + (13 - p.tip) * s], true);
       solid(bar(o, a, (u, v) => (u >= -1 && u < len && Math.abs(v) < 1.3 + u / len ? ink(u > len - 1.6 ? 'X' : v * Math.sign(c + 0.3) < -0.5 ? 'V' : '1') : -1)));
       solid(HAND.flatMap((row, j) => [...row].map((q, i): Px => [H[0] + i - 1, H[1] + j, ink(q)])));
+    }
+    if (p.back) { // the free arm, over everything: it points at the target however she is turned
+      const flung = p.back > 1, a = (p.flip * Math.PI) / 2 + (flung ? 0 : 2), o: Pt = [16.5 + 3 * Math.cos(a) + (p.flip > 2 ? 3 : 0) + X, 19.5 + Math.sin(a) + cy], len = !flung ? 4 : p.flip > 2 ? 10 : p.flip < 1.8 ? 6 : 8, [hx, hy] = [o[0] + len * Math.cos(a), o[1] + len * Math.sin(a)].map(R);
+      solid(bar(o, a, (u, v) => (u >= -1 && u < len - 1 && Math.abs(v) < 1.2 ? ink(u > len - 2.6 ? 'X' : v < -0.3 ? 'V' : v < 0.5 ? '1' : '2') : -1)));
+      solid([[hx, hy, ink('H')], [hx + 1, hy, ink('H')], [hx, hy + 1, ink('S')], [hx + 1, hy + 1, ink('P')]]);
     }
   },
 };

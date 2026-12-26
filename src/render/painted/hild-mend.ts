@@ -1,5 +1,5 @@
 // Hild's part in mending an ally on the field: MEND (30) frames from the rest pose back to it. She lifts the sun staff and stirs the air with it, eyes shut, while the circle draws itself under the ally, bows it to
-// them as the light lands (LAND) and lets it sink. Circle, light and motes are the scene's (../mend.ts). Her battle attack and the Soul Crush keep the plain `attack`.
+// them as the light lands (LAND) and lets it sink. Circle, light and motes are the scene's (../mend.ts). Her battle attack is hild-attack.ts, the Soul Crush keeps the plain `attack`.
 import { LAND, MEND } from '../mend';
 import { ELIN, EOUT, Pt } from '../keys';
 import type { Clip, Rig } from './engine';

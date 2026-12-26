@@ -11,7 +11,9 @@ export interface Rig {
   nf: Pt; ff: Pt; kneel: number; // near / far foot [shift, lift]; > 0.5: the near shin lies on the ground
   sway: Pt; tail: Pt; tip: number; shut: number; // cape / robe hem, plume or hair tip, weapon tip, eyes shut (0 / 1)
   rot: number; fy: number; // the fall (0 upright, 1 on the back), lift after it
+  flip: number; // a somersault backward in mid-air, in quarter turns (4 = once round) about the frame's middle, where it has the most room; COMBO_MOVE's lift carries it
   two: number; back: number; // the far hand's way from its place (0) to the weapon's grip (1); 1: arm and weapon go behind the figure (stepped)
+  wind: Pt; // loose hair blown up from below: [how far 0-1, time in frames (its flutter)]; [0, 0] = hanging as painted (Hild)
   pull: number; fx: number; // free for the character's own draw: a gradual one (bow string, staff glow), a stepped one (slash trail strength, arrow gone)
 }
 /** One animation: keyframes (frames 0-29, only what differs from the rest pose; hem and tail follow 2-3 frames late), or the pose of each frame. */
@@ -121,7 +123,7 @@ function animator(still: Ix, spec: PaintedSpec, dx: number, dy: number) {
     return img;
   };
 
-  const [gx, gy] = spec.grip, base: Rig = { bob: 0, lean: 0, br: 0, head: [0, 0], hand: spec.grip, ang: spec.ang, far: [0, 0], nf: [0, 0], ff: [0, 0], kneel: 0, sway: [0, 0], tail: [0, 0], tip: 0, shut: 0, rot: 0, fy: 0, two: 0, back: 0, pull: 0, fx: 0 };
+  const [gx, gy] = spec.grip, base: Rig = { bob: 0, lean: 0, br: 0, head: [0, 0], hand: spec.grip, ang: spec.ang, far: [0, 0], nf: [0, 0], ff: [0, 0], kneel: 0, sway: [0, 0], tail: [0, 0], tip: 0, shut: 0, rot: 0, fy: 0, flip: 0, two: 0, back: 0, wind: [0, 0], pull: 0, fx: 0 };
   const play = (clip: Clip, lag = 2): Rig[] => {
     if (typeof clip === 'function') return frames30(i => ({ ...base, ...clip(i) }));
     const s = track(base, clip, ['shut', 'fx', 'back']);
@@ -166,6 +168,7 @@ function animator(still: Ix, spec: PaintedSpec, dx: number, dy: number) {
   const [, , fy0, fy1] = box(draw(last)), slide = R(FOOT_X * N - 0.5 - dx - (fy1 - fy0) / 2) - (PIV[0] + fy0 - PIV[1]);
   const turned = (p: Rig): Img => {
     const src = draw(p);
+    if (p.flip % 4) return turn(src, (p.flip * Math.PI) / 2, [(N - 1) / 2 - dx, (N - 1) / 2 - dy], 0, blacks);
     if (p.rot < 0.01) return src;
     const q = (p.rot * Math.PI) / 2, out = turn(src, q, PIV, R(slide * Math.sin(q)), blacks), [x0, x1, , y1] = box(out);
     const nx = Math.max(0, 1 - dx - x0) + Math.min(0, N - 2 - dx - x1), ny = N - 1 - R(p.rot) + R(p.fy) - dy - y1; // kept inside the frame and on the ground
@@ -189,7 +192,7 @@ function animator(still: Ix, spec: PaintedSpec, dx: number, dy: number) {
 /** `src` (W x W) turned left by q about `o` and slid right by t. A plain quarter turn is exact; in between the figure loses its outline, is enlarged 8x with
  * Scale2x (new pixels only copy neighbours, so no new colours), sampled at the angle, and gets a clean 1 px outline back. */
 function turn(src: Img, q: number, o: Pt, t: number, blacks: number[]): Img {
-  const out = new Int16Array(W * W).fill(-1), c = Math.cos(q), s = Math.sin(q), exact = c < 0.001, near4 = (g: Img, i: number, f: (v: number) => boolean) => f(g[i - 1]) || f(g[i + 1]) || f(g[i - W]) || f(g[i + W]);
+  const out = new Int16Array(W * W).fill(-1), c = Math.cos(q), s = Math.sin(q), exact = Math.abs(c * s) < 0.001, near4 = (g: Img, i: number, f: (v: number) => boolean) => f(g[i - 1]) || f(g[i + 1]) || f(g[i - W]) || f(g[i + W]);
   let big = exact ? src : src.map((v, i) => (blacks.includes(v) && near4(src, i, n => !(n >= 0)) ? -1 : v)), z = 1;
   if (!exact) for (; z < 8; z *= 2) {
     const w = W * z, g = big, b = new Int16Array(w * w * 4);
