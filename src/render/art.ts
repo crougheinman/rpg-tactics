@@ -5,7 +5,7 @@
 import { ClassId, hashStr, rng } from '../core/game';
 import { DARK, INK, Ix, MASTER, MASTER_RGB, RGB, SKIN_F, WHITE, blit, cleanup, despeckle, flipX, hexRgb, limitPalette, nearest, outline, ramp, remap } from './pixel';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, CX, EIN, EIO, ELIN, EOUT, FH, FOOT_X, FRAMES, FW, IDLE, Key, Pt, frames30, smooth, track } from './keys';
-import { COMBO_MOVE, ComboMove, FOE_CLOTH, PAINTED_SPECS, foeCloth, paintedCombo, paintedFrames, staticFrames } from './painted';
+import { COMBO_MOVE, ComboMove, FOE_CLOTH, PAINTED_SPECS, foeCloth, paintedCombo, paintedCrush, paintedFrames, staticFrames } from './painted';
 
 export * from './keys';
 
@@ -45,7 +45,7 @@ const CLASS_LOOK: Record<ClassId, [string[], string[], Head[]]> = {
 };
 /** Fixed looks for the named cast: the same person always looks the same, in sprite and portrait, on either side. */
 const CAST: Record<string, Partial<Look>> = {
-  Wylfred: { fem: false, old: false, beard: false, scar: true, mood: 1, skin: '#f0cfb8', hair: '#a8b2c2', eye: '#5d8fb0', style: 0, cloth: '#3c4f6e', accent: '#8a6aae', head: 'bare' },
+  Aldric: { fem: false, old: false, beard: false, scar: true, mood: 1, skin: '#f0cfb8', hair: '#a8b2c2', eye: '#5d8fb0', style: 0, cloth: '#3c4f6e', accent: '#8a6aae', head: 'bare' },
   Ylva: { fem: true, old: false, scar: false, mood: 0.4, skin: '#f3dccb', hair: '#c9a86a', eye: '#5f8a4a', style: 3, cloth: '#5f8a4a', head: 'circlet' },
   Orm: { fem: false, old: true, beard: true, scar: false, mood: -0.2, skin: '#e2b89c', hair: '#c8c4bc', eye: '#7a6a9a', style: 1, cloth: '#3f6a86', head: 'hood' },
   Hild: { fem: true, old: false, scar: false, mood: -0.6, skin: '#f3dccb', hair: '#9eacbc', eye: '#5b84b8', style: 1, cloth: '#f2efe8', head: 'tiara' },
@@ -660,7 +660,7 @@ export const PAINTED_SPRITES: Record<string, [string, number, number]> = {
   Hild: ['sprites/hild.png', -2, 1],
   Orm: ['sprites/orm.png', -2, 1],
   Svala: ['sprites/svala.png', -2, 1],
-  Wylfred: ['sprites/wylfred.png', -2, 1],
+  Aldric: ['sprites/aldric.png', -2, 1],
   Ylva: ['sprites/ylva.png', -3, 1],
   'foe:Bersi': ['sprites/bersi.png', -2, 0],
   'foe:Draugr': ['sprites/draugr.png', -1, 1],
@@ -717,7 +717,7 @@ export const preloadPainted = () => Promise.all(Object.entries(PAINTED_SPRITES).
     stills.set(key, s);
     if (spec) stills.set(key, { ...s, frames: paintedFrames(s.img, spec, dx, dy) });
   } catch (e) { console.warn(`painted sprite ${key}:`, e); }
-})).then(() => { sheets.clear(); combos.clear(); }); // a sheet made before its still arrived would keep the code sprite
+})).then(() => { sheets.clear(); combos.clear(); crushes.clear(); }); // a sheet made before its still arrived would keep the code sprite
 
 /** Canvas sheet for a unit, cached per (cls, seed, team, name). */
 export function unitSheet(cls: ClassId, seed: number, team: Team, name = ''): Sheet {
@@ -837,7 +837,7 @@ export function propPixels(kind: PropKind, seed: number, stage: number): Ix {
 }
 
 const props = new Map<string, HTMLCanvasElement>();
-/** An ally's combo: `canvas` = one row per move, as wide as the longest (Wylfred: 4 rows of ANIM_LEN frames, 960 x 128; Ylva: 3; Orm: 1 of 36; Hild: 1), same frame grid, anchor and facing as unitSheet. The contact
+/** An ally's combo: `canvas` = one row per move, as wide as the longest (Aldric: 4 rows of ANIM_LEN frames, 960 x 128; Ylva: 3; Orm: 1 of 36; Hild: 1), same frame grid, anchor and facing as unitSheet. The contact
  * shadow is baked in as there, except where a move lifts the figure off the ground; `shadow` is that shadow alone (one frame) to lay on the tile meanwhile. `moves`: what the scene adds to each. */
 export interface ComboSheet { canvas: HTMLCanvasElement; shadow: HTMLCanvasElement; moves: ComboMove[] }
 const combos = new Map<string, ComboSheet | undefined>();
@@ -863,6 +863,25 @@ export function comboSheet(name: string): ComboSheet | undefined {
     shadow: paint(FW, FH, d => shade(d, 0, 0)),
   } : undefined;
   combos.set(name, sheet);
+  return sheet;
+}
+
+/** A leader's part in his isolated Soul Crush: `count` frames of `cell` x `cell` px, `cols` to a row (Aldric: 150 frames of 48, 1440 x 240), facing right. The soles are on row 39 of a cell, the boots about
+ * column 22, as in unitSheet's frame with 8 px more on every side; no contact shadow is baked in (the stage draws one), and where he is on the stage is the cinematic's (leaderAt). */
+export interface CrushSheet { canvas: HTMLCanvasElement; count: number; cols: number; cell: number }
+const crushes = new Map<string, CrushSheet | undefined>();
+/** Cached; undefined if the ally has no `crush` clip or its still did not load (then play the generic Soul Crush). Await preloadPainted() first; the first call builds it (some 0.1-0.2 s). */
+export function crushSheet(name: string): CrushSheet | undefined {
+  if (crushes.has(name)) return crushes.get(name);
+  const art = stills.get(name), spec = PAINTED_SPECS[name], [, dx, dy] = PAINTED_SPRITES[name] ?? ['', 0, 0], frames = art?.frames && spec ? paintedCrush(art.img, spec, dx, dy) : [];
+  let sheet: CrushSheet | undefined;
+  if (frames.length) {
+    const cols = ANIM_LEN, cell = frames[0].w, d = new ImageData(cols * cell, Math.ceil(frames.length / cols) * cell), canvas = Object.assign(document.createElement('canvas'), { width: d.width, height: d.height });
+    frames.forEach((f, i) => blit(f, art!.pal, d.data, d.width, (i % cols) * cell, Math.floor(i / cols) * cell));
+    canvas.getContext('2d')!.putImageData(d, 0, 0);
+    sheet = { canvas, count: frames.length, cols, cell };
+  }
+  crushes.set(name, sheet);
   return sheet;
 }
 

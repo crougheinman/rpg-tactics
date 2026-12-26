@@ -2,7 +2,7 @@
 
 The 11 dialogue portraits in `public/portraits/` were generated with Gemini's image model (Nano Banana) from the prompts below, on 2026-12-20, then resized to 384x384 JPEG and, on 2026-12-21, cut out to transparent WebP with `scripts/cutout-portraits.py` (the prompts still ask for a dark backdrop, which the script removes). Colours (hair, eyes, cloth) match each character's `CAST` look in `src/render/art.ts` so the pixel sprite and the portrait agree.
 
-Tips that worked: generate Wylfred first and keep the rest in the same chat ("same art style, line weight and shading as the previous image"); upload the best result as a reference if a face drifts.
+Tips that worked: generate Aldric first and keep the rest in the same chat ("same art style, line weight and shading as the previous image"); upload the best result as a reference if a face drifts.
 
 ## Shared style block (prepend to every prompt)
 
@@ -13,7 +13,7 @@ High-fantasy JRPG character portrait, 2000s-era anime illustration, medieval Nor
 
 ## Characters
 
-1. **Wylfred** (hero): `[STYLE] Wylfred, young male mercenary swordsman, about 22, sharp stern face, messy short silver-grey hair swept back, cool blue eyes, a thin vertical scar across the left cheek, fair skin. Steel-blue cloth under a battered steel pauldron on one shoulder, a long deep-violet scarf wrapped around his neck, a single black raven feather tucked at his collar. Grim, grief-hardened, determined expression looking slightly off-frame to the right.`
+1. **Aldric** (hero): `[STYLE] Aldric, young male mercenary swordsman, about 22, sharp stern face, messy short silver-grey hair swept back, cool blue eyes, a thin vertical scar across the left cheek, fair skin. Steel-blue cloth under a battered steel pauldron on one shoulder, a long deep-violet scarf wrapped around his neck, a single black raven feather tucked at his collar. Grim, grief-hardened, determined expression looking slightly off-frame to the right.`
 2. **Ylva** (archer): `[STYLE] Ylva, young female Norse huntress and archer, calm watchful face, golden-blonde hair in a long side braid, green eyes, light skin. Moss-green hooded hunting tunic with leather straps, a thin silver circlet with a small teal feather, a quiver strap across her chest. Steady, gentle but wary expression.`
 3. **Orm** (old mage): `[STYLE] Orm, elderly male battle-mage, deeply lined weathered face, long white-grey hair and a full braided white beard, pale violet eyes, tired wise expression. Teal-blue hooded robe with silver rune embroidery on the trim, a glowing blue crystal on a staff visible at the edge of the frame, a worn leather strap across the chest.`
 4. **Hild** (priestess): `[STYLE] Hild, young female priestess of the old gods, serene sorrowful face, very long pale silver-blue hair, light blue eyes, fair skin. White and gold ceremonial robes with a high collar, a silver winged tiara with a small blue gem on her forehead, gold filigree trim. Gentle, grieving, compassionate expression.`

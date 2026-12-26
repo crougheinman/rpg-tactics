@@ -13,27 +13,27 @@ const ally = (id: string) => allies().find(r => r.id === id)!;
 const play = (a: Attacks, id: string, times: number[]) => times.map(t => (a.wait(id, t) ? null : a.take(id, t)));
 
 describe('attack speed and combo', () => {
-  it('plays Wylfred\'s four moves in turn, then the first again', () => {
-    expect(play(new Attacks(), 'wylfred', [0, 1, 2, 3, 4, 5])).toEqual([0, 1, 2, 3, 0, 1]);
+  it('plays Aldric\'s four moves in turn, then the first again', () => {
+    expect(play(new Attacks(), 'aldric', [0, 1, 2, 3, 4, 5])).toEqual([0, 1, 2, 3, 0, 1]);
   });
   it('plays Ylva\'s three shots in turn, one a second', () => {
     expect(ATTACK.ylva).toEqual({ lock: 1, moves: 3 });
     expect(play(new Attacks(), 'ylva', [0, 0.99, 1, 2, 3, 4, 4.5])).toEqual([0, null, 1, 2, 0, 1, null]);
   });
-  it('locks Wylfred for 0.8 s: a press inside it is refused and costs no move', () => {
+  it('locks Aldric for 0.8 s: a press inside it is refused and costs no move', () => {
     const a = new Attacks();
-    expect(ATTACK.wylfred.lock).toBe(0.8);
-    expect(play(a, 'wylfred', [0.3, 0.8, 1.09, 1.1])).toEqual([0, null, null, 1]);
-    expect(a.wait('wylfred', 1.3)).toBeCloseTo(0.75);
-    expect(a.wait('wylfred', 9)).toBe(0);
+    expect(ATTACK.aldric.lock).toBe(0.8);
+    expect(play(a, 'aldric', [0.3, 0.8, 1.09, 1.1])).toEqual([0, null, null, 1]);
+    expect(a.wait('aldric', 1.3)).toBeCloseTo(0.75);
+    expect(a.wait('aldric', 9)).toBe(0);
   });
   it('carries the move over to the next phase, but not the lock; a new stage starts at the first move', () => {
     const a = new Attacks();
-    play(a, 'wylfred', [5.8]);
-    expect(a.next('wylfred')).toBe(1);
+    play(a, 'aldric', [5.8]);
+    expect(a.next('aldric')).toBe(1);
     a.unlock(); // the next phase's clock starts at 0
-    expect(play(a, 'wylfred', [0, 1])).toEqual([1, 2]);
-    expect(new Attacks().next('wylfred')).toBe(0);
+    expect(play(a, 'aldric', [0, 1])).toEqual([1, 2]);
+    expect(new Attacks().next('aldric')).toBe(0);
   });
   it.each([['orm', 4], ['hild', 1], ['svala', 3]])('%s has the one press of the class, with %i impacts; the lock is as long as the cast, and all of it lands before', (id, hits) => {
     const { name, cls } = ally(id), { impacts, move } = SPELLS[name];
@@ -69,7 +69,7 @@ describe('attack speed and combo', () => {
   });
   it('has the leap and the winged shot as last moves, which the Soul Crush plays', () => {
     const last = (id: string, name: string) => COMBO_MOVE[name][ATTACK[id].moves - 1];
-    expect(Math.max(...last('wylfred', 'Wylfred').lift)).toBeGreaterThan(5);
+    expect(Math.max(...last('aldric', 'Aldric').lift)).toBeGreaterThan(5);
     expect(last('ylva', 'Ylva').shot!.wing).toBeDefined();
     expect(Object.keys(ATTACK).sort()).toEqual(Object.keys(COMBO_MOVE).map(n => n.toLowerCase()).sort()); // whoever is missing here strikes with the plain attack
     expect(Object.keys(ATTACK).filter(id => ATTACK[id].hits).sort()).toEqual(Object.keys(SPELLS).map(n => n.toLowerCase()).sort());

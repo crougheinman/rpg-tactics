@@ -2,7 +2,7 @@
 // arrow itself, the wing of the third shot and its dust fly outside her 32 px frame, so the scene draws them (../arrow.ts), placed by COMBO_MOVE's `shot`.
 import type { Wing } from '../arrow';
 import { ELIN, EOUT, Pt, frames30 } from '../keys';
-import type { ComboMove } from './wylfred-combo';
+import type { ComboMove } from './aldric-combo';
 import type { Clip, Kit, PaintedSpec, Rig } from './engine';
 
 /** Patch-only parts: Z the legs of the crouch (far knee up, near shin on the ground), Y the squat seen from behind, 1-4 her upper body turned away: to the right,

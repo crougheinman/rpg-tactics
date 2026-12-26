@@ -10,6 +10,7 @@ import { preloadPainted } from './render/art';
 import { preloadGondul } from './render/gondul';
 import { HelWant, preloadHel } from './render/hel';
 import { IMPACT_MS, Mark, View } from './render/scene';
+import { CRUSH_CINE, CrushCine } from './render/crush-cine';
 import { COUNT, CALM, END, FREEZE, HOLD, IMPACT, LIFT, countUp, shares } from './render/crush';
 import { ZOOM_MAX, pinchStep } from './render/fit';
 import { SPELLS } from './render/casts';
@@ -17,7 +18,7 @@ import { YARD } from './render/surround';
 import { cord, splash } from './ui/title';
 import * as UI from './ui/ui';
 
-const SAVE = 'plume-tactics-save';
+const SAVE = 'plume-tactics-save-2'; // ponytail: the save key is bumped when the hero was renamed, so an older save is ignored instead of loading a hero with a stale id
 const view = new View(UI.$('view'));
 view.covered = () => (document.body.classList.contains('talking') ? UI.$('dialogue').getBoundingClientRect().bottom : 0); // keeps Gondul and Hel clear of the box
 const painted = Promise.all([preloadPainted(), preloadGondul(), preloadHel()]);
@@ -131,6 +132,7 @@ function placeActions(keep = false) {
 }
 let turning = false;
 function rotate(dir: number) {
+  if (document.body.classList.contains('grim')) return; // the field is out of sight
   view.rotate(dir);
   if (turning) return;
   turning = true;
@@ -253,7 +255,7 @@ async function plume() {
   });
   UI.log(`${u.name} is bound by the bead. Their fate is sealed.`);
   await sleep(300); // a beat on the glowing chosen; the tap that skipped cannot land on anything
-  const talk = UI.dialogue((story.plume as Record<string, { who: string; text: string; mood?: string }[]>)[u.name] ?? []); // the chosen's words, then Wylfred's whisper
+  const talk = UI.dialogue((story.plume as Record<string, { who: string; text: string; mood?: string }[]>)[u.name] ?? []); // the chosen's words, then Aldric's whisper
   cls.remove('cine', 'white', 'low'); // the HUD stays hidden while they talk
   await talk;
   sel = u; mode = 'idle';
@@ -261,7 +263,7 @@ async function plume() {
   refresh();
 }
 
-/** The battle is won and the plume was used: before the outro its chosen says farewell to Wylfred in a white paradise, the runes leave the body, it dies,
+/** The battle is won and the plume was used: before the outro its chosen says farewell to Aldric in a white paradise, the runes leave the body, it dies,
  *  and Hel laughs under her breath. Presentation only: G.endStage has already taken the chosen out of the band. */
 async function farewell(u: G.Unit) {
   type Lines = Parameters<typeof UI.dialogue>[0];
@@ -284,15 +286,21 @@ async function farewell(u: G.Unit) {
   await laugh;
 }
 
+/** Who strikes in a Soul Crush, what each of them dealt of it, and where the numbers stand: over the heads (y) of the target and of the band crowding round it, or under their feet. */
+function credit({ target, leader, allies, joined }: BattlePhase, h: Hit) {
+  const band = [leader, ...allies.filter(a => a !== leader && joined.has(a.id))], dealt = shares(band.map(a => (joined.has(a.id) ? a.atk : 0)), h.dmg);
+  const over = () => { const t = view.screenOf(target), ys = [t, ...band.map(view.screenOf, view)].filter(p => Math.abs(p.x - t.x) < 90).map(p => p.y); return { x: t.x, y: Math.min(...ys), feet: Math.max(...ys) + (30 * cv.clientWidth) / cv.width }; };
+  return { band, parts: band.map((a, i) => ({ name: a.name, dmg: dealt[i] })).filter(p => p.dmg), over };
+}
+
 /** The Soul Crush cinematic (3 s, timeline: crush.ts), or its end state at a tap / click / Space / Enter. The blow h is already dealt: presentation only. */
 async function soulCrush(bp: BattlePhase, h: Hit) {
-  const { target, leader } = bp, band = [leader, ...bp.allies.filter(a => a !== leader && bp.joined.has(a.id))];
-  const dealt = shares(band.map(a => (bp.joined.has(a.id) ? a.atk : 0)), h.dmg), parts = band.map((a, i) => ({ name: a.name, dmg: dealt[i] })).filter(p => p.dmg);
+  const { target, leader } = bp, own = CRUSH_CINE[leader.name];
+  if (own && view.canStage(leader.id)) return soloCrush(bp, h, own);
+  const { band, parts, over } = credit(bp, h);
   const cls = document.body.classList, head = view.screenOf(target), counted = IMPACT + 3 * parts.length; // the total starts when the last share is in
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let stack: ReturnType<typeof UI.tally> | null = null;
-  // the numbers stand over the heads (y) of the target and of the band crowding round it, or under their feet
-  const over = () => { const t = view.screenOf(target), ys = [t, ...band.map(view.screenOf, view)].filter(p => Math.abs(p.x - t.x) < 90).map(p => p.y); return { x: t.x, y: Math.min(...ys), feet: Math.max(...ys) + (30 * cv.clientWidth) / cv.width }; };
   const blow = (now: boolean) => { if (!calm) UI.$('banner').classList.remove('show'); sfx('crush'); stack = UI.tally(over(), parts, h.overkill, now); if (now) stack.total(h.dmg); };
   const freed = () => { cls.add('spent'); UI.drainGauge(); }; // the HUD returns
   UI.$('banner').classList.remove('show'); // an earlier banner would play again in the new style
@@ -319,6 +327,43 @@ async function soulCrush(bp: BattlePhase, h: Hit) {
   UI.hud(s, c.plumeUses);
   stack!.end();
   cls.remove('crush', 'spent', 'low');
+}
+
+/** A leader's own Soul Crush (cine: its timeline), played on its own stage, or cut short by a tap / click / Space / Enter. The blow h is already dealt: its many hits only share out the damage. Then the battlefield again, and the count. */
+async function soloCrush(bp: BattlePhase, h: Hit, cine: CrushCine) {
+  const { target } = bp, slain = !G.alive(target), dealt = shares(cine.hits.map(x => x.weight), h.dmg), { parts, over } = credit(bp, h);
+  const cls = document.body.classList, banner = UI.$('banner').classList;
+  let said: string | null = null;
+  banner.remove('show'); // an earlier banner would play again in the new style
+  cls.add('crush', 'grim');
+  await view.leaderCrush(target.id, bp.leader.id, cine, f => {
+    if (cine.cuts.includes(f)) UI.clearFloats();
+    const line = cine.captions.find(l => f >= l.f && f < l.to)?.text ?? null, cue = cine.cues[f];
+    if (line !== said) UI.caption(said = line);
+    if (f === cine.eyes?.f) UI.eyes('in');
+    if (f === cine.eyes?.to) UI.eyes('out');
+    if (f === cine.banner.f) UI.banner(cine.title);
+    if (f === cine.banner.to) banner.remove('show');
+    if (cue) sfx(cue);
+    cine.hits.forEach((hit, i) => {
+      if (hit.f !== f) return;
+      if (!cue) sfx(hit.heavy ? 'hit' : 'chain', i + 1); // one sound a frame
+      const v = cine.victimAt(f, slain), p = view.stageScreen(v.x, v.y + 24);
+      if (dealt[i]) UI.float({ x: p.x + ((i % 3) - 1) * 40, y: p.y }, `${dealt[i]}`, 'grim', 350); // side by side: they come 2 frames apart
+    });
+  });
+  UI.clearFloats(); UI.caption(null); UI.eyes('none');
+  banner.remove('show');
+  sfx('crush');
+  view.shake(0.25);
+  const stack = UI.tally(over(), parts, h.overkill, false);
+  cls.add('spent'); // the HUD returns
+  UI.drainGauge();
+  for (let k = 1 - 3 * parts.length; k <= COUNT; k++) { if (k > 0) stack.total(countUp(h.dmg, k)); await sleep(1000 / 30); } // the total starts when the last share is in
+  await sleep(500);
+  UI.hud(s, c.plumeUses);
+  stack.end();
+  cls.remove('crush', 'grim', 'spent');
 }
 
 async function battle(leader: G.Unit, target: G.Unit) {
@@ -376,6 +421,7 @@ async function battle(leader: G.Unit, target: G.Unit) {
     if (e.code === 'Space') { e.preventDefault(); crush(); }
   };
   UI.openBattle(bp, press, crush);
+  view.prepareCrush(leader.id);
   while (!bp.over(t)) {
     render();
     await frame();
@@ -533,7 +579,7 @@ async function training() {
     const r = await result;
     if (r === 'lose') {
       await sleep(900);
-      await UI.screen('<h2>The yard is lost</h2><p>Wylfred or the whole band fell. No harm done: nothing here counts.</p>', [{ label: 'Try again', value: '' }]);
+      await UI.screen('<h2>The yard is lost</h2><p>Aldric or the whole band fell. No harm done: nothing here counts.</p>', [{ label: 'Try again', value: '' }]);
       continue;
     }
     break;

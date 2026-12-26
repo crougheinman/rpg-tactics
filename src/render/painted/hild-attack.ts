@@ -3,7 +3,7 @@
 import { CAST, RELEASE } from '../hild-blast';
 import { ELIN, EOUT, Ease, Key } from '../keys';
 import type { Clip, Rig } from './engine';
-import type { ComboMove } from './wylfred-combo';
+import type { ComboMove } from './aldric-combo';
 
 /** A key whose hair is blown up by `up`; its flutter runs with the frames. */
 const k = (f: number, up: number, o: Partial<Rig>, ease?: Ease): Key<Rig> => [f, { ...o, wind: [up, f] }, ease];

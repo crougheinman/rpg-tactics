@@ -14,12 +14,12 @@ const EYE = 'M-5 .5Q0-4 5-1.2Q4.4 3.8 0 4Q-3.4 3.8-5 .5Z';
 /** Painted busts in public/portraits (the one exception to zero-asset art; prompts in docs/portrait-prompts.md).
  *  Keys: lower-case cast names (either team keeps its own face), then foe classes for unnamed units. */
 export const PAINTED = new Map(Object.entries({
-  wylfred: 'wylfred', ylva: 'ylva', orm: 'orm', hild: 'hild', bersi: 'bersi', svala: 'svala', hel: 'hel', gondul: 'gondul',
+  aldric: 'aldric', ylva: 'ylva', orm: 'orm', hild: 'hild', bersi: 'bersi', svala: 'svala', hel: 'hel', gondul: 'gondul',
   brute: 'draugr', warlock: 'seidr-witch', skirmisher: 'reaver-archer',
 }));
 /** Mood variants of a painted bust: `<slug>-<mood>.webp` (same crop and size as the neutral one). A line asks for one with `mood`; unknown combos fall back to neutral. */
 export const MOODS = new Set([
-  'wylfred-angry', 'wylfred-grin', 'wylfred-pained', 'wylfred-smile',
+  'aldric-angry', 'aldric-grin', 'aldric-pained', 'aldric-smile',
   'ylva-angry', 'ylva-pained', 'ylva-smile',
   'orm-angry', 'orm-pained', 'orm-smile',
   'hild-pained', 'hild-smile',
@@ -114,7 +114,7 @@ export function svgPortrait(name: string, cls: ClassId = 'swordsman', team: Team
     for (const x of [22, 27, 32]) P(strand([x + 2, 72], [x - 2, 56], 2, -1), x === 27 ? L.accent : '#ece6d6', 0.5);
     o.push(`<circle cx="44" cy="86" r="2.4" fill="${L.trim}" stroke="${OUT}" stroke-width=".6"/><circle cx="44" cy="86" r="1.1" fill="${L.accent}"/>`);
   }
-  if (L.head === 'valkyrie') { // the bronze brooch of Wylfred's father, its pin mended with wire (stage 2 dialogue points at it)
+  if (L.head === 'valkyrie') { // the bronze brooch of Aldric's father, its pin mended with wire (stage 2 dialogue points at it)
     o.push(`<circle cx="57" cy="83.5" r="4.4" fill="none" stroke="${OUT}" stroke-width="3.6"/><circle cx="57" cy="83.5" r="4.4" fill="none" stroke="#b0703a" stroke-width="2.2"/>`);
     S('M51 87.6L63.6 79', '#e0a868', 1.2);
     S('M59.6 80L62 83.2M61 79.2L63.2 82.2', '#d8dce4', 0.7);
@@ -228,7 +228,7 @@ export function svgPortrait(name: string, cls: ClassId = 'swordsman', team: Team
       P(strand([41, 34], [8, 44], 2.6, -4), L.accent, 0.6); P(strand([41, 35], [12, 56], 2.2, -6), L.accent, 0.6);
       band(L.accent, 2.4);
       break;
-    case 'bare': // Wylfred: Hel's raven plume tucked behind the ear
+    case 'bare': // Aldric: Hel's raven plume tucked behind the ear
       feather([42, 42], [14, 60], '#2a2434');
       break;
     case 'horns': {

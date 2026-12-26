@@ -2,14 +2,14 @@
 // live loop (all six animations in turn at 30 fps) and the 3x sheet grid with a label per row and its palette, a reference-scale strip (sprites standing on iso tiles at 1x and 3x), tile
 // textures and side strips per stage, props, and the procedural SVG portraits beside the painted ones.
 import { CLASSES, ClassId, hashStr } from '../core/game';
-import { ANIM_LEN, ANIM_ROWS, FH, FOOT_X, FRAMES, FW, PAINTED_SPRITES, PropKind, SPRITE_FOOT, STAGE_PROPS, Team, paintedKey, propSprite, spriteFrames, unitSheet } from './art';
+import { ANIM_LEN, ANIM_ROWS, FH, FOOT_X, FRAMES, FW, PAINTED_SPRITES, PropKind, SPRITE_FOOT, STAGE_PROPS, Team, crushSheet, paintedKey, propSprite, spriteFrames, unitSheet } from './art';
 import { GH, GW, G_ROWS, gondulSheet } from './gondul';
 import { HH, HW, H_ROWS, helSheet } from './hel';
 import { Ix, MASTER, MASTER_RGB, blit } from './pixel';
 import { paintedSlug, portrait, svgPortrait } from './portrait';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
 
-const NAMED: [string, ClassId, Team][] = [['Wylfred', 'swordsman', 'ally'], ['Ylva', 'archer', 'ally'], ['Orm', 'mage', 'ally'], ['Hild', 'priest', 'ally'],
+const NAMED: [string, ClassId, Team][] = [['Aldric', 'swordsman', 'ally'], ['Ylva', 'archer', 'ally'], ['Orm', 'mage', 'ally'], ['Hild', 'priest', 'ally'],
   ['Bersi', 'knight', 'ally'], ['Svala', 'mage', 'ally'], ['Bersi', 'knight', 'enemy'], ['Svala', 'mage', 'enemy']];
 const FOES: ClassId[] = ['brute', 'skirmisher', 'warlock', 'stalker'];
 const FOE_NAMED = FOES.map((c): [string, ClassId, Team] => [CLASSES[c].name, c, 'enemy']); // named as in the game, so the painted ones show
@@ -68,6 +68,12 @@ export function gallery() {
       <div style="display:flex;gap:8px;align-items:flex-end"><canvas data-cameo="${name}" width="${w * 3}" height="${h * 3}" style="${css}"></canvas>${img(s.canvas, 1)}</div>
       <div style="display:flex;overflow-x:auto"><div style="flex:none">${labels}</div>${img(s.canvas, 3, ';flex:none')}</div></div>`;
   };
+  const crush = (name: string) => { // the leader's clip of an isolated Soul Crush: a live loop, the sheet at 1x and 3x
+    const s = crushSheet(name);
+    return s ? `<div id="crush-${name.toLowerCase()}" style="margin:10px 0"><div style="color:#c8b898;font-size:12px">${name}, Soul Crush &middot; ${s.count} frames of ${s.cell}x${s.cell}</div>
+      <div style="display:flex;gap:8px;align-items:flex-end"><canvas data-crush="${name}" width="${s.cell * 3}" height="${s.cell * 3}" style="${css}"></canvas>${img(s.canvas, 1)}</div>
+      <div style="overflow-x:auto">${img(s.canvas, 3)}</div></div>` : '';
+  };
   const classes = Object.keys(CLASSES) as ClassId[], h = (t: string) => `<h2 style="color:#d8b25a;font-weight:normal">${t}</h2>`;
   const kinds: TileKind[] = ['ground', 'rock', 'low'];
   const tiles = STAGES.map((st, i) => {
@@ -94,7 +100,7 @@ export function gallery() {
   el.innerHTML = h(`Master palette (${MASTER.length})`) + `<div>${MASTER.map(c => `<span style="display:inline-block;margin:2px;text-align:center;font-size:10px;color:#a8987c"><span style="display:block;width:40px;height:28px;background:${c}"></span>${c}</span>`).join('')}</div>`
     + h(`Reference scale: ${FW}x${FH} sprites on iso tiles, scene pixel scale (1 px = 1/${PXW} tile), 1x and 3x`)
     + STAGES.map((_, i) => { const c = scaleStrip(i, strip); return `<div>${img(c, 1)}</div><div>${img(c, 3)}</div>`; }).join('')
-    + h(`Named cast: sheet 1x (${FRAMES} frames), live loop 3x, frames 3x`) + [...NAMED, ...FOE_NAMED.filter(([n, , t]) => PAINTED_SPRITES[paintedKey(t, n)])].map(([n, c, t]) => sheet(n, c, t, hashStr(n))).join('') + CAMEOS.map(cameo).join('')
+    + h(`Named cast: sheet 1x (${FRAMES} frames), live loop 3x, frames 3x`) + [...NAMED, ...FOE_NAMED.filter(([n, , t]) => PAINTED_SPRITES[paintedKey(t, n)])].map(([n, c, t]) => sheet(n, c, t, hashStr(n))).join('') + NAMED.filter(([, , t]) => t === 'ally').map(([n]) => crush(n)).join('') + CAMEOS.map(cameo).join('')
     + h('Classes: ally then foe') + classes.map(c => sheet('', c, FOES.includes(c) ? 'enemy' : 'ally', hashStr(`e1${c}`)) + sheet('', c, FOES.includes(c) ? 'ally' : 'enemy', hashStr(`e2${c}`))).join('')
     + h('Variety: three seeds per class, native size') + (['ally', 'enemy'] as Team[]).map(t => `<div>${classes.map(c => [1, 2, 3].map(i => fig(img(frame0(c, hashStr(`v${i}${c}`), t), 1), '')).join('')).join('')}</div>`).join('')
     + h('Terrain per stage: tops at 4x, patch and sides at 3x, props 1x + 3x') + tiles
@@ -111,6 +117,12 @@ export function gallery() {
       x.clearRect(0, 0, cv.width, cv.height);
       const f = t % FRAMES;
       x.drawImage(s.canvas, (f % ANIM_LEN) * FW, Math.floor(f / ANIM_LEN) * FH, FW, FH, 0, 0, FW * 3, FH * 3);
+    }
+    for (const cv of el.querySelectorAll<HTMLCanvasElement>('canvas[data-crush]')) {
+      const { canvas, count, cols, cell } = crushSheet(cv.dataset.crush!)!, x = cv.getContext('2d')!, f = t % count;
+      x.imageSmoothingEnabled = false;
+      x.clearRect(0, 0, cv.width, cv.height);
+      x.drawImage(canvas, (f % cols) * cell, Math.floor(f / cols) * cell, cell, cell, 0, 0, cell * 3, cell * 3);
     }
     for (const { name, sheet, w, h, rows } of CAMEOS) {
       const s = sheet(), x = el.querySelector<HTMLCanvasElement>(`canvas[data-cameo="${name}"]`)?.getContext('2d'), f = t % (rows.length * ANIM_LEN);

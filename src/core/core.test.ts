@@ -75,12 +75,12 @@ describe('battle phase', () => {
     const target = makeUnit('t', 'T', 'brute', 'enemy', 3, 3), band = newCampaign().roster.map((r, i) => makeUnit(r.id, r.name, r.cls, 'ally', [3, 3, 2, 4][i], [4, 2, 3, 3][i], 0, !!r.hero));
     target.hp = 500;
     const bp = new BattlePhase(arena(target, ...band), target, band[0]);
-    expect(bp.pips).toEqual({ wylfred: 4, ylva: 3, orm: CLASSES.mage.pips, hild: CLASSES.priest.pips });
-    const hits = [0, 0.8, 1.6, 2.4, 3.2].map(t => bp.press('wylfred', t));
-    expect(hits.map(h => h?.dmg ?? 0)).toEqual([...[1, 2, 3, 4].map(n => damage(band[0].atk, target.def, blowOf('wylfred') * chainMult(n))), 0]);
-    expect([bp.pips.wylfred, bp.gauge]).toEqual([0, 4 * gaugeOf('wylfred', GAUGE_PER_HIT)]);
+    expect(bp.pips).toEqual({ aldric: 4, ylva: 3, orm: CLASSES.mage.pips, hild: CLASSES.priest.pips });
+    const hits = [0, 0.8, 1.6, 2.4, 3.2].map(t => bp.press('aldric', t));
+    expect(hits.map(h => h?.dmg ?? 0)).toEqual([...[1, 2, 3, 4].map(n => damage(band[0].atk, target.def, blowOf('aldric') * chainMult(n))), 0]);
+    expect([bp.pips.aldric, bp.gauge]).toEqual([0, 4 * gaugeOf('aldric', GAUGE_PER_HIT)]);
     expect(bp.press('ylva', 3.2)!.dmg).toBe(damage(band[1].atk, target.def, chainMult(5)));
-    expect(bp.gauge).toBe(4 * gaugeOf('wylfred', GAUGE_PER_HIT) + GAUGE_PER_HIT);
+    expect(bp.gauge).toBe(4 * gaugeOf('aldric', GAUGE_PER_HIT) + GAUGE_PER_HIT);
     const s = { ...createStage(newCampaign(), 0), grid: flat(), units: [target, ...band] };
     expect(attackPreview(s, band[0], target).dmg).toBe(hits[0]!.dmg); // the tooltip promises what the first hit deals
   });
@@ -354,12 +354,12 @@ describe('soul crush gauge', () => {
     const w = s.units[0]; // hero at 0,4 -> move adjacent
     w.x = 1; w.y = 4;
     const bp1 = new BattlePhase(s, target, w);
-    bp1.press('wylfred', 0); bp1.press('wylfred', 0.2);
+    bp1.press('aldric', 0); bp1.press('aldric', 0.2);
     bp1.finish();
     s.gauge += 20; // his two lighter hits alone would decay to nothing
-    expect(s.gauge).toBe(2 * gaugeOf('wylfred', GAUGE_PER_HIT) + 20);
+    expect(s.gauge).toBe(2 * gaugeOf('aldric', GAUGE_PER_HIT) + 20);
     startAllyPhase(s);
-    expect(s.gauge).toBe(2 * gaugeOf('wylfred', GAUGE_PER_HIT) + 20 - GAUGE_DECAY);
+    expect(s.gauge).toBe(2 * gaugeOf('aldric', GAUGE_PER_HIT) + 20 - GAUGE_DECAY);
     s.gauge = 100;
     const bp2 = new BattlePhase(s, target, w);
     expect(bp2.crushReady).toBe(true);
@@ -428,7 +428,7 @@ describe('status effects', () => {
     foe.x = 5; foe.y = 5; foe.hp = 999;
     bersi.x = 4; bersi.y = 5; w.x = 5; w.y = 4;
     const bp = new BattlePhase(s, foe, w);
-    expect(bp.press('wylfred', 0)!.stagger).toBeUndefined();
+    expect(bp.press('aldric', 0)!.stagger).toBeUndefined();
     expect(bp.press('bersi', 0.3)!.stagger).toBeUndefined(); // chain 2
     expect(bp.press('bersi', 0.6)!.stagger).toBe(true); // chain 3
     bp.finish();
@@ -460,9 +460,9 @@ describe('stage-end fates', () => {
     s.units[2].hp = 0;
     const r = endStage(c, s);
     expect(r.fates).toEqual([
-      { name: 'Wylfred', fate: 'standing' }, { name: 'Ylva', fate: 'plume' }, { name: 'Orm', fate: 'fallen' }, { name: 'Hild', fate: 'standing' },
+      { name: 'Aldric', fate: 'standing' }, { name: 'Ylva', fate: 'plume' }, { name: 'Orm', fate: 'fallen' }, { name: 'Hild', fate: 'standing' },
     ]);
-    expect(c.roster.map(r => r.id)).toEqual(['wylfred', 'orm', 'hild']); // Orm is back next stage
+    expect(c.roster.map(r => r.id)).toEqual(['aldric', 'orm', 'hild']); // Orm is back next stage
     expect(createStage(c, 1).units.find(u => u.id === 'orm')!.hp).toBeGreaterThan(0);
   });
 });

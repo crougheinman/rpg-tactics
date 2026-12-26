@@ -3,7 +3,7 @@
 import { LAND, MEND } from '../mend';
 import { ELIN, EOUT, Pt } from '../keys';
 import type { Clip, Rig } from './engine';
-import type { ComboMove } from './wylfred-combo';
+import type { ComboMove } from './aldric-combo';
 
 const p = (o: Partial<Rig>) => o;
 /** The staff's head going round over her: hand and angle; the near hand is held out over the ground. */

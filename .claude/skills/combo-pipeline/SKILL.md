@@ -1,9 +1,9 @@
 ---
 name: combo-pipeline
-description: Give a painted character a battle-phase combo (several attacks played in turn, one per button press, like Wylfred's 4 sword moves and Ylva's 3 shots) or a multi-hit spell (like Orm's 4 orbs): the ATTACK table, the move clips, effects that fly outside the 32 px frame, the press-vs-blow timing in main.ts, Soul Crush, balance and tests. Use when the user asks for a new attack, combo, spell, projectile or attack effect for a unit, or asks to change a combo's speed, lock, damage or moves. Builds on pixel-sprite-pipeline (read it first for stills, specs and contact sheets).
+description: Give a painted character a battle-phase combo (several attacks played in turn, one per button press, like Aldric's 4 sword moves and Ylva's 3 shots) or a multi-hit spell (like Orm's 4 orbs): the ATTACK table, the move clips, effects that fly outside the 32 px frame, the press-vs-blow timing in main.ts, Soul Crush, balance and tests. Use when the user asks for a new attack, combo, spell, projectile or attack effect for a unit, or asks to change a combo's speed, lock, damage or moves. Builds on pixel-sprite-pipeline (read it first for stills, specs and contact sheets).
 ---
 
-# Combo pipeline (rpg-tactics, learned 2026-12-24 from Wylfred, Ylva and Orm)
+# Combo pipeline (rpg-tactics, learned 2026-12-24 from Aldric, Ylva and Orm)
 
 `CLAUDE.md` (Layout: the combo, Orm's spell, `crush.ts` bullets) is the source of truth for file layout. `pixel-sprite-pipeline` covers the still, the spec and the animation basics. This skill is the layer on top: what a combo is, how it is wired from the rules table to the pixels, and what went wrong before.
 
@@ -12,14 +12,14 @@ description: Give a painted character a battle-phase combo (several attacks play
 - Every move/spell clip starts and ends on the **idle frame 0 pose** (the engine's `rest`), so any move can follow any other and a press at the lock can cut the previous move's tail short.
 - The blow (damage float, sound, shake, HP/Sin on the sheet, the victim's hit or death) fires on **clip frame `ATTACK_IMPACT` = 12**. A spell's hits fire on its own impact frames. Everything the player sees as "the hit" waits for that frame; the press itself is instant.
 - Combo art follows the sprite rules: only colours that exist in the still (effects use their own small palettes in the pure modules), nothing on the frame border, right-facing figure, foot anchor unchanged.
-- Specs import from `../keys` / `./engine` / `./wylfred-combo` (types only), never from `art.ts`.
+- Specs import from `../keys` / `./engine` / `./aldric-combo` (types only), never from `art.ts`.
 - Commits authored `crougheinman <51248318+crougheinman@users.noreply.github.com>`, no Claude trailer, only when asked. Add a dated `CLAUDE.md` changelog line and fix the Layout bullets that became wrong.
 
 ## 1. Decide the design first (ask the user if open)
 Write these down before any code; most of the user's Q&A was about exactly these:
-- Which unit (key = its id in `ATTACK`, lower case; its name in `COMBO_MOVE`, as in `PAINTED_SPECS`) and which kind: **sequence** (N moves, N presses, e.g. Wylfred 4, Ylva 3), **spell** (one press, several hits) or both.
+- Which unit (key = its id in `ATTACK`, lower case; its name in `COMBO_MOVE`, as in `PAINTED_SPECS`) and which kind: **sequence** (N moves, N presses, e.g. Aldric 4, Ylva 3), **spell** (one press, several hits) or both.
 - Per move: a name/idea, silhouette, where the blow lands (frame 12), what flies outside the frame (arrow, orb, wing, slash trail).
-- `lock` seconds between accepted presses (a press inside it is ignored and uses no pip), and whether it is shorter than the 1 s clip (Wylfred 0.8: the next move starts over frames 24-29 of the last).
+- `lock` seconds between accepted presses (a press inside it is ignored and uses no pip), and whether it is shorter than the 1 s clip (Aldric 0.8: the next move starts over frames 24-29 of the last).
 - Does the move counter carry across battle phases? (Yes today: `Attacks` is created per stage / training start in `main.ts`; locks never carry.)
 - `blow`: damage share of one hit. More presses = more hits, so balance usually needs `blow < 1` (see §6).
 - What Soul Crush shows for this unit (its LAST combo move, or the plain attack when it has no combo).
@@ -28,7 +28,7 @@ Write these down before any code; most of the user's Q&A was about exactly these
 One line per character:
 ```ts
 export const ATTACK: Record<string, { lock: number; moves: number; blow?: number; gauge?: number; hits?: number }> = {
-  wylfred: { lock: 0.8, moves: 4, blow: 0.6, gauge: 10 },
+  aldric: { lock: 0.8, moves: 4, blow: 0.6, gauge: 10 },
   ylva: { lock: 1, moves: 3 },
   orm: { lock: 1.2, moves: 1, hits: 4 },   // spell: lock = length of the cast (36 frames / 30)
 };
@@ -39,12 +39,12 @@ export const ATTACK: Record<string, { lock: number; moves: number; blow?: number
 - Add the unit to `combo.test.ts` (sequence order, lock refusal, carry-over, pips) - copy the Ylva/Orm cases.
 
 ## 3. The art (Opus agents, one per unit, see `pixel-sprite-pipeline` §4)
-**Sequence moves** (`painted/<name>-combo.ts`, template `wylfred-combo.ts`):
+**Sequence moves** (`painted/<name>-combo.ts`, template `aldric-combo.ts`):
 - A `Clip[]` exported as `combo`, hooked into the character's spec (`combo` field of `PaintedSpec`) and built by `paintedCombo()` in `engine.ts` with the same palette and anchor as the normal frames. A keyframed clip runs to its last key, however long.
 - Each clip = keyframes `[frame, Rig pose, ease]` with the shared eases (`EIN`, `ELIN`, `EOUT`): anticipation 0-10, blow on **12**, follow-through, back to `rest` by ~27-29. Reuse the spec's own Rig fields; extend `Rig` (e.g. `two`, `back`, `fx`) in `engine.ts` only when a move truly needs it (serialised, lead edits `engine.ts`), and rerun the checksum test so older characters' frames stay byte-identical.
 - Effects in the frame (slash trail, star, sparks) are chosen by `Rig.fx` (ids from 10 up; 1-4 belong to the plain attack) and drawn with the still's own inks (`kit.ink('h'|'v'|'i')`). Draw a trail as an ellipse arc about a pivot, thin where it starts, wide and white at the blade.
 - Make moves **distinct at the blow** (different silhouette; the test requires the frame-12 images to differ by more than 80 px). A move may turn the figure: Ylva's back views are `patch`-only parts transcribed from the user's other PixelLab rotations (so ask for / use more than the one rotation when a move needs a back or side view), selected by `Rig.back`.
-- `COMBO_MOVE` (exported from `painted/wylfred-combo.ts` as `ComboMove`, registered by NAME in `painted/index.ts`): per move, `lift: number[]` (sprite px the scene raises the whole figure, 30 values) and `slide: number[]` (px backward). Use it for jumps and hops that would not fit the 32 px frame (move 4: parabola up to 10 px; move 3: hop back 7 px). Arrays must be as long as the clip (tested). The slide flips with Q/E.
+- `COMBO_MOVE` (exported from `painted/aldric-combo.ts` as `ComboMove`, registered by NAME in `painted/index.ts`): per move, `lift: number[]` (sprite px the scene raises the whole figure, 30 values) and `slide: number[]` (px backward). Use it for jumps and hops that would not fit the 32 px frame (move 4: parabola up to 10 px; move 3: hop back 7 px). Arrays must be as long as the clip (tested). The slide flips with Q/E.
 - `art.ts` `comboSheet(name)` packs the rows (one per move, 960 px wide) plus a lone `shadow` canvas; it is `undefined` for characters without a combo or a failed load, and then the plain attack plays. Nothing to edit there for a new character.
 
 **Things that do not fit the 32 px frame are drawn by the SCENE from a pure module** (template `arrow.ts` + `arrow.test.ts`): give it deterministic pure functions of the frame (`arrowAt(dx, dy, f)`, `wingAt`, `dustAt`) returning dots `{x, y, w, ink, a}` in its own small palette; constants for release/flight frames so the projectile is seen in flight and ARRIVES on frame 12 at any range (`FLIGHT` 3 frames, `RELEASE = 12 - 3`: fast, short, readable); a `Shot` on the move's `ComboMove` entry (`shot: { from, wing }`). Test it like the others (finite, ordered, deterministic, lands on 12).
@@ -69,10 +69,10 @@ Already generic; a new character should need no new scene code unless it adds a 
 - No new sound is required (each blow reuses `sfx('hit')`); a special sound is one `sfx` case in `audio.ts`.
 
 ## 6. Balance (do not skip)
-More presses or hits raise damage and fill the Soul Crush gauge faster. Wylfred's four presses pushed the greedy bot to 99 / 82 / 83 (guard red), so each blow was set to half damage (`blow: 0.5`) -> 93 / 79 / 69 (targets 91 / 78 / 60; guard bands 80-98 / 62-88 / 45-75 in `sim.test.ts`). The sim respects the locks (it takes `ATTACK` and `Attacks`), so a new entry is simulated automatically: run `npx vitest run src/core/sim.test.ts`, tune `blow` and `gauge` (Soul Crush gauge per hit, default 20), and TELL THE USER the before / after numbers. Since 2026-12-26 he has `blow: 0.6, gauge: 10` instead -> 94 / 83 / 61.
+More presses or hits raise damage and fill the Soul Crush gauge faster. Aldric's four presses pushed the greedy bot to 99 / 82 / 83 (guard red), so each blow was set to half damage (`blow: 0.5`) -> 93 / 79 / 69 (targets 91 / 78 / 60; guard bands 80-98 / 62-88 / 45-75 in `sim.test.ts`). The sim respects the locks (it takes `ATTACK` and `Attacks`), so a new entry is simulated automatically: run `npx vitest run src/core/sim.test.ts`, tune `blow` and `gauge` (Soul Crush gauge per hit, default 20), and TELL THE USER the before / after numbers. Since 2026-12-26 he has `blow: 0.6, gauge: 10` instead -> 94 / 83 / 61.
 
 ## 7. Tests that cover a new character without edits
-`painted.test.ts` runs `describe.each(Object.keys(COMBO_MOVE))`: moves are ANIM_LEN frames (a spell: `CAST`), deterministic, in the still's colours, first and last frame = idle, blows differ, `lift` / `slide` as long as the clip. Add: a pure test for each new effect module (arrow/spell style), `combo.test.ts` cases, and a checksum for Wylfred's frames if `engine.ts` changed (update it only on purpose).
+`painted.test.ts` runs `describe.each(Object.keys(COMBO_MOVE))`: moves are ANIM_LEN frames (a spell: `CAST`), deterministic, in the still's colours, first and last frame = idle, blows differ, `lift` / `slide` as long as the clip. Add: a pure test for each new effect module (arrow/spell style), `combo.test.ts` cases, and a checksum for Aldric's frames if `engine.ts` changed (update it only on purpose).
 
 ## 8. Verify yourself (agents' reports are claims)
 1. Fresh `npx tsc --noEmit`, `npx vitest run`, `npm run build` (last known: 316 tests, app 264.17 kB).

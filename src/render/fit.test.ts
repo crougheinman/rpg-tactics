@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAP_H, MAP_W, nearestWithin, panLimit, pinchStep, viewScale, zoomPan } from './fit';
+import { MAP_H, MAP_W, nearestWithin, panLimit, pinchStep, shotScale, viewScale, zoomPan } from './fit';
 
 describe('viewScale', () => {
   it('keeps the desktop scale and fits the map across phones and tablets', () => {
@@ -16,6 +16,21 @@ describe('viewScale', () => {
         expect(n / dpr).toBeGreaterThanOrEqual(0.9); // a buffer pixel never shrinks below ~1 CSS px (units stay ~26 px tall)
       }
     expect(viewScale(100, 100, 1)).toBe(1);
+  });
+});
+
+describe('shotScale', () => {
+  it('is the largest whole zoom that shows the whole shot, never below 1', () => {
+    expect(shotScale(1280, 800, 1, 170, 116)).toBe(6);
+    expect(shotScale(1280, 800, 1, 80, 56)).toBe(14); // a close-up
+    for (const [w, h] of [[360, 640], [375, 812], [667, 375], [1024, 768], [1280, 800]]) for (const dpr of [1, 1.5, 2, 3]) for (const [sw, sh] of [[80, 56], [120, 64], [170, 116]]) {
+      const n = shotScale(w, h, dpr, sw, sh);
+      expect(Number.isInteger(n)).toBe(true);
+      expect((w * dpr) / n).toBeGreaterThanOrEqual(sw);
+      expect((h * dpr) / n).toBeGreaterThanOrEqual(sh);
+      expect(n + 1 > (w * dpr) / sw || n + 1 > (h * dpr) / sh).toBe(true); // one more would cut it
+    }
+    expect(shotScale(100, 100, 1, 170, 116)).toBe(1);
   });
 });
 

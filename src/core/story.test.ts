@@ -53,7 +53,7 @@ describe('story.json', () => {
     };
     for (const { at, l } of all) {
       const msg = `${at}: ${l.text}`;
-      expect(['', 'Hel', 'Gondul', 'Wylfred', ...names], msg).toContain(l.who);
+      expect(['', 'Hel', 'Gondul', 'Aldric', ...names], msg).toContain(l.who);
       expect(l.text.trim(), msg).not.toBe('');
       expect(Object.keys(l).filter(k => !['who', 'text', 'if', 'mood', 'cue'].includes(k)), msg).toEqual([]);
       if (l.mood) expect(MOODS.has(`${PAINTED.get(l.who.toLowerCase())}-${l.mood}`), `${msg} [${l.mood}]`).toBe(true);
@@ -93,7 +93,7 @@ describe('story.json', () => {
     for (const f of FACTIONS) for (const at of ['1 intro', '1 outro']) {
       const lines = scene(scenes.find(([k]) => k === at)![1], camp([...COMPANIONS, RECRUIT[f]], f));
       expect(lines.length, at).toBeGreaterThan(3);
-      expect(lines.every(l => ['', 'Hel', 'Gondul', 'Wylfred'].includes(l.who)), at).toBe(true);
+      expect(lines.every(l => ['', 'Hel', 'Gondul', 'Aldric'].includes(l.who)), at).toBe(true);
     }
   });
 

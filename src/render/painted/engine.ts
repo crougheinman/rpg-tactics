@@ -14,6 +14,8 @@ export interface Rig {
   flip: number; // a somersault backward in mid-air, in quarter turns (4 = once round) about the frame's middle, where it has the most room; COMBO_MOVE's lift carries it
   two: number; back: number; // the far hand's way from its place (0) to the weapon's grip (1); 1: arm and weapon go behind the figure (stepped)
   wind: Pt; // loose hair blown up from below: [how far 0-1, time in frames (its flutter)]; [0, 0] = hanging as painted (Hild)
+  arm: Pt; nod: number; // the free far hand's shift from its painted place, on an arm of its own ([0, 0] = as painted); the head bowed (+) or thrown back (-), about 7 degrees each
+  free: number; ground: number; // both stepped, for frames with room around the figure (paintedCrush): 1 = the weapon is not shortened at the frame's edges, 2 = nor at the ground; 1 = `flip` tilts only what is above the legs, about the hips, and the lowest pixel is put on the soles' row
   pull: number; fx: number; // free for the character's own draw: a gradual one (bow string, staff glow), a stepped one (slash trail strength, arrow gone)
 }
 /** One animation: keyframes (frames 0-29, only what differs from the rest pose; hem and tail follow 2-3 frames late), or the pose of each frame. */
@@ -58,6 +60,8 @@ export interface PaintedSpec {
   attack: Clip;
   /** Further attacks for the battle phase, played in turn (paintedCombo); same rule as `attack`, but a keyframed one runs to its last key, however long that is. */
   combo?: Clip[];
+  /** His part in an isolated Soul Crush (paintedCrush): one long clip, as many frames as its last key says, on a larger cell. */
+  crush?: Clip;
   /** Px: how far the chest sinks (1), the hem lifts (1.6). */
   idle?: { breath?: number; hem?: number };
   /** Px: half a step (4), foot lift (2), where the hips draw the [near, far] foot ([2, -2]), torso bob (1, upward), [weapon, far] hand swing ([2, 1]), hand lift (1). */
@@ -106,27 +110,40 @@ export function pens(still: Ix, { mask, inks, patch }: Pick<PaintedSpec, 'mask' 
 export const paintedFrames = (still: Ix, spec: PaintedSpec, dx = 0, dy = 0): Ix[] => animator(still, spec, dx, dy).rows();
 /** Pure: the frames of each move of the spec's combo (ANIM_LEN, or up to its last key), made exactly like paintedFrames (same palette, same anchor); [] without one. */
 export const paintedCombo = (still: Ix, spec: PaintedSpec, dx = 0, dy = 0): Ix[][] => animator(still, spec, dx, dy).combo();
+/** Pure: the frames of the spec's `crush` clip, `pad` px of room on every side of the usual frame (8: 48x48, the soles on row 39); [] without one. */
+export const paintedCrush = (still: Ix, spec: PaintedSpec, dx = 0, dy = 0, pad = 8): Ix[] => animator(still, spec, dx, dy).crush(pad);
 
 function animator(still: Ix, spec: PaintedSpec, dx: number, dy: number) {
   const N = still.w, { parts, begin, ink, set, stamp, solid, bar } = pens(still, spec), blacks = (spec.blacks ?? ['K']).map(ink);
   const { hip, boot, kneel } = spec.legs;
   const leg = (k: 'L' | 'R', [fx, lift]: Pt, x0: number) => stamp(k, 0, 0, (_, y) => [x0 + (R(fx) - x0) * Math.min(1, Math.max(0, (y - hip) / (boot - hip))), y >= boot ? -R(lift) : 0]);
+  /** A leg too far out for that (a lunge, a leap): redrawn as a bar from the hip `y0` px down to the boot, in the colours of its first row. */
+  const reach = (k: 'L' | 'R', [fx, lift]: Pt, x0: number, y0: number) => {
+    const px = parts[k] ?? [], row = px.filter(([, y]) => y === hip).sort((a, b) => a[0] - b[0]), mid = row.reduce((n, [x]) => n + x, 0) / row.length, cloth = row.map(q => q[2]).filter(c => !blacks.includes(c));
+    const o: Pt = [mid + x0, hip + 1 + y0 * 0.4], to: Pt = [mid + R(fx), boot - R(lift)], len = Math.hypot(to[0] - o[0], to[1] - o[1]), wide = cloth.length / 2 + 0.2;
+    solid(bar(o, Math.atan2(to[1] - o[1], to[0] - o[0]), (u, v) => (u >= -2 && u <= len && Math.abs(v) < wide - (0.7 * u) / len ? cloth[Math.min(cloth.length - 1, Math.floor(wide - v))] : -1)));
+    for (const [x, y, c] of px) if (y >= boot) set(x + R(fx), y - R(lift), c);
+  };
 
-  const draw = (p: Rig): Img => {
+  const draw = (p: Rig, only?: 'body' | 'legs'): Img => {
     const img = begin(), X = R(p.lean), Y = R(p.bob), cy = Y + R(p.br);
     const legs = () => {
-      leg('R', p.ff, X * 0.5);
+      if (only === 'body') return;
+      const far = (f: Pt) => p.free > 0 && (Math.abs(f[0] - X * 0.5) > 5 || f[1] < -1);
+      if (far(p.ff)) reach('R', p.ff, X * 0.7, Y); else leg('R', p.ff, X * 0.5);
       if (p.kneel > 0.5 && p.rot < 0.15) parts.L?.forEach(([x, y, c]) => set(kneel[0] - y + R(p.nf[0]), kneel[1] + x, c)); // a quarter turn, shin and boot on the ground behind the knee
+      else if (far(p.nf)) reach('L', p.nf, X * 0.7, Y);
       else leg('L', p.nf, X * 0.5);
     };
-    spec.draw({ X, Y, cy, hd: [X + R(p.head[0]), cy + R(p.head[1])], H: [R(p.hand[0]) + X, R(p.hand[1]) + Y], ink, set, stamp, solid, bar, legs }, p);
+    if (only === 'legs') legs();
+    else spec.draw({ X, Y, cy, hd: [X + R(p.head[0]), cy + R(p.head[1])], H: [R(p.hand[0]) + X, R(p.hand[1]) + Y], ink, set, stamp, solid, bar, legs }, p);
     return img;
   };
 
-  const [gx, gy] = spec.grip, base: Rig = { bob: 0, lean: 0, br: 0, head: [0, 0], hand: spec.grip, ang: spec.ang, far: [0, 0], nf: [0, 0], ff: [0, 0], kneel: 0, sway: [0, 0], tail: [0, 0], tip: 0, shut: 0, rot: 0, fy: 0, flip: 0, two: 0, back: 0, wind: [0, 0], pull: 0, fx: 0 };
+  const [gx, gy] = spec.grip, base: Rig = { bob: 0, lean: 0, br: 0, head: [0, 0], hand: spec.grip, ang: spec.ang, far: [0, 0], nf: [0, 0], ff: [0, 0], kneel: 0, sway: [0, 0], tail: [0, 0], tip: 0, shut: 0, rot: 0, fy: 0, flip: 0, two: 0, back: 0, wind: [0, 0], arm: [0, 0], nod: 0, free: 0, ground: 0, pull: 0, fx: 0 };
   const play = (clip: Clip, lag = 2): Rig[] => {
     if (typeof clip === 'function') return frames30(i => ({ ...base, ...clip(i) }));
-    const s = track(base, clip, ['shut', 'fx', 'back']);
+    const s = track(base, clip, ['shut', 'fx', 'back', 'free', 'ground']);
     return Array.from({ length: clip.at(-1)![0] + 1 }, (_, i) => ({ ...s(i), sway: s(i - lag).sway, tail: s(i - lag - 1).tail }));
   };
 
@@ -167,6 +184,11 @@ function animator(still: Ix, spec: PaintedSpec, dx: number, dy: number) {
   const PIV = spec.pivot, box = (g: Img) => { let x0 = W, x1 = 0, y0 = W, y1 = 0; g.forEach((v, q) => { if (v >= 0) { const x = q % W - O, y = ((q / W) | 0) - O; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }); return [x0, x1, y0, y1]; };
   const [, , fy0, fy1] = box(draw(last)), slide = R(FOOT_X * N - 0.5 - dx - (fy1 - fy0) / 2) - (PIV[0] + fy0 - PIV[1]);
   const turned = (p: Rig): Img => {
+    if (p.ground) { // the body tilts about the hips over legs that stand as posed; then all of it is set down on the soles' row
+      const legs = p.flip ? draw(p, 'legs') : null, body = legs ? turn(draw(p, 'body'), (p.flip * Math.PI) / 2, [R(FOOT_X * N - 0.5 + p.lean) - dx, hip + 2 + R(p.bob)], 0, blacks) : draw(p);
+      const out = legs ? body.map((v, i) => (v >= 0 ? v : legs[i])) : body, up = box(out)[3] - (N - 1 - dy);
+      return up ? out.map((_, i) => out[i + up * W] ?? -1) : out;
+    }
     const src = draw(p);
     if (p.flip % 4) return turn(src, (p.flip * Math.PI) / 2, [(N - 1) / 2 - dx, (N - 1) / 2 - dy], 0, blacks);
     if (p.rot < 0.01) return src;
@@ -174,18 +196,31 @@ function animator(still: Ix, spec: PaintedSpec, dx: number, dy: number) {
     const nx = Math.max(0, 1 - dx - x0) + Math.min(0, N - 2 - dx - x1), ny = N - 1 - R(p.rot) + R(p.fy) - dy - y1; // kept inside the frame and on the ground
     return out.map((_, i) => out[i - ny * W - nx] ?? -1);
   };
-  const finish = (p: Rig): Ix => {
-    const big = turned(p), px = new Int16Array(N * N).fill(-1);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const i = (y - dy + O) * W + x - dx + O;
-      px[y * N + x] = big[i] < 0 && [i - 1, i + 1, i - W, i + W].every(j => big[j] >= 0) ? big[i - W] : big[i]; // a pinhole between two parts takes the pixel above
+  const finish = (p: Rig, pad = 0): Ix => {
+    const M = N + 2 * pad, big = turned(p), px = new Int16Array(M * M).fill(-1);
+    for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
+      const i = (y - dy - pad + O) * W + x - dx - pad + O;
+      px[y * M + x] = big[i] < 0 && [i - 1, i + 1, i - W, i + W].every(j => big[j] >= 0) ? big[i - W] : big[i]; // a pinhole between two parts takes the pixel above
     }
-    px.forEach((v, i) => { if (v >= 0 && ![i % N ? i - 1 : -1, i % N < N - 1 ? i + 1 : -1, i - N, i + N].some(j => px[j] >= 0)) px[i] = -1; }); // a crumb of a slash trail that the figure cut off
-    return { w: N, h: N, px };
+    px.forEach((v, i) => { if (v >= 0 && ![i % M ? i - 1 : -1, i % M < M - 1 ? i + 1 : -1, i - M, i + M].some(j => px[j] >= 0)) px[i] = -1; }); // a crumb of a slash trail that the figure cut off
+    return { w: M, h: M, px };
+  };
+  /** For the large poses: scraps that a stretch tore off the figure go, and where a bowed head broke its outline the edge is inked again. */
+  const tidy = (f: Ix, line: boolean): Ix => {
+    const M = f.w, px = f.px, near4 = (i: number) => [i % M ? i - 1 : -1, i % M < M - 1 ? i + 1 : -1, i - M, i + M], seen = new Set<number>();
+    px.forEach((v, i) => {
+      if (v < 0 || seen.has(i)) return;
+      const part = [i];
+      seen.add(i);
+      for (const q of part) for (const j of near4(q)) if (px[j] >= 0 && !seen.has(j)) { seen.add(j); part.push(j); }
+      if (part.length < 24) for (const q of part) px[q] = -1;
+    });
+    return line ? { ...f, px: px.map((v, i) => (v >= 0 && near4(i).some(j => !(px[j] >= 0)) ? blacks.includes(v) ? v : blacks[0] : v)) } : f;
   };
   return {
-    rows: () => [play(c.idle ?? idle), play(c.walk ?? walk), play(spec.attack), play(c.hit ?? hit), fall, play(ko)].flat().map(finish),
-    combo: () => (spec.combo ?? []).map(clip => play(clip).map(finish)),
+    rows: () => [play(c.idle ?? idle), play(c.walk ?? walk), play(spec.attack), play(c.hit ?? hit), fall, play(ko)].flat().map(p => finish(p)),
+    combo: () => (spec.combo ?? []).map(clip => play(clip).map(p => finish(p))),
+    crush: (pad: number) => (spec.crush ? play(spec.crush).map(p => tidy(finish(p, pad), p.nod !== 0)) : []),
   };
 }
 

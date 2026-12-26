@@ -13,6 +13,9 @@ export function viewScale(cssW: number, cssH: number, dpr: number, pxPerUnit = 2
   return Math.max(1, Math.min(fit(cssH, MAP_H), fit(cssW, MAP_W)));
 }
 
+/** The same for a cinematic's camera shot (crush-cine.ts): the largest whole n that still shows w x h stage pixels (1 stage pixel = 1 buffer pixel). */
+export const shotScale = (cssW: number, cssH: number, dpr: number, w: number, h: number) => Math.max(1, Math.floor(Math.min((cssW * dpr) / w, (cssH * dpr) / h)));
+
 /** Touch zoom multiplies the integer upscale (x1, x2, x3), so pixels stay crisp and the picking maths is unchanged. */
 export const ZOOM_MAX = 3;
 

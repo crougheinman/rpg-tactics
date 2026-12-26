@@ -2,7 +2,7 @@
 // the staff kicks as each orb leaves (RELEASES). Circle, orbs, explosions and smoke are the scene's (../spell.ts). The Soul Crush keeps his plain `attack`: this one is too long for its blow.
 import { CAST } from '../spell';
 import { ELIN, EOUT, Pt, smooth } from '../keys';
-import type { ComboMove } from './wylfred-combo';
+import type { ComboMove } from './aldric-combo';
 import type { Clip, Rig } from './engine';
 
 const UP = -Math.PI / 2, p = (o: Partial<Rig>) => o;

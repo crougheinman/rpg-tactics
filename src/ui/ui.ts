@@ -10,7 +10,7 @@ import { Box, settle } from './anchor';
 export const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`);
 
-const CAST: Record<string, ClassId> = { Wylfred: 'swordsman', Ylva: 'archer', Orm: 'mage', Hild: 'priest', Bersi: 'knight', Svala: 'mage', Gondul: 'knight' };
+const CAST: Record<string, ClassId> = { Aldric: 'swordsman', Ylva: 'archer', Orm: 'mage', Hild: 'priest', Bersi: 'knight', Svala: 'mage', Gondul: 'knight' };
 export const face = (name: string, cls?: ClassId, team?: Unit['team'], seed?: number, mood?: string) => portrait(name, cls ?? CAST[name], team, seed, mood);
 
 const pips = (n: number, max: number) => Array.from({ length: max }, (_, i) => `<span class="pip${i < n ? ' on' : ''}"></span>`).join('');
@@ -111,15 +111,17 @@ export function banner(text: string) {
   b.classList.add('show');
 }
 
-export function float(p: { x: number; y: number }, text: string, cls = '') {
+export function float(p: { x: number; y: number }, text: string, cls = '', ms = 1000) { // ms: how long its CSS animation runs (1 s: 30 frames at 30 fps)
   const d = document.createElement('div');
   d.className = `float ${cls}`;
   d.textContent = text;
   d.style.left = `${p.x + (Math.random() - 0.5) * 30}px`;
   d.style.top = `${p.y}px`;
   $('floats').appendChild(d);
-  setTimeout(() => d.remove(), 1000); // the float animation is 30 frames at 30 fps
+  setTimeout(() => d.remove(), ms);
 }
+/** Every number on screen goes at once (a camera cut). */
+export const clearFloats = () => $('floats').replaceChildren();
 
 // ---------- Soul Crush ----------
 
@@ -132,6 +134,22 @@ export function cutin(show: 'L' | 'R' | 'out' | 'none') {
     if (show === 'out') el.classList.add('out');
     if (show === 'none') { el.hidden = true; el.classList.remove('cutin', 'out'); if (el === R) L.append(...R.childNodes); }
   }
+}
+
+/** A leader's own cinematic: a band across the leader's angry eyes (its bust is loaded by openBattle) shoots in from the left, or out to the right; 'none' drops it. */
+export function eyes(show: 'in' | 'out' | 'none') {
+  const e = $('eyes');
+  if (show === 'in') e.hidden = false;
+  e.classList.toggle('out', show === 'out');
+  if (show === 'none') e.hidden = true;
+}
+/** What the leader shouts in it, across the lower third; null: nothing. */
+export function caption(text: string | null) {
+  const c = $('cap');
+  c.hidden = true;
+  c.textContent = text;
+  void c.offsetWidth; // each line comes in anew
+  c.hidden = !text;
 }
 
 /** The Soul Crush's damage stack, over the target's head (y), or under its feet where the banner leaves no room: each ally's share pops in 3 frames after the one before (CSS), then the total, counted up by the caller, and the sin.
@@ -254,6 +272,7 @@ export function screen(html: string, buttons: { label: string; value: string; su
 export function openBattle(bp: BattlePhase, onPress: (id: string) => void, onCrush: () => void) {
   const b = $('battle'), l = bp.leader;
   $('spkL').innerHTML = face(l.name, l.cls, l.team, hashStr(l.id + l.name), 'angry'); // hidden, so it is loaded when a Soul Crush needs it
+  $('eyes').innerHTML = face(l.name, l.cls, l.team, hashStr(l.id + l.name), 'angry');
   b.hidden = false;
   b.innerHTML = `<div><b id="bTarget"></b></div><div class="bar timer"><i id="bTime"></i></div>
     <div class="chain" id="bChain"></div><div>Soul Crush ${bar(bp.gauge, GAUGE_MAX, 'crush')}</div>
@@ -293,4 +312,4 @@ export function renderBattle(bp: BattlePhase, t: number, attacks: Attacks, owed:
   c.classList.toggle('ready', bp.crushReady);
 }
 
-export const closeBattle = () => { $('battle').hidden = true; $('spkL').innerHTML = ''; };
+export const closeBattle = () => { $('battle').hidden = true; $('spkL').innerHTML = $('eyes').innerHTML = ''; };

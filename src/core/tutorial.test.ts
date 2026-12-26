@@ -5,7 +5,7 @@ import { BATTLE_PAGES, LESSONS, Training, markTrainingDone, pick, trainingDone }
 describe('training stage', () => {
   const s = createTraining();
   it('has the four heroes, three weak foes, a raised tile beside the first foe and a wounded mage', () => {
-    expect(s.units.filter(u => u.team === 'ally').map(u => u.name)).toEqual(['Wylfred', 'Ylva', 'Orm', 'Hild']);
+    expect(s.units.filter(u => u.team === 'ally').map(u => u.name)).toEqual(['Aldric', 'Ylva', 'Orm', 'Hild']);
     expect(s.units.filter(u => u.team === 'enemy')).toHaveLength(3);
     const foe = s.units.find(u => u.id === 'e0')!, g = s.grid;
     expect(g.height[foe.y * g.w + foe.x - 1]).toBeGreaterThan(g.height[foe.y * g.w + foe.x]);
@@ -14,10 +14,10 @@ describe('training stage', () => {
     expect(outcome(s)).toBeNull();
     expect(s.units.every(alive)).toBe(true);
   });
-  it('lets Wylfred reach the foe in one move and Orm reach it too (the first lesson must be doable)', () => {
+  it('lets Aldric reach the foe in one move and Orm reach it too (the first lesson must be doable)', () => {
     // walk distance on the hand-made map: heroes start at most move+range away from foe A
     const foe = s.units.find(u => u.id === 'e0')!;
-    for (const [name, reach] of [['Wylfred', 4 + 1], ['Orm', 3 + 2]] as const) {
+    for (const [name, reach] of [['Aldric', 4 + 1], ['Orm', 3 + 2]] as const) {
       const u = s.units.find(x => x.name === name)!;
       expect(Math.abs(u.x - foe.x) + Math.abs(u.y - foe.y)).toBeLessThanOrEqual(reach);
     }

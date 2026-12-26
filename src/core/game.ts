@@ -211,7 +211,7 @@ export const STAGES: { seed: number; quota: number; enemies: ClassId[]; level: n
 export const newCampaign = (): Campaign => ({
   stage: 0, plumeUses: 0, faction: null, relics: 0, stalker: false,
   roster: [
-    { id: 'wylfred', name: 'Wylfred', cls: 'swordsman', hero: true },
+    { id: 'aldric', name: 'Aldric', cls: 'swordsman', hero: true },
     { id: 'ylva', name: 'Ylva', cls: 'archer' },
     { id: 'orm', name: 'Orm', cls: 'mage' },
     { id: 'hild', name: 'Hild', cls: 'priest' },

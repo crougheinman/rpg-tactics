@@ -2,7 +2,7 @@
 // hand flings a crow at the target on each of RELEASES. Crows, dust and smoke are the scene's (../crows.ts). The Soul Crush keeps her plain `attack`: this one is too long for its blow.
 import { CAST } from '../crows';
 import { EIN, ELIN, EOUT, Key, Pt, track } from '../keys';
-import type { ComboMove } from './wylfred-combo';
+import type { ComboMove } from './aldric-combo';
 import type { Clip, Rig } from './engine';
 
 const UP = -Math.PI / 2, p = (o: Partial<Rig>) => o;

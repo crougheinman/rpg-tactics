@@ -4,11 +4,12 @@ import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, FH, FRAMES, FW, PAINTED_SPRIT
 import { RELEASE } from './arrow';
 import { CAST as CROWS, FROM, RELEASES as THROWS } from './crows';
 import { GONDUL_PNG } from './gondul'; // scenery with a pipeline of their own: gondul.test.ts, hel.test.ts
+import { HITS, clock } from './grim-time';
 import { HEL_PNG } from './hel';
 import { CAST as BLAST, RELEASE as BLASTED } from './hild-blast';
 import { LAND, MEND } from './mend';
 import { CAST, FLIGHT, RELEASES } from './spell';
-import { COMBO_MOVE, FOE_CLOTH, PAINTED_SPECS, crimson, foeCloth, paintedCombo, paintedFrames, staticFrames } from './painted';
+import { COMBO_MOVE, FOE_CLOTH, PAINTED_SPECS, crimson, foeCloth, paintedCombo, paintedCrush, paintedFrames, staticFrames } from './painted';
 import { Ix, RGB, dist, flipX } from './pixel';
 import { decode } from './png.fixture';
 
@@ -54,7 +55,7 @@ describe('painted foes', () => {
   it('are picked by side and name: generic foes and the rivals of stage 3 yes, the rest of the cast on the enemy side or a foe\'s name among the allies no', () => {
     const painted = (team: 'ally' | 'enemy', name: string) => paintedKey(team, name) in PAINTED_SPRITES;
     for (const n of [CLASSES.brute.name, CLASSES.warlock.name, CLASSES.skirmisher.name, CLASSES.stalker.name]) expect([n, painted('enemy', n), painted('ally', n)]).toEqual([n, true, false]);
-    for (const n of ['Wylfred', 'Ylva', 'Orm', 'Hild', 'Bersi', 'Svala']) expect([n, painted('ally', n), painted('enemy', n)]).toEqual([n, true, n === 'Bersi' || n === 'Svala']);
+    for (const n of ['Aldric', 'Ylva', 'Orm', 'Hild', 'Bersi', 'Svala']) expect([n, painted('ally', n), painted('enemy', n)]).toEqual([n, true, n === 'Bersi' || n === 'Svala']);
     for (const f of ['a', 'b'] as const) { // the recruit turned down is there, under a painted name
       const c = newCampaign();
       chooseFaction(c, f);
@@ -72,9 +73,9 @@ describe('painted foes', () => {
     for (const f of [...ANIM.death, ...ANIM.ko]) expect([...frames[f].px]).toEqual([...code.frames[f].px].map(v => (v < 0 ? v : v + pal.length)));
   });
   it('with a spec: every finished frame is mirrored; an ally\'s is not', async () => {
-    const [key] = Object.keys(PAINTED_SPRITES).filter(k => k.startsWith('foe:')), foe = await load(key), ally = await load('Wylfred');
+    const [key] = Object.keys(PAINTED_SPRITES).filter(k => k.startsWith('foe:')), foe = await load(key), ally = await load('Aldric');
     expect(paintedLook(key, { ...foe, frames: [foe.img] }, code)).toEqual({ pal: foe.pal, frames: [flipX(foe.img)] });
-    expect(paintedLook('Wylfred', { ...ally, frames: [ally.img] }, code)).toEqual({ pal: ally.pal, frames: [ally.img] });
+    expect(paintedLook('Aldric', { ...ally, frames: [ally.img] }, code)).toEqual({ pal: ally.pal, frames: [ally.img] });
   });
 });
 
@@ -154,15 +155,15 @@ describe.each(Object.entries(PAINTED_SPECS).flatMap(([n, s]) => (s ? [[n, s] as 
   });
 });
 
-describe('painted Wylfred', () => {
-  const [, dx, dy] = PAINTED_SPRITES.Wylfred, spec = PAINTED_SPECS.Wylfred!;
+describe('painted Aldric', () => {
+  const [, dx, dy] = PAINTED_SPRITES.Aldric, spec = PAINTED_SPECS.Aldric!;
   it('is pixel for pixel what he was before the engine was shared (update the checksum when his art changes on purpose)', async () => {
     let h = 0x811c9dc5; // FNV-1a over both bytes of every pixel of the 180 frames
-    for (const f of paintedFrames((await load('Wylfred')).img, spec, dx, dy)) for (const v of f.px) for (const b of [v & 255, (v >> 8) & 255]) h = Math.imul(h ^ b, 0x01000193);
+    for (const f of paintedFrames((await load('Aldric')).img, spec, dx, dy)) for (const v of f.px) for (const b of [v & 255, (v >> 8) & 255]) h = Math.imul(h ^ b, 0x01000193);
     expect((h >>> 0).toString(16)).toBe('3fef2eef');
   });
   it('the blow reaches well past the resting sword on the impact frame', async () => {
-    const frames = paintedFrames((await load('Wylfred')).img, spec, dx, dy), [a, b] = [ANIM.attack[0], ANIM.attack[ATTACK_IMPACT]].map(f => box(frames[f]));
+    const frames = paintedFrames((await load('Aldric')).img, spec, dx, dy), [a, b] = [ANIM.attack[0], ANIM.attack[ATTACK_IMPACT]].map(f => box(frames[f]));
     expect(b.x1 - a.x1).toBeGreaterThanOrEqual(5);
   });
 });
@@ -216,19 +217,19 @@ describe.each(Object.keys(COMBO_MOVE))('%s\'s combo', name => {
   });
 });
 
-describe('Wylfred\'s four cuts', () => {
+describe('Aldric\'s four cuts', () => {
   it('are pixel for pixel what they were before Ylva had a combo (update the checksum when his art changes on purpose)', () => {
-    expect(fnv(combos.Wylfred.flat())).toBe('20912e31');
+    expect(fnv(combos.Aldric.flat())).toBe('20912e31');
   });
   it('land on the impact frame: as far out as the frame allows, well past the resting sword, and further than the frames before it', () => {
-    for (const m of combos.Wylfred) {
+    for (const m of combos.Aldric) {
       const x = m.map(f => box(f).x1);
       expect(x[ATTACK_IMPACT] - x[0]).toBeGreaterThanOrEqual(6);
       expect(Math.max(...x.slice(0, ATTACK_IMPACT))).toBeLessThan(x[ATTACK_IMPACT]);
     }
   });
   it('only the 3rd move slides (back, and in again for the blow) and only the 4th lifts (one arc, down before 18)', () => {
-    const zero = Array(ANIM_LEN).fill(0), [a, b, c, d] = COMBO_MOVE.Wylfred, slide = c.slide, lift = d.lift, top = lift.indexOf(Math.max(...lift));
+    const zero = Array(ANIM_LEN).fill(0), [a, b, c, d] = COMBO_MOVE.Aldric, slide = c.slide, lift = d.lift, top = lift.indexOf(Math.max(...lift));
     expect([a.lift, a.slide, b.lift, b.slide, c.lift, d.slide]).toEqual(Array(6).fill(zero));
     expect(Math.max(...slide)).toBeGreaterThanOrEqual(5);
     expect(slide[ATTACK_IMPACT]).toBeLessThanOrEqual(1);
@@ -236,6 +237,50 @@ describe('Wylfred\'s four cuts', () => {
     lift.forEach((v, i) => { if (i) expect(i <= top ? v >= lift[i - 1] : v <= lift[i - 1]).toBe(true); });
     expect(lift.slice(18).every(v => v === 0)).toBe(true);
     expect(lift[ATTACK_IMPACT]).toBeGreaterThan(0); // the cut comes down with him
+  });
+});
+
+// Aldric's part in his isolated Soul Crush
+describe('Aldric\'s Ruinous Grudge', () => {
+  const [, dx, dy] = PAINTED_SPRITES.Aldric, spec = PAINTED_SPECS.Aldric!, CELL = 48, PAD = 8, SOLES = 39, air = (i: number) => i >= 86 && i <= 121;
+  let still: Ix, pal: RGB[], frames: Ix[], idle: Ix;
+  const extent = (f: Ix) => { const at = [...f.px].flatMap((v, p) => (v >= 0 ? [[p % CELL, Math.floor(p / CELL)]] : [])), xs = at.map(a => a[0]), ys = at.map(a => a[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+  beforeAll(async () => { ({ img: still, pal } = await load('Aldric')); frames = paintedCrush(still, spec, dx, dy); idle = paintedFrames(still, spec, dx, dy)[0]; });
+
+  it('is 150 frames of 48x48, deterministic, in the still\'s own colours; a spec without the clip has none', () => {
+    expect(frames).toHaveLength(150);
+    for (const f of frames) { expect([f.w, f.h, f.px.length]).toEqual([CELL, CELL, CELL * CELL]); expect(Math.max(...f.px)).toBeLessThan(pal.length); }
+    expect(fnv(paintedCrush(still, spec, dx, dy))).toBe(fnv(frames));
+    expect(paintedCrush(still, { ...spec, crush: undefined }, dx, dy)).toEqual([]);
+  });
+  it('starts and ends exactly on idle frame 0, on the anchor of the larger cell', () => {
+    for (const f of [frames[0], frames[149]]) f.px.forEach((v, p) => { const x = p % CELL - PAD, y = Math.floor(p / CELL) - PAD; if (v !== (x >= 0 && y >= 0 && x < FW && y < FH ? idle.px[y * FW + x] : -1)) throw new Error(`differs at ${x},${y}`); });
+  });
+  it('is never cut by the cell, and its lowest pixel is on the soles\' row in every frame on the ground', () => {
+    frames.forEach((f, i) => { const b = extent(f); expect([i, b.x0 > 0, b.x1 < CELL - 1, b.y0 > 0, air(i) ? b.y1 < CELL - 1 : b.y1 === SOLES]).toEqual([i, true, true, true, true]); });
+  });
+  it('is one figure: no scraps beside it, no pinholes', () => {
+    frames.forEach((f, i) => {
+      const near = (p: number) => [p % CELL ? p - 1 : -1, p % CELL < CELL - 1 ? p + 1 : -1, p - CELL, p + CELL], seen = new Set<number>(), sizes: number[] = [];
+      f.px.forEach((v, p) => {
+        if (v < 0) { if (near(p).every(q => f.px[q] >= 0)) throw new Error(`frame ${i}: hole at ${p % CELL},${Math.floor(p / CELL)}`); return; }
+        if (seen.has(p)) return;
+        const part = [p];
+        seen.add(p);
+        for (const q of part) for (const n of near(q)) if (f.px[n] >= 0 && !seen.has(n)) { seen.add(n); part.push(n); }
+        sizes.push(part.length);
+      });
+      expect([i, sizes.length]).toEqual([i, 1]);
+    });
+  });
+  it('strikes a pose of its own on every hit of the shoulder and the sword, and flows in between', () => {
+    const blows = HITS.map(h => clock(h.f)).filter(f => f < 62 || f > 85);
+    for (const a of blows) for (const b of blows) if (a < b) expect([a, b, diff(frames[a], frames[b]) > 80]).toEqual([a, b, true]);
+    expect(new Set(frames.map(f => f.px.join())).size).toBeGreaterThanOrEqual(120);
+  });
+  it('coils low, rams head first, throws the free hand out, hangs with the blade high behind him, kneels', () => {
+    const [stand, coil, ram, thrown, hang, kneel] = [0, 6, 15, 57, 105, 133].map(i => extent(frames[i]));
+    expect([coil.y0 - stand.y0 >= 4, ram.x1 - stand.x1 >= 10, thrown.x1 - stand.x1 >= 8, hang.y0 <= stand.y0 - 6 && hang.x0 < 8, kneel.y0 - stand.y0 >= 4]).toEqual(Array(5).fill(true));
   });
 });
 

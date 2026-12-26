@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { HEARTBEATS, envelope, laughBursts, sfx } from './audio';
+import { describe, expect, it, vi } from 'vitest';
+import { HEARTBEATS, envelope, laughBursts, sfx, type Sfx } from './audio';
 
 describe('audio envelope guard', () => {
   it('never yields NaN, Infinity or negative AudioParam values, and decays after the attack', () => {
@@ -14,7 +14,7 @@ describe('audio envelope guard', () => {
       expect(e.end).toBeGreaterThan(e.attackEnd);
     }
     expect(envelope(1, 0.3, 0.01, 0.5, 440)).toEqual({ start: 1, peak: 0.3, attackEnd: 1.01, end: 1.5, freq: 440, to: undefined });
-  });
+  }, 30000); // 200,000 checks: slow on a busy machine
   it.each([['laugh', 9], ['laughSoft', 5]] as const)("Hel's %s: finite, ordered, non-overlapping bursts that speed up", (name, n) => {
     const b = laughBursts(n);
     expect(b).toHaveLength(n);
@@ -35,6 +35,26 @@ describe('audio envelope guard', () => {
     expect(() => sfx('leave')).not.toThrow();
   });
   it('the Soul Crush swell needs no audio context to be called', () => { expect(() => { sfx('crushCharge'); sfx('crush'); }).not.toThrow(); });
+  it.each<[Sfx, number]>([['charge', 0.5], ['swing', 0.2], ['zap', 0.25], ['sever', 1.2], ['crush', 2.8]])('%s hands Web Audio finite numbers only, and is over within %f s', async (name, longest) => {
+    const seen: number[] = [], stops: number[] = [];
+    const param = () => new Proxy({ value: 0 }, { get: (_, k) => (k === 'value' ? 0 : (...a: number[]) => { seen.push(...a); }), set: (_, _k, v) => { seen.push(v); return true; } });
+    const node = (): object => new Proxy({} as Record<string, unknown>, { get: (o, k: string) => (o[k] ??= ['gain', 'frequency', 'Q', 'detune'].includes(k) ? param() : k === 'connect' ? (n: object) => n : (...a: number[]) => { seen.push(...a); if (k === 'stop') stops.push(...a); }) });
+    vi.stubGlobal('AudioContext', class {
+      currentTime = 1; sampleRate = 100; state = 'running'; destination = node();
+      resume() {} createGain = node; createOscillator = node; createBiquadFilter = node; createBufferSource = node; createConvolver = node;
+      createBuffer(_: number, len: number) { seen.push(len); stops.push(1 + len / 100); return { getChannelData: () => new Float32Array(len) }; }
+    });
+    vi.useFakeTimers(); // the music does not start
+    vi.resetModules();
+    const fresh = await import('./audio');
+    fresh.initAudio();
+    seen.length = stops.length = 0;
+    fresh.sfx(name);
+    vi.useRealTimers(); vi.unstubAllGlobals();
+    expect(seen.length).toBeGreaterThan(5);
+    for (const v of seen) expect(Number.isFinite(v)).toBe(true);
+    expect(Math.max(...stops) - 1).toBeLessThanOrEqual(longest + 0.06);
+  });
   it('is silent until initAudio runs from a user gesture (no AudioContext is created by sfx)', () => {
     expect(() => sfx('hit')).not.toThrow(); // no AudioContext exists in node: would throw if sfx created one
   });

@@ -1,7 +1,8 @@
-// Wylfred (public/sprites/wylfred.png): sword low in the near hand, short cape, raven plume. Attack: an overhead cut.
+// Aldric (public/sprites/aldric.png): sword low in the near hand, short cape, raven plume. Attack: an overhead cut.
 import { ELIN, Pt } from '../keys';
 import { PaintedSpec, Px, Rig } from './engine';
-import { combo, flash, trail } from './wylfred-combo';
+import { combo, flash, trail } from './aldric-combo';
+import { crush } from './aldric-grim';
 
 /** T plume, C cape, H head, P pauldron, A sleeve + hand, S sword, B chest, K belt + skirt, F far hand, L / R near / far leg. */
 const mask = [
@@ -47,7 +48,7 @@ const SMEAR = [[-1.9, -0.8], [-1.6, 0], [-0.6, 0.3], [0, 0.45]]; // slash trail 
 const step = { nf: [-1, 0] as Pt, ff: [2, 0] as Pt }, blow: Partial<Rig> = { hand: [16, 19], ang: 0.05, lean: 2, ...step, fx: 2, sway: [0, -3], tail: [0, -2] };
 const low: Partial<Rig> = { hand: [16, 21], ang: 0.5, lean: 2, bob: 1, ...step };
 
-export const wylfred: PaintedSpec = {
+export const aldric: PaintedSpec = {
   mask,
   // black, navies, purples, boot browns, steels, skin
   inks: { K: [10, 30], K2: [14, 1], K3: [14, 22], k: [12, 26], m: [13, 26], f: [14, 26], a: [11, 17], c: [10, 18], d: [17, 20], b: [11, 20], u: [7, 18], o: [11, 27], s: [12, 27], S: [20, 27], l: [22, 28], h: [15, 24], v: [16, 25], i: [7, 22], j: [10, 23], q: [10, 22], p: [9, 23], e: [18, 11] },
@@ -68,14 +69,16 @@ export const wylfred: PaintedSpec = {
     [11, { hand: [16, 16], ang: -0.8, lean: 1, ff: [2, 1], fx: 1 }, ELIN], [12, blow, ELIN], [13, { ...blow, hand: [16, 20], ang: 0.3, fx: 3 }], [14, { ...low, fx: 4 }], [15, low],
     [19, { ...low, hand: [15, 21], ang: 0.45, lean: 1 }], [23, { hand: [13, 22], ang: 0.36, nf: [-1, 1], ff: [1, 0] }], [26, {}], [29, {}]],
   combo,
+  crush,
 
   draw({ X, Y, cy, hd, H, ink, set, stamp, solid, bar, legs }, p) {
-    const gx = H[0] - X - GRIP[0], gy = H[1] - Y - GRIP[1], asPainted = Math.abs(gx) < 3 && Math.abs(gy) < 2 && Math.abs(p.ang - REST) < 0.06;
+    const gx = H[0] - X - GRIP[0], gy = H[1] - Y - GRIP[1], asPainted = Math.abs(gx) < 3 && Math.abs(gy) < 2 && Math.abs(p.ang - REST) < 0.06, reach = p.arm[0] || p.arm[1];
+    const nod = (x: number, y: number): Pt => (p.nod ? [((14 - y) / 8) * p.nod, ((x - 15) / 8) * p.nod] : [0, 0]); // the head turned about the neck by two small shears
     stamp('C', 1, 0, (_, y) => { const t = Math.max(0, (y - 15) / 9); return [X * (1 - t) + p.sway[0] * t, cy * (1 - t) + p.sway[1] * t]; });
-    stamp('T', hd[0], hd[1], x => { const t = Math.max(0, (10 - x) / 5); return [p.tail[0] * t, p.tail[1] * t]; });
+    stamp('T', hd[0], hd[1], (x, y) => { const t = Math.max(0, (10 - x) / 5), [nx, ny] = nod(x, y); return [p.tail[0] * t + nx, p.tail[1] * t + ny]; });
     // redrawn at the angle from the still's colours: the sword (shorter where it points toward or away from the viewer, and never past the frame), a sleeve from the shoulder to the hand
     const room = (at: number, dir: number, lo: number, hi: number) => (Math.abs(dir) < 0.01 ? 99 : ((dir < 0 ? lo : hi) - at) / dir);
-    const full = Math.min(1 - p.pull, p.rot ? 1 : (Math.min(room(H[0], Math.cos(p.ang), 4.1, 31.7), room(H[1], Math.sin(p.ang), 0.6, 29.6)) - 2.5) / 11.1), sword = () => solid(bar(H, p.ang, (u, v) => {
+    const full = Math.min(1 - p.pull, p.rot || p.free > 1 ? 1 : (Math.min(p.free ? 99 : room(H[0], Math.cos(p.ang), 4.1, 31.7), p.free && Math.sin(p.ang) < 0 ? 99 : room(H[1], Math.sin(p.ang), 0.6, p.free ? 28.6 : 29.6)) - 2.5) / 11.1), sword = () => solid(bar(H, p.ang, (u, v) => {
       if (u >= 2.5 && u < 2.5 + 11.1 * full) return v >= -1 && v < 1 ? ink(BLADE[v < 0 ? 0 : 1][Math.floor((u - 2.5) / full)]) : -1;
       if (u >= 1.5 && u < 2.5) return Math.abs(v) < 2 ? ink('s') : -1;
       return u > -4.5 && u < -1.5 && v >= -0.5 && v < 0.5 ? ink(u < -3 ? 'i' : 'l') : -1;
@@ -91,10 +94,14 @@ export const wylfred: PaintedSpec = {
     legs();
     stamp('B', X, cy);
     stamp('K', X, Y);
-    if (!p.two) stamp('F', X + Math.round(p.far[0]), cy + Math.round(p.far[1]));
+    if (reach) { // the free hand on an arm of its own: thrown, held out for balance, on the ground; the head covers it where they meet
+      const h: Pt = [Math.round(FAR[0] + X + p.arm[0]), Math.round(FAR[1] + cy + p.arm[1])];
+      sleeve([20 + X, 17 + cy], h);
+      solid(HAND.slice(1).flatMap((row, j) => [...row].slice(1).map((c, i): Px => [h[0] + i, h[1] + j, ink(c)])));
+    } else if (!p.two) stamp('F', X + Math.round(p.far[0]), cy + Math.round(p.far[1]));
     else if (G[1] < 14) sleeve([20 + X, 17 + cy], G);
-    stamp('H', hd[0], hd[1]);
-    if (p.shut) for (const [x, y, c] of [[17, 11, 'e'], [17, 12, 'q'], [18, 12, 'j'], [19, 12, 'q']] as const) set(x + hd[0], y + hd[1], ink(c));
+    stamp('H', hd[0], hd[1], nod);
+    if (p.shut) for (const [x, y, c] of [[17, 11, 'e'], [17, 12, 'q'], [18, 12, 'j'], [19, 12, 'q']] as const) { const [nx, ny] = nod(x, y); set(x + hd[0] + Math.round(nx), y + hd[1] + Math.round(ny), ink(c)); }
     if (p.fx >= 10) trail({ ink, set }, p.fx);
     else if (p.fx) { // the slash: a crescent, thin where the cut began, wide and white at the blade
       const [a0, a1] = SMEAR[p.fx - 1], o: Pt = [15 + X, 18 + Y];

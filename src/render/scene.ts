@@ -3,11 +3,12 @@
 // by an integer factor with nearest-neighbour, so sprites, tile textures and edges share one pixel grid.
 import * as THREE from 'three';
 import { ALLY_SPAWN, ENEMY_SPAWN, Grid, Unit, alive, hashStr, neighbours, pathDist, pickNearest, rng, statusTags } from '../core/game';
-import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, Anim, FH, FOOT_X, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, comboSheet, propPixels, propSprite, unitSheet } from './art';
+import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, Anim, CX, FH, FOOT_X, FW, STAGE_PROPS, SPRITE_FOOT, Sheet, comboSheet, crushSheet, propPixels, propSprite, unitSheet } from './art';
 import { Dot, INKS, RELEASE, arrowAt, dustAt as wingDust, wingAt } from './arrow';
 import { BLOOD, BRIGHT, DARK_BLOOD, bleed, dropAt, poolAt, redSheet } from './blood';
 import { Layer, SPELLS, Spell } from './casts';
 import { CALM, END as CRUSHED, FREEZE, HOLD, IMPACT, ORB, Rect, SHARDS, SWING, WISPS, crushAt, glowAt, shardAt, slashAt, soulAt, soulGlyphs, wispAt } from './crush';
+import { CRUSH_CINE, CrushCine, Shot, StageLayer } from './crush-cine';
 import { HH, HW, H_ANCHOR, H_ROWS, H_TOP, Haunt, HelWant, helSheet, helTile, stepHel } from './hel';
 import { GH, GW, G_ANCHOR, G_ROWS, G_TOP, Hover, gondulSheet, gondulTile, stepHover } from './gondul';
 import { Ix, MASTER, MASTER_RGB, blit, hash } from './pixel';
@@ -16,7 +17,7 @@ import type { ComboMove } from './painted';
 import { END as MEND_END, INKS as MEND_INKS, LAND as MENDED, circleAt as mendCircle, lightAt, motesAt } from './mend';
 import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
 import { CEIL, CLOUD_H, CLOUD_W, Cell, FACES, FACE_H, FACE_W, FLOOR, HORIZON, LIP_H, MIST, Place, RING, Surround, backdrop, clouds, faces, hazeOf, landTop, mistAt, mistSea, surround } from './surround';
-import { ZOOM_MAX, nearestWithin, panLimit, viewScale, zoomPan } from './fit';
+import { ZOOM_MAX, nearestWithin, panLimit, shotScale, viewScale, zoomPan } from './fit';
 
 const STEP = 0.5; // world height per terrain level
 const FOG = 0x2a2119;
@@ -25,6 +26,7 @@ const SPRITE_H = FH * PX, HEAD = 1.15, DEPTH_BIAS = 0.6, WALK = 2.3; // HEAD: wo
 // Everything that moves is simulated in fixed steps of 1/30 s and drawn as it stands: every sprite animation (idle, walk, attack, hit, death, ko) is 30 frames
 // = 1 s, and so are the camera turn, the shake, the tile pulse, the selection arrow, the red hit flash and the corpse fade.
 const FPS = 30, STEP_DT = 1 / FPS;
+const GROUND = 40; // rows of a crush stage's backdrop below y = 0 (GROUND_ROW in grim.ts); its middle column is x = 0
 const FADE = 15; // steps (0.5 s) Gondul takes to come or go over a stages 1-2 field
 const KO_HOLD = 2 * ANIM_LEN; // frames a knocked-out unit lies (two loops) before it fades over ANIM_LEN more
 /** Milliseconds from a strike() call to the blow landing: the moment to pop the damage number and play the hit sound. */
@@ -156,6 +158,15 @@ interface Cine {
   dark: Quads; rim: Quads; white: Quads;
   quads: Quads; n: number; // runes and smoke: one mesh of glyph quads, n used
 }
+/** The stage of a leader's own Soul Crush (crush-cine.ts): a scene of its own on the same renderer, 1 world unit = 1 stage pixel, drawn in renderOrder without depth. Built once per leader and kept. */
+interface Kit {
+  scene: THREE.Scene; cam: THREE.OrthographicCamera; // the camera's left bottom corner is its position
+  sheet: { tex: THREE.Texture; cols: number; rows: number; count: number; cell: number };
+  leader: THREE.Sprite; target: THREE.Sprite; shadows: THREE.Sprite[]; // shadows: the leader's, the target's
+  layers: Record<StageLayer, Quads>; white: Quads; black: Quads; inks: THREE.Color[];
+}
+/** One playing on it. f: the frame on show; e: the target, whose own texture its figure borrows (worn: how the world left it); done gets the frame it was skipped at, or null. */
+interface Staged { kit: Kit; cine: CrushCine; f: number; shot: Shot; e: SpriteEntry; worn: { repeat: THREE.Vector2; offset: THREE.Vector2 }; slain: boolean; bead: boolean; on: (f: number) => void; done: (cut: number | null) => void }
 const QUADS = 2 * RUNES.length + SMOKE.length;
 const TO_GOLD = [3.9, 3.9, 0.26]; // turns the violet of a halo sheet (linear light) into flame gold
 
@@ -185,6 +196,8 @@ export class View {
   private shakeF = 0; private shakeX = 0; private shakeY = 0;
   private quakeX = 0; private quakeY = 0; // the Plume's ground shake: whole buffer pixels in the screen plane, apart from the hit shake
   private cine: Cine | null = null;
+  private stage: Staged | null = null; // while it plays, the world stands still and is not drawn
+  private kits = new Map<string, Kit>(); // by the leader's id
   private frame = 0; // global 30 fps step counter
   private acc = 0;
   private world = new THREE.Group();
@@ -197,7 +210,7 @@ export class View {
   private pan = new THREE.Vector2(); // touch drag: screen-plane camera offset in world units
   private zoom = 1; // touch zoom: integer multiplier of the fit scale
   private cssPerPx = 1; // CSS pixels per buffer pixel (n / devicePixelRatio)
-  private sized = '';
+  private sized = ''; private fitted = ''; // the window (and zoom) the buffer, and the world's view and sky, were last made for
   private flip = false; // true when Q/E turned the view so the sides face the other way: every sheet is mirrored
   private sprites = new Map<string, SpriteEntry>();
   private blows: { v: SpriteEntry | undefined; left: number; land: () => void }[] = []; // combo blows on their way, steps left until they land
@@ -289,16 +302,22 @@ export class View {
   /** Integer upscale n (see viewScale: the largest that shows the whole map; 3 on a 1280x800 desktop); the camera then maps exactly 1 buffer
    *  pixel to PX. The real devicePixelRatio keeps n device pixels per buffer pixel, so pixels stay crisp at any DPR. */
   private resize() {
-    const dpr = devicePixelRatio || 1, n = viewScale(innerWidth, innerHeight, dpr, 1 / PX) * this.zoom, key = `${innerWidth}x${innerHeight}@${dpr}x${this.zoom}`;
-    if (key === this.sized) return;
-    this.sized = key;
+    const on = this.stage, dpr = devicePixelRatio || 1, n = on ? shotScale(innerWidth, innerHeight, dpr, on.shot.w, on.shot.h) : viewScale(innerWidth, innerHeight, dpr, 1 / PX) * this.zoom, key = `${innerWidth}x${innerHeight}@${dpr}x${this.zoom}`, now = on ? `${key} ${n}` : key;
+    if (now === this.sized) return;
+    this.sized = now;
     this.cssPerPx = n / dpr;
     const bw = Math.ceil((innerWidth * dpr) / n), bh = Math.ceil((innerHeight * dpr) / n); // exact n x n blocks: CSS size = buffer x n (a hair past the window; body clips)
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(bw, bh, false);
     Object.assign(this.renderer.domElement.style, { width: `${(bw * n) / dpr}px`, height: `${(bh * n) / dpr}px` });
+    if (on) { // the world's own view waits
+      Object.assign(on.kit.cam, { left: 0, right: bw, bottom: 0, top: bh });
+      return on.kit.cam.updateProjectionMatrix();
+    }
     Object.assign(this.camera, { left: (-bw * PX) / 2, right: (bw * PX) / 2, top: (bh * PX) / 2, bottom: (-bh * PX) / 2 });
     this.camera.updateProjectionMatrix();
+    if (key === this.fitted) return; // back from a stage: nothing has changed
+    this.fitted = key;
     this.paintSky();
     if (this.motes) (this.motes.material as THREE.PointsMaterial).size = 2 / this.renderer.getPixelRatio();
     queueMicrotask(() => this.onViewChange?.());
@@ -319,7 +338,7 @@ export class View {
 
   /** Touch drag: slide the camera in the screen plane, a few tiles at most each way. */
   panBy(dx: number, dy: number) {
-    if (this.cine?.home) return; // the farewell holds the camera
+    if (this.cine?.home || this.stage) return; // they hold the camera
     const k = PX / this.cssPerPx;
     this.setPan(this.pan.x - dx * k, this.pan.y + dy * k);
   }
@@ -332,7 +351,7 @@ export class View {
   /** One zoom step (dir +1 in, -1 out) about the screen point (cx, cy) in CSS px; the point under the fingers stays put. Returns whether it changed. */
   zoomBy(dir: number, cx = innerWidth / 2, cy = innerHeight / 2) {
     const z = Math.max(1, Math.min(ZOOM_MAX, this.zoom + dir));
-    if (z === this.zoom || this.cine?.home) return false;
+    if (z === this.zoom || this.cine?.home || this.stage) return false;
     const k1 = PX / this.cssPerPx;
     this.zoom = z;
     this.resize();
@@ -415,6 +434,7 @@ export class View {
 
   /** place: the land around the grid, by default the stage's own (the training yard has its own land but stage 1's tiles). */
   build(grid: Grid, units: Unit[], seed: number, stage = 0, place = stage as Place) {
+    this.endStage(true);
     this.endCine();
     this.blows = []; this.shots = []; this.spells = [];
     for (const e of this.sprites.values()) if (e.combo) for (const t of [e.tex, e.combo.tex, e.combo.glow, e.halo?.userData.own as THREE.Texture | undefined]) t?.dispose(); // the sheets its sprite and halo do not wear now are not in the world
@@ -750,6 +770,123 @@ export class View {
     }
   }
 
+  // ---------- a leader's own Soul Crush, on its own stage (timeline and effects: a CrushCine) ----------
+
+  /** Builds the leader's stage and its shaders ahead of time, once, so that its first frame does not hitch. Does nothing for a leader who has none, or whose sheet did not load. */
+  prepareCrush(id: string) {
+    const name = this.sprites.get(id)?.unit.name ?? '', cine = CRUSH_CINE[name], art = cine && !this.kits.has(id) ? crushSheet(name) : undefined;
+    if (!art) return;
+    const scene = new THREE.Scene(), flat = { depthTest: false, depthWrite: false, fog: false, toneMapped: false, transparent: true };
+    const add = <O extends THREE.Object3D>(o: O, order: number) => { o.renderOrder = order; o.frustumCulled = false; scene.add(o); return o; };
+    const figure = (map: THREE.Texture, order: number, opts = {}) => { // its position is its left bottom corner
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ ...flat, map, alphaTest: 0.5, ...opts }));
+      s.center.set(0, 0);
+      return add(s, order);
+    };
+    const tex = pixelTex(art.canvas), leader = figure(tex, 5), target = figure(tex, 3); // (the target's own texture comes with it; any will do for the shader)
+    leader.scale.set(art.cell, art.cell, 1); target.scale.set(FW, FH, 1);
+    // the backdrop: x = 0 is its middle column, y = 0 its row GROUND from the bottom; it repeats sideways, and its edge rows go on upward and downward
+    const back = cine.backdrop(), far = ixTex(back), SIZE = 4096, wall = new THREE.PlaneGeometry(SIZE, SIZE);
+    far.wrapS = THREE.RepeatWrapping;
+    far.repeat.set(SIZE / back.w, SIZE / back.h);
+    far.offset.set(0.5 - SIZE / 2 / back.w, (GROUND - SIZE / 2) / back.h);
+    const plane = (order: number, opts: THREE.MeshBasicMaterialParameters) => add(new THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>(wall, new THREE.MeshBasicMaterial({ ...flat, ...opts })), order);
+    plane(0, { map: far, transparent: false });
+    const spot = ixTex({ w: 20, h: 4, px: Int16Array.from({ length: 80 }, (_, p) => (((p % 20) - 9.5) / 10) ** 2 + ((Math.floor(p / 20) - 1.5) / 2.1) ** 2 < 1 ? 0 : -1) });
+    const layer = (order: number) => { const m = add(new THREE.Mesh(quadGeo(4000), new THREE.MeshBasicMaterial({ ...flat, vertexColors: true })), order); m.geometry.setDrawRange(0, 0); return m; };
+    const kit: Kit = {
+      scene, cam: new THREE.OrthographicCamera(0, 1, 1, 0, 0.1, 100), sheet: { tex, cols: art.cols, rows: Math.ceil(art.count / art.cols), count: art.count, cell: art.cell },
+      leader, target, shadows: [1, 1].map(o => figure(spot, o, { alphaTest: 0 })), layers: { back: layer(2), mid: layer(4), front: layer(6), screen: layer(7) },
+      white: plane(8, { color: 0xffffff }), black: plane(9, { color: 0x000000 }), inks: cine.inks.map(c => new THREE.Color(c)),
+    };
+    this.renderer.compile(scene, kit.cam);
+    for (const t of [tex, far, spot]) this.renderer.initTexture(t);
+    this.kits.set(id, kit);
+  }
+  /** Can this leader's own cinematic play? Not without its sheet, nor under reduced motion: then the generic one does. */
+  canStage(id: string) { this.prepareCrush(id); return this.kits.has(id) && !matchMedia('(prefers-reduced-motion: reduce)').matches; }
+
+  /** The leader's own Soul Crush, after the rules were applied: the battlefield stands still and out of sight while cine plays on its stage. on(f) runs on every frame, once it is placed (stageScreen() is right then).
+   *  Resolves with null, or with the frame it was skipped at, the battlefield back in view: a slain target lies there if the whole of it was seen, any other recoils or falls now. */
+  leaderCrush(targetId: string, leaderId: string, cine: CrushCine, on: (f: number) => void): Promise<number | null> {
+    this.prepareCrush(leaderId);
+    this.endCine();
+    const kit = this.kits.get(leaderId), e = this.sprites.get(targetId);
+    if (!kit || !e) return Promise.resolve(null);
+    kit.target.material.map = e.tex;
+    return new Promise(done => {
+      this.stage = { kit, cine, f: -1, shot: cine.shotAt(0), e, worn: { repeat: e.tex.repeat.clone(), offset: e.tex.offset.clone() }, slain: !alive(e.unit), bead: !!this.sprites.get(leaderId)?.unit.plumed, on, done };
+      this.stepStage(); // the first frame is there before anything is drawn again
+    });
+  }
+
+  /** A point of the stage (stage pixels) on the screen, in CSS px. */
+  stageScreen(x: number, y: number) {
+    const { position: p, top } = this.stage!.kit.cam, r = this.renderer.domElement.getBoundingClientRect(), k = this.cssPerPx;
+    return { x: r.left + (x - p.x) * k, y: r.top + (top - (y - p.y)) * k };
+  }
+
+  /** The next frame of the stage; false once it is over. Everything on whole pixels. */
+  private stepStage() {
+    const g = this.stage!, { kit: k, cine, e } = g, f = ++g.f;
+    if (f >= cine.end) { this.endStage(); return false; }
+    g.shot = cine.shotAt(f);
+    this.resize();
+    const w = k.cam.right, h = k.cam.top, quake = cine.quakeAt(f), jolt = (n: number) => Math.round((hash(f, n, 5) * 2 - 1) * quake);
+    const cx = Math.round(g.shot.x - w / 2) + jolt(1), cy = Math.round(g.shot.y - h / 2) + jolt(2);
+    k.cam.position.set(cx, cy, 10);
+    const show = (tex: THREE.Texture, i: number, cols: number, rows: number, dir: number) => {
+      tex.repeat.set(dir / cols, 1 / rows);
+      tex.offset.set(((i % cols) + (dir < 0 ? 1 : 0)) / cols, (rows - 1 - Math.floor(i / cols)) / rows);
+    };
+    const a = cine.leaderAt(f), v = cine.victimAt(f, g.slain), { sheet } = k, pad = (sheet.cell - FW) / 2; // a cell of the sheet is a unit's 32 px frame with pad more on every side
+    show(sheet.tex, Math.min(cine.clock(f), sheet.count - 1), sheet.cols, sheet.rows, a.dir);
+    k.leader.position.set(a.x - (a.dir > 0 ? pad + CX : sheet.cell - 1 - pad - CX), a.y - pad, 0);
+    k.leader.visible = a.seen;
+    show(e.tex, v.frame, ANIM_LEN, ANIM_ROWS.length, 1);
+    k.target.position.set(v.x - (FW - 1 - CX), v.y, 0); // a foe's own frames face left
+    if (v.flash) k.target.material.color.setRGB(1, 0.42, 0.35); else k.target.material.color.setHex(0xffffff);
+    k.shadows.forEach((s, i) => { // smaller and fainter the higher they are
+      const p = i ? v : a, r = Math.max(4, 10 - Math.floor(p.y / 12));
+      s.scale.set(2 * r, 4, 1);
+      s.position.set(p.x - r, -3, 0);
+      s.material.opacity = 0.2 + 0.03 * r;
+      s.visible = i > 0 || a.seen;
+    });
+    const { white, black } = cine.veilAt(f);
+    for (const [m, o] of [[k.white, white], [k.black, black]] as const) { m.visible = o > 0; m.material.opacity = o; }
+    const used = { back: 0, mid: 0, front: 0, screen: 0 };
+    for (const { layer, dots, x, y } of cine.draw(f, { w, h }, g.bead)) {
+      const { position: p, color } = k.layers[layer].geometry.attributes, x0 = layer === 'screen' ? cx + Math.floor(w / 2) + x : x, y0 = layer === 'screen' ? cy + Math.floor(h / 2) + y : y;
+      for (const d of dots) {
+        const n = used[layer]++, c = k.inks[d.ink];
+        if (n * 4 >= p.count) break;
+        for (let i = 0; i < 4; i++) { p.setXYZ(n * 4 + i, x0 + d.x + (i & 1) * d.w, y0 + d.y + (i >> 1), 0); color.setXYZW(n * 4 + i, c.r, c.g, c.b, d.a); }
+      }
+    }
+    for (const [name, { geometry: geo }] of Object.entries(k.layers)) {
+      const n = Math.min(used[name as StageLayer], geo.attributes.position.count / 4);
+      geo.setDrawRange(0, n * 6);
+      if (n) geo.attributes.position.needsUpdate = geo.attributes.color.needsUpdate = true;
+    }
+    g.on(f);
+    return true;
+  }
+
+  /** The one way off the stage: played out, skipped, or torn down by build(). */
+  private endStage(skipped = false) {
+    const g = this.stage;
+    if (!g) return false;
+    this.stage = null;
+    g.e.tex.repeat.copy(g.worn.repeat); g.e.tex.offset.copy(g.worn.offset);
+    this.resize();
+    if (g.e.anim === 'ko') g.e.f = 0; // slain before the blow: the body is there again
+    if (g.slain && !skipped) Object.assign(g.e, { anim: 'ko', f: 0, hitIn: 0 }); // seen falling: it lies there
+    else g.e.hitIn = 1;
+    g.done(skipped ? g.f : null);
+    return true;
+  }
+
   /** The farewell (timeline: plume.ts): the camera closes in on the chosen alone in the dark, the runes leave its body for 5 s, it falls and dies.
    *  onFall fires once, as it lands (or at a skip), and must make the unit dead (hp 0): that starts the sprite's own death. Resolves with the body on its
    *  tile and the dark and the close-up still standing; endFarewell(), called under the death banner, gives the camera back. */
@@ -851,6 +988,7 @@ export class View {
   /** Jumps to the cinematic's end state (the farewell's: the body lying in the dark); false when none is running. */
   skipPlume() {
     const c = this.cine;
+    if (this.stage) return this.stage.f < 10 || this.endStage(true);
     if (c?.crush && c.f < c.crush.from + 10) return true; // the press that called the crush, or its double tap
     if (!c?.home) return this.endCine();
     if (c.f >= c.end) return false;
@@ -1089,11 +1227,13 @@ export class View {
     this.acc += dt;
     for (let n = 0; this.acc >= STEP_DT && n < 3; n++) { this.acc -= STEP_DT; this.step(); }
     if (this.acc >= STEP_DT) this.acc = 0; // fell behind (slow device, hidden tab): drop the backlog
+    if (this.stage) return this.renderer.render(this.stage.kit.scene, this.stage.kit.cam);
     this.cam();
     this.renderer.render(this.scene, this.camera);
   }
 
   private step() {
+    if (this.stage && this.stepStage()) return;
     const cine = this.cine, st = cine && cine.at(cine.f), hold = !!st?.hold; // hold: the sprites' clocks stand still
     if (cine?.crush) {
       cine.crush.on(cine.f);

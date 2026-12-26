@@ -163,6 +163,17 @@
   .tally :is(span, em) { animation: pop .13s steps(4) calc(var(--i) * .1s) backwards; } .tally.now :is(span, em) { animation: none; }
   @keyframes pop { from { opacity: 0; transform: translateY(12px) scale(1.5); } }
   .tally.go { opacity: 0; animation: tallygo .5s steps(15) .4s backwards; } @keyframes tallygo { from { opacity: 1; } }
+  /* A leader's own Soul Crush, on its own stage (.grim; main.ts soloCrush, timeline: a CrushCine): the move's name low, a band across the leader's angry eyes above it, what he shouts, small quick numbers */
+  body.crush.grim #banner { top: 74%; font-size: clamp(24px, 7.2vw, 88px); text-transform: uppercase; }
+  #eyes { position: absolute; left: 0; right: 0; top: 30%; height: 24vh; overflow: hidden; pointer-events: none; background: #160d12; border: solid var(--gold); border-width: 2px 0; animation: eyesin .2s steps(6); }
+  #eyes > * { position: absolute; left: 50%; top: 50%; width: 106vh; height: 106vh; transform: translate(-58%, -40%); } /* the eyes are 40% down every painted bust, right of its middle */
+  #eyes.out { transform: translateX(100%); animation: eyesout .2s steps(6); }
+  @media (orientation: portrait) { #eyes { top: 7%; } } /* an upright screen has room above him */
+  @keyframes eyesin { from { transform: translateX(-100%); } } @keyframes eyesout { from { transform: none; } }
+  #cap { position: absolute; left: 0; right: 0; bottom: 14%; padding: 0 16px; text-align: center; text-wrap: balance; pointer-events: none; font-size: clamp(22px, 4.4vw, 44px); font-style: italic; line-height: 1.15; color: #fff; text-shadow: 2px 2px 0 #0b0704, -2px -2px 0 #0b0704, 2px -2px 0 #0b0704, -2px 2px 0 #0b0704; animation: cap .13s steps(4); }
+  @keyframes cap { from { opacity: 0; transform: translateX(-24px); } }
+  .float.grim { font-size: clamp(24px, 4vw, 48px); color: #ffe9b0; text-shadow: 2px 2px 0 #0b0704, -2px -2px 0 #0b0704, 2px -2px 0 #0b0704, -2px 2px 0 #0b0704; animation: grim .35s forwards; }
+  @keyframes grim { 0% { transform: translate(-50%, 6px) scale(1.5); animation-timing-function: steps(3); } 30% { transform: translate(-50%, 0); animation-timing-function: steps(4); } 70% { transform: translate(-50%, -8px); opacity: 1; animation-timing-function: steps(3); } 100% { transform: translate(-50%, -14px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { body.crush #banner.show { animation: held .9s; } body.crush #battle { transition: none; } @keyframes held { from, to { opacity: 1; } } }
 
   /* The farewell of the Plume's chosen: a white paradise behind the two busts, the box turns to parchment. The painting and its feathers: ui.ts, paradise.ts */
@@ -358,12 +369,14 @@
   <div id="tip" class="plate" hidden></div>
 </div>
 <div id="battle" class="box" hidden></div>
+<div id="eyes" aria-hidden="true" hidden></div>
 <div id="banner"></div>
 <div id="paradise" hidden></div>
 <div id="dim"></div>
 <div id="spkL" class="spk" hidden></div><div id="spkR" class="spk" hidden></div>
 <div id="dialogue" class="box" hidden><div class="name"></div><div class="text"></div><span class="more" aria-hidden="true">&#9660;</span></div>
 <div id="floats"></div>
+<div id="cap" hidden></div>
 <div id="death" role="status" hidden><i></i><b></b><i></i></div>
 <div id="screen" hidden></div>
 <main id="title" class="dark">

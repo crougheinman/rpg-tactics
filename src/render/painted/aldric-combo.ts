@@ -1,4 +1,4 @@
-// Wylfred's battle-phase combo: four attacks played in turn, 30 frames each, the blow on ATTACK_IMPACT (12), from the rest pose back to it, so any may follow any.
+// Aldric's battle-phase combo: four attacks played in turn, 30 frames each, the blow on ATTACK_IMPACT (12), from the rest pose back to it, so any may follow any.
 import { ANIM_LEN, EIN, ELIN, EOUT, Pt, frames30 } from '../keys';
 import type { Shot } from '../arrow';
 import type { Clip, Kit, Rig } from './engine';
@@ -7,7 +7,7 @@ import type { Clip, Kit, Rig } from './engine';
  *  `shot` an arrow that flies to the target and what comes with it. `cast`: a spell of the scene's (spell.ts, mend.ts), which a Soul Crush leaves out for the plain attack. */
 export interface ComboMove { lift: number[]; slide: number[]; shot?: Shot; cast?: true }
 const still = frames30(() => 0), pad = (...v: number[]) => [...v, ...Array<number>(ANIM_LEN - v.length).fill(0)];
-export const wylfredMove: ComboMove[] = [
+export const aldricMove: ComboMove[] = [
   { lift: still, slide: still },
   { lift: still, slide: still },
   { lift: still, slide: pad(0, 1, 3, 5, 6, 7, 7, 7, 7, 6, 4, 2) }, // hops back, holds, lunges in for the cut
@@ -40,7 +40,7 @@ const FX: Fx[] = [
   { sparks: [[31, 27, 1, -1], [28, 26, 0, -1], [5, 29, -1, 0]] },
 ];
 type Pen = Pick<Kit, 'ink' | 'set'>;
-const inside = (set: Kit['set']): Kit['set'] => (x, y, c) => { if (x >= 3 && x <= 32 && y >= 0 && y <= 30) set(x, y, c); }; // Wylfred's frame without its border, in the still's coordinates
+const inside = (set: Kit['set']): Kit['set'] => (x, y, c) => { if (x >= 3 && x <= 32 && y >= 0 && y <= 30) set(x, y, c); }; // Aldric's frame without its border, in the still's coordinates
 /** The slash trail: thin where the cut began, wide and white at the blade. */
 export function trail({ ink, set }: Pen, fx: number) {
   const { o, r, a, w = 0 } = FX[fx - 10] ?? {}, put = inside(set);

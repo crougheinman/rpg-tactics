@@ -95,8 +95,8 @@ export function laughBursts(n = 9) {
 /** The failing heart under the end of the runes: seconds after 'leave' starts, each beat later and softer than the one before. Pure, so it can be checked. */
 export const HEARTBEATS = [4.2, 4.7, 5.32, 6.1].map((t, i) => ({ t, vol: 0.2 - 0.03 * i }));
 
-let rumble: GainNode | null = null; // the plume's 5 s rumble (and the 5 s of leaving runes, and the Soul Crush's swell) has its own bus, so the explosion, the fall or a skip can cut it
-export type Sfx = 'laugh' | 'laughSoft' | 'leave' | 'toll' | 'hit' | 'chain' | 'heal' | 'rumble' | 'plume' | 'crush' | 'crushCharge' | 'click' | 'death' | 'hurt';
+let rumble: GainNode | null = null; // the plume's 5 s rumble (and the 5 s of leaving runes, and the swells of a Soul Crush) has its own bus, so the explosion, the fall or a skip can cut it
+export type Sfx = 'laugh' | 'laughSoft' | 'leave' | 'toll' | 'hit' | 'chain' | 'heal' | 'rumble' | 'plume' | 'crush' | 'crushCharge' | 'charge' | 'swing' | 'zap' | 'sever' | 'click' | 'death' | 'hurt';
 export function sfx(name: Sfx, n = 0) {
   if (!ctx) return;
   const t = ctx.currentTime;
@@ -156,6 +156,22 @@ export function sfx(name: Sfx, n = 0) {
       [69, 76, 72, 81, 79, 84, 88].forEach((m, i) => tone(midi(m), t + 0.2 + i * 0.16, 0.7, 'sine', 0.05, rumble!, { attack: 0.03 }));
       rumble.gain.setValueAtTime(1, t + 1.36);
       rumble.gain.linearRampToValueAtTime(FLOOR, t + 1.46);
+      break;
+    case 'charge': // 0.5 s: a breath drawn in, rising; on the rumble's bus, so the crush (or a skip) cuts it
+      rumble = ctx.createGain();
+      rumble.connect(master); rumble.connect(verb);
+      for (const m of [45, 52]) tone(midi(m), t, 0.5, 'triangle', 0.16, rumble, { to: midi(m + 12), attack: 0.42, lp: 1600 });
+      noise(t, 0.5, 0.25, 300, 'bandpass', rumble, 0.42, 2600);
+      break;
+    case 'swing': noise(t, 0.16, 0.28, 700, 'bandpass', master, 0.05, 2800); break; // a blade through the air
+    case 'zap': // a crackle
+      for (const d of [0, 35]) tone(110, t, 0.18, 'square', 0.09, master, { to: 70, detune: d, lp: 2200 });
+      for (const at of [0, 0.05, 0.1]) noise(t + at, 0.07, 0.22, 5200, 'highpass');
+      break;
+    case 'sever': // the cut across the world: bright and falling, over a deep boom
+      noise(t, 0.6, 0.5, 7000, 'bandpass', master, 0.004, 500);
+      tone(midi(96), t, 0.5, 'sawtooth', 0.05, master, { to: midi(72), lp: 6000 });
+      tone(85, t, 1.1, 'sine', 0.6, master, { to: 28 });
       break;
     case 'crush':
       rumble?.gain.cancelScheduledValues(t); rumble?.gain.setTargetAtTime(0, t, 0.02);

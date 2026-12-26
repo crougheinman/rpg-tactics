@@ -38,10 +38,10 @@ GitHub Actions runs `npm test` and `npm run build` on every push and pull reques
 - 3 stages on seeded value-noise heightmaps plus hand-placed hills, pits and terraces (cliffs with stairs), rock pillars;
   move step limit 1; every spawn is guaranteed to reach every enemy spawn (re-seed, else flatten).
 - High ground: +15% damage from above, -15% from below; ranged units +1 range when 2+ levels up.
-- Real-time battle phase: pips per unit (Wylfred 4 at 60% damage each, Ylva 3, others by class), a short button
-  cooldown for Wylfred, Ylva and Orm, range check per unit, chain multiplier (1.5 s window),
+- Real-time battle phase: pips per unit (Aldric 4 at 60% damage each, Ylva 3, others by class), a short button
+  cooldown for Aldric, Ylva and Orm, range check per unit, chain multiplier (1.5 s window),
   each button showing what its next press deals,
-  Soul Crush gauge (20/hit, 10 for Wylfred, kept for the whole stage, -20 each new round, spent on use, once per battle phase),
+  Soul Crush gauge (20/hit, 10 for Aldric, kept for the whole stage, -20 each new round, spent on use, once per battle phase),
   6 s timer (pauses while the tab is hidden and during a Soul Crush), single retaliation on the leader if the target survives in range.
 - Status: Poison (8% max HP at its side's phase start, 3 turns, never lethal; Venom Arrow, Seidr Witch; priest heal cures)
   and Stagger (knight hit at chain 3+: target cannot move next phase). Bead-bound allies are cured and immune.
@@ -61,7 +61,7 @@ GitHub Actions runs `npm test` and `npm run build` on every push and pull reques
 
 - No items/inventory, no New Game+.
 - A move can be undone only until the unit acts.
-- Enemies have one plain attack animation each; only Wylfred, Ylva, Orm (combos and spell) and Hild (heal) have more.
+- Enemies have one plain attack animation each; only Aldric, Ylva, Orm (combos and spell) and Hild (heal) have more.
 - Balance is tuned against a greedy bot (`src/core/sim.test.ts`), not humans; enemies never use high ground deliberately beyond a small preference.
 - With a 100 ms frame-delta clamp, the battle timer runs slower than wall-clock on a machine below 10 fps.
 
