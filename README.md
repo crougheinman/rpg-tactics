@@ -60,7 +60,7 @@ GitHub Actions runs `npm test` and `npm run build` on every push and pull reques
 
 - No items/inventory, no New Game+.
 - A move can be undone only until the unit acts.
-- Enemies have one plain attack animation each; only Wylfred, Ylva and Orm have combo or spell animations.
+- Enemies have one plain attack animation each; only Wylfred, Ylva, Orm (combos and spell) and Hild (heal) have more.
 - Balance is tuned against a greedy bot (`src/core/sim.test.ts`), not humans; enemies never use high ground deliberately beyond a small preference.
 - With a 100 ms frame-delta clamp, the battle timer runs slower than wall-clock on a machine below 10 fps.
 
