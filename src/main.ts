@@ -674,7 +674,9 @@ if (import.meta.env.DEV) {
         view.prepareCrush(leader.id);
         const bp = new BattlePhase(s, target, leader);
         target.hp = Math.max(0, target.hp - dmg);
+        UI.openBattle(bp, () => {}, () => {}); // loads the leader's angry bust for the eye strip, as a real battle phase does
         await soloCrush(bp, { unitId: leader.id, dmg, chain: 1, overkill: 0, crush: true }, cine);
+        UI.closeBattle();
         view.sync(); refresh();
         return 'done';
       },
