@@ -198,10 +198,11 @@ export const RECRUITS: Record<'a' | 'b', RosterEntry> = {
 };
 
 // Tuned with src/core/sim.test.ts (greedy player, ~200 seeds).
+// Quotas of stages 1-2 are kept low enough that most wins meet them: a miss brings the hound and costs the relic, which cuts the next stage's win rate by more than half.
 export const STAGES: { seed: number; quota: number; enemies: ClassId[]; level: number; features: Feature[] }[] = [
-  { seed: 11, quota: 50, enemies: ['brute', 'brute', 'skirmisher', 'warlock'], level: 0,
+  { seed: 11, quota: 30, enemies: ['brute', 'brute', 'skirmisher', 'warlock'], level: 0,
     features: [{ k: 'hill', x: 3, y: 2, r: 2 }, { k: 'pit', x: 4, y: 6, w: 2, h: 2 }, { k: 'terrace', x: 6, y: 3, w: 2, h: 3 }] },
-  { seed: 23, quota: 80, enemies: ['brute', 'brute', 'skirmisher', 'warlock', 'skirmisher'], level: 2,
+  { seed: 23, quota: 50, enemies: ['brute', 'brute', 'skirmisher', 'warlock', 'skirmisher'], level: 2,
     features: [{ k: 'pit', x: 3, y: 3, w: 2, h: 3 }, { k: 'pit', x: 6, y: 7, w: 2, h: 2 }, { k: 'hill', x: 6, y: 2, r: 2 }, { k: 'terrace', x: 5, y: 5, w: 2, h: 2 }] },
   { seed: 37, quota: 110, enemies: ['brute', 'brute', 'brute', 'warlock'], level: 4,
     features: [{ k: 'terrace', x: 3, y: 1, w: 4, h: 2 }, { k: 'terrace', x: 3, y: 7, w: 4, h: 2 }, { k: 'pit', x: 4, y: 4, w: 2, h: 2 }, { k: 'hill', x: 8, y: 5, r: 1 }] },
