@@ -38,14 +38,19 @@ export class BattlePhase {
     return this.finished || t >= DURATION || (!Object.values(this.pips).some(p => p > 0) && !this.crushReady);
   }
 
+  /** What a press at t would deal: its chain link and the AP a spell burns included. press() deals exactly this. */
+  forecast(a: Unit, t: number) {
+    return damage(a.atk, this.target.def, pressMult(this.arena.grid, a, this.target) * chainMult(this.chainAt(t)));
+  }
+
   press(id: string, t: number): Hit | null {
     const a = this.allies.find(u => u.id === id);
     if (!a || this.over(t) || !this.pips[id]) return null;
     this.pips[id]--;
     this.joined.add(id);
-    const mult = pressMult(this.arena.grid, a, this.target);
+    const dmg = this.forecast(a, t);
     if (CLASSES[a.cls].skill === 'spell') a.ap = 0; // the spell burned it all
-    const h = this.hit(id, a.atk, mult, t, false);
+    const h = this.hit(id, dmg, t, false);
     if (a.cls === 'knight' && h.chain >= STAGGER_CHAIN && applyStatus(this.target, 'stagger')) h.stagger = true;
     return h;
   }
@@ -55,13 +60,16 @@ export class BattlePhase {
     this.crushUsed = true;
     this.arena.gauge = 0;
     const atk = this.allies.filter(a => this.joined.has(a.id)).reduce((s, a) => s + a.atk, 0);
-    return this.hit(this.leader.id, atk, 1.5 * heightMult(this.arena.grid, this.leader, this.target), t, true);
+    const mult = 1.5 * heightMult(this.arena.grid, this.leader, this.target);
+    return this.hit(this.leader.id, damage(atk, this.target.def, mult * chainMult(this.chainAt(t))), t, true);
   }
 
-  private hit(unitId: string, atk: number, mult: number, t: number, crush: boolean): Hit {
-    this.chain = t - this.lastHit <= CHAIN_WINDOW ? this.chain + 1 : 1;
+  /** The chain link a hit at t would be. */
+  private chainAt(t: number) { return t - this.lastHit <= CHAIN_WINDOW ? this.chain + 1 : 1; }
+
+  private hit(unitId: string, dmg: number, t: number, crush: boolean): Hit {
+    this.chain = this.chainAt(t);
     this.lastHit = t;
-    const dmg = damage(atk, this.target.def, mult * chainMult(this.chain));
     const overkill = Math.max(0, dmg - this.target.hp); // hitting a corpse is all overkill
     this.target.hp = Math.max(0, this.target.hp - dmg);
     this.target.sin = Math.min(SIN_CAP, this.target.sin + overkill);

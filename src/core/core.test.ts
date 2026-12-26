@@ -1,6 +1,6 @@
 import { blowOf, gaugeOf } from './combo';
 import { describe, expect, it } from 'vitest';
-import { Arena, BattlePhase, DURATION, GAUGE_PER_HIT, chainMult } from './battle';
+import { Arena, BattlePhase, CHAIN_WINDOW, DURATION, GAUGE_PER_HIT, chainMult } from './battle';
 import {
   AP_BASE, AP_IDLE, ALLY_SPAWN, CLASSES, ENEMY_SPAWN, GAUGE_DECAY, Grid, MAX_AP, POISON_TURNS, SIN_CAP, STAGES, VENOM_AP,
   attackPreview, beginEnemyPhase, chooseFaction, heal, connected, createStage, createTraining, damage, endStage, ending, enemyAct, enemyTurn,
@@ -100,6 +100,22 @@ describe('battle phase', () => {
     expect(h1.dmg).toBe(damage(8, target.def));
     expect(h2.dmg).toBe(damage(8, target.def, chainMult(2)));
     expect(h2.dmg).toBeGreaterThan(h1.dmg);
+  });
+
+  it('forecast is what the next press deals, chain link and burned AP included', () => {
+    for (const ap of [0, 2, 5]) for (const [links, gap] of [[0, 0], [1, 1], [3, 1.5], [3, 1.6]]) {
+      const target = makeUnit('t', 'T', 'stalker', 'enemy', 2, 2);
+      target.hp = 999;
+      const w = makeUnit('w', 'W', 'archer', 'ally', 2, 0), orm = makeUnit('orm', 'Orm', 'mage', 'ally', 2, 1);
+      orm.ap = ap;
+      const bp = new BattlePhase(arena(target, w, orm), target, w);
+      for (let i = 0; i < links; i++) expect(bp.forecast(w, i * 0.1)).toBe(bp.press('w', i * 0.1)!.dmg);
+      const t = (links - 1) * 0.1 + gap, chain = links && gap <= CHAIN_WINDOW ? links + 1 : 1;
+      const said = bp.forecast(orm, t);
+      expect(orm.ap).toBe(ap); // looking burns nothing
+      expect(said).toBe(damage(orm.atk, target.def, (1 + 0.5 * ap) * chainMult(chain)));
+      expect(bp.press('orm', t)).toMatchObject({ dmg: said, chain });
+    }
   });
 
   it('soul crush needs a full gauge and fires once', () => {

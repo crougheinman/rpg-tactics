@@ -40,6 +40,7 @@ GitHub Actions runs `npm test` and `npm run build` on every push and pull reques
 - High ground: +15% damage from above, -15% from below; ranged units +1 range when 2+ levels up.
 - Real-time battle phase: pips per unit (Wylfred 4 at 60% damage each, Ylva 3, others by class), a short button
   cooldown for Wylfred, Ylva and Orm, range check per unit, chain multiplier (1.5 s window),
+  each button showing what its next press deals,
   Soul Crush gauge (20/hit, 10 for Wylfred, kept for the whole stage, -20 each new round, spent on use, once per battle phase),
   6 s timer (pauses while the tab is hidden and during a Soul Crush), single retaliation on the leader if the target survives in range.
 - Status: Poison (8% max HP at its side's phase start, 3 turns, never lethal; Venom Arrow, Seidr Witch; priest heal cures)
