@@ -4,9 +4,9 @@
       "title": "I. The Burning Steading",
       "intro": [
         { "who": "", "text": "Nine winters past, the Valkyrie Gondul rode the storm above Wylfred's steading and bore his father away to the halls of the slain. His mother wasted. His sister starved. Wylfred did not forget." },
-        { "who": "Hel", "text": "Little mortal, thou reekest of grudge. Sweet. Take this cord of black beads, and when thou art weary of fair fighting, give a soul unto me, one bead for each.", "mood": "grin" },
+        { "who": "Hel", "text": "Little mortal, thou reekest of grudge. Sweet. Take this cord of black beads, and when thou art weary of fair fighting, give a soul unto me, one bead for each.", "mood": "grin", "cue": "hel:held" },
         { "who": "Wylfred", "text": "I want no gift of thine, Queen of the Cold Hall. I want only the Valkyrie's blood upon the snow.", "mood": "angry" },
-        { "who": "Hel", "text": "Then spill blood enough to feed me, and we shall both be sated. Fall short, and my hounds shall follow thee.", "mood": "grin" },
+        { "who": "Hel", "text": "Then spill blood enough to feed me, and we shall both be sated. Fall short, and my hounds shall follow thee.", "mood": "grin", "cue": "hel:laugh" },
         [
           { "who": "Ylva", "text": "Draugr upon the ridge, Wylfred. The dead walk where thy father's hall once stood.", "mood": "pained" },
           { "who": "", "text": "The ridge is silent but for the wind. The dead stand where his father's hall once stood." }
@@ -60,10 +60,10 @@
           { "if": { "fallen": "Ylva" }, "who": "Orm", "text": "No arrow sang ahead of us this morning, lad. I kept listening for it.", "mood": "pained" },
           { "if": { "fallen": "Orm" }, "who": "Ylva", "text": "I filled Orm's bowl last night, from habit. No one would touch it.", "mood": "pained" }
         ],
-        { "who": "Hel", "text": "Burn the white one, little mortal. That bird robbed my house once, and I have waited nine winters on the debt.", "mood": "angry" },
+        { "who": "Hel", "text": "Burn the white one, little mortal. That bird robbed my house once, and I have waited nine winters on the debt.", "mood": "angry", "cue": "hel:idle" },
         [
-          { "if": { "plume": "0" }, "who": "Hel", "text": "So many sins unspent, so many throats unopened. Hasten, Wylfred. My hall is hungry.", "mood": "grin" },
-          { "if": { "plume": ">=1" }, "who": "Hel", "text": "I have set {fallen} at my board, and not a crumb is eaten. Send company, Wylfred. So quiet a guest shames the house.", "mood": "grin" }
+          { "if": { "plume": "0" }, "who": "Hel", "text": "So many sins unspent, so many throats unopened. Hasten, Wylfred. My hall is hungry.", "mood": "grin", "cue": "hel:laugh" },
+          { "if": { "plume": ">=1" }, "who": "Hel", "text": "I have set {fallen} at my board, and not a crumb is eaten. Send company, Wylfred. So quiet a guest shames the house.", "mood": "grin", "cue": "hel:laugh" }
         ],
         [
           { "if": { "plume": "0" }, "who": "Wylfred", "text": "Forward. Whoever bars the road to the Valkyrie bars it with his life.", "mood": "grin" },
@@ -143,7 +143,7 @@
       "title": "III. Gate of Gjallar",
       "intro": [
         { "who": "", "text": "The bridge to the hall of the slain is roofed in gold and floored with ice. One whose oath was refused at the crossroads bars the way, and above the gate stands Gondul, wings half spread, her spear at rest." },
-        { "who": "Hel", "text": "Behold, the one thou didst not choose. They have chosen thee as foe. How the threads tangle.", "mood": "grin" },
+        { "who": "Hel", "text": "Behold, the one thou didst not choose. They have chosen thee as foe. How the threads tangle.", "mood": "grin", "cue": "hel:idle" },
         [
           { "if": { "faction": "a", "plume": "0" }, "who": "Svala", "text": "Thou hast all thy band still, and not one sold. I begin to think I took the wrong oath." },
           { "if": { "faction": "a" }, "who": "Svala", "text": "I hear thy dead behind the gate, Wylfred. They know thy step, and they do not call it welcome.", "mood": "angry" },
@@ -152,8 +152,8 @@
         ],
         [
           { "if": { "plume": "0" }, "who": "Hel", "text": "Two fields won, and not one of my beads spent. Thou art the dullest bargain I ever struck." },
-          { "if": { "plume": "1" }, "who": "Hel", "text": "Only one, and still thou mournest. Give me another and the mourning stops. That much I can promise.", "mood": "grin" },
-          { "if": { "plume": ">=2" }, "who": "Hel", "text": "The gate knows thee already, sweet Wylfred. Thine own friends hold it open from within.", "mood": "grin" }
+          { "if": { "plume": "1" }, "who": "Hel", "text": "Only one, and still thou mournest. Give me another and the mourning stops. That much I can promise.", "mood": "grin", "cue": "hel:laugh" },
+          { "if": { "plume": ">=2" }, "who": "Hel", "text": "The gate knows thee already, sweet Wylfred. Thine own friends hold it open from within.", "mood": "grin", "cue": "hel:laugh" }
         ],
         [
           { "if": { "plume": "0" }, "who": "Ylva", "text": "Whatever waits in there, thou goest to it with all of us. Let Hel chew on that.", "mood": "smile" },

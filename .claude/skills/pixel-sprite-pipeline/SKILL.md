@@ -13,7 +13,7 @@ description: Make a 32x32 pixel-art game character (ally, foe, beast) and animat
 - Foot anchor: boots on column 14 (right-facing frame), lowest sole on row 31; the shift `[file, dx, dy]` in `PAINTED_SPRITES` does that. A quadruped centres its four paws on column 14.
 - Nothing may touch the frame border (columns 0 and 31, row 0) in any frame; row 31 is allowed (soles). Frames use only colours that exist in the still (no new colours: tints are chosen among the still's own pixels). The generic tests in `painted.test.ts` enforce all of this for every registered spec.
 - Specs import from `../keys` and `./engine`, never from `art.ts` (an import cycle crashes a spec's top-level constants).
-- Never commit/push unasked; commits are authored `Greg Peters <gregorypeteryanoc.gpy@gmail.com>`, no Claude trailer. After every change add a dated line to the `CLAUDE.md` changelog and fix any section that became wrong.
+- Never commit/push unasked; commits are authored `crougheinman <51248318+crougheinman@users.noreply.github.com>`, no Claude trailer. After every change add a dated line to the `CLAUDE.md` changelog and fix any section that became wrong.
 
 ## 1. Get the still
 Pick the cheapest source that gives a good 32x32:

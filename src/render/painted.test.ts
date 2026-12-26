@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CLASSES, chooseFaction, createStage, newCampaign } from '../core/game';
 import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, FH, FRAMES, FW, PAINTED_SPRITES, paintedKey, paintedLook, spriteFrames, stillFor, stillOf } from './art';
 import { RELEASE } from './arrow';
-import { GONDUL_PNG } from './gondul'; // stage 3 scenery with a pipeline of her own: gondul.test.ts
+import { GONDUL_PNG } from './gondul'; // scenery with a pipeline of their own: gondul.test.ts, hel.test.ts
+import { HEL_PNG } from './hel';
 import { LAND, MEND } from './mend';
 import { CAST, FLIGHT, RELEASES } from './spell';
 import { COMBO_MOVE, FOE_CLOTH, PAINTED_SPECS, crimson, foeCloth, paintedCombo, paintedFrames, staticFrames } from './painted';
@@ -15,7 +16,7 @@ const pngs = import.meta.glob<string>('../../public/sprites/*.png', { query: '?i
 
 describe('painted sprites', () => {
   it('every entry has a file and every file an entry (one each, but for the foes in the ally\'s file); every entry has a line in PAINTED_SPECS', () => {
-    expect(Object.keys(pngs).map(p => p.slice('../../public/'.length)).filter(f => f !== GONDUL_PNG).sort()).toEqual(Object.entries(PAINTED_SPRITES).filter(([k]) => !FOE_CLOTH[k]).map(([, p]) => p[0]).sort());
+    expect(Object.keys(pngs).map(p => p.slice('../../public/'.length)).filter(f => f !== GONDUL_PNG && f !== HEL_PNG).sort()).toEqual(Object.entries(PAINTED_SPRITES).filter(([k]) => !FOE_CLOTH[k]).map(([, p]) => p[0]).sort());
     for (const k of Object.keys(FOE_CLOTH)) expect([PAINTED_SPRITES[k], PAINTED_SPECS[k]]).toEqual([PAINTED_SPRITES[k.slice(4)], PAINTED_SPECS[k.slice(4)]]);
     expect(Object.keys(PAINTED_SPECS).sort()).toEqual(Object.keys(PAINTED_SPRITES).sort());
   });
