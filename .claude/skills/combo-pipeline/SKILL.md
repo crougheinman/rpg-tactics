@@ -13,7 +13,7 @@ description: Give a painted character a battle-phase combo (several attacks play
 - The blow (damage float, sound, shake, HP/Sin on the sheet, the victim's hit or death) fires on **clip frame `ATTACK_IMPACT` = 12**. A spell's hits fire on its own impact frames. Everything the player sees as "the hit" waits for that frame; the press itself is instant.
 - Combo art follows the sprite rules: only colours that exist in the still (effects use their own small palettes in the pure modules), nothing on the frame border, right-facing figure, foot anchor unchanged.
 - Specs import from `../keys` / `./engine` / `./wylfred-combo` (types only), never from `art.ts`.
-- Commits authored `Greg Peters <gregorypeteryanoc.gpy@gmail.com>`, no Claude trailer, only when asked. Add a dated `CLAUDE.md` changelog line and fix the Layout bullets that became wrong.
+- Commits authored `crougheinman <51248318+crougheinman@users.noreply.github.com>`, no Claude trailer, only when asked. Add a dated `CLAUDE.md` changelog line and fix the Layout bullets that became wrong.
 
 ## 1. Decide the design first (ask the user if open)
 Write these down before any code; most of the user's Q&A was about exactly these:

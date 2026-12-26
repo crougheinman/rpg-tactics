@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Arena, BattlePhase, DURATION, GAUGE_PER_HIT, chainMult } from './battle';
 import {
   AP_BASE, AP_IDLE, ALLY_SPAWN, CLASSES, ENEMY_SPAWN, GAUGE_DECAY, Grid, MAX_AP, POISON_TURNS, SIN_CAP, STAGES, VENOM_AP,
-  attackPreview, beginEnemyPhase, chooseFaction, heal, connected, createStage, damage, endStage, ending, enemyAct, enemyTurn,
+  attackPreview, beginEnemyPhase, chooseFaction, heal, connected, createStage, createTraining, damage, endStage, ending, enemyAct, enemyTurn,
   heightMult, idx, inRange, makeGrid, makeUnit, moveRange, neighbours, newCampaign, pickNearest, quotaMet, regenAp, rng,
   stageGrid, stageSin, startAllyPhase, usePlume, Unit, venomArrow,
 } from './game';
@@ -224,6 +224,18 @@ describe('AP & turns', () => {
     const h = new BattlePhase(arena(target, m), target, m).press('m', 0)!;
     expect(h.dmg).toBe(damage(m.atk, target.def, 3));
     expect(m.ap).toBe(0);
+  });
+  it.each(Array.from({ length: MAX_AP + 1 }, (_, ap) => ap))("the preview promises what Orm's spell deals with %i AP, on level, high and low ground", ap => {
+    for (const [own, foe] of [[1, 1], [2, 1], [1, 2]]) {
+      const s = createTraining(), orm = s.units.find(u => u.id === 'orm')!, target = s.units.find(u => u.team === 'enemy')!;
+      orm.x = 2; orm.y = 6; target.x = 3; target.y = 6;
+      s.grid.height[idx(s.grid, 2, 6)] = own; s.grid.height[idx(s.grid, 3, 6)] = foe;
+      orm.ap = ap;
+      const { dmg } = attackPreview(s, orm, target);
+      expect(orm.ap).toBe(ap); // looking burns nothing
+      expect(dmg).toBe(new BattlePhase(s, target, orm).press('orm', 0)!.dmg);
+      expect(dmg).toBe(damage(orm.atk, target.def, heightMult(s.grid, orm, target) * (1 + 0.5 * ap)));
+    }
   });
   it('enemy phase moves enemies toward allies and new round regens', () => {
     const c = newCampaign(), s = createStage(c, 0);

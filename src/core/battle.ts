@@ -1,5 +1,5 @@
-import { blowOf, gaugeOf, pipsFor } from './combo';
-import { CLASSES, GAUGE_MAX, Grid, SIN_CAP, Unit, alive, applyStatus, damage, heightMult, inRange } from './game';
+import { gaugeOf, pipsFor } from './combo';
+import { CLASSES, GAUGE_MAX, Grid, SIN_CAP, Unit, alive, applyStatus, damage, heightMult, inRange, pressMult } from './game';
 
 export interface Hit { unitId: string; dmg: number; chain: number; overkill: number; crush: boolean; stagger?: boolean }
 /** The slice of a Stage a battle phase needs; the Soul Crush gauge lives here so it persists across phases. */
@@ -43,8 +43,8 @@ export class BattlePhase {
     if (!a || this.over(t) || !this.pips[id]) return null;
     this.pips[id]--;
     this.joined.add(id);
-    let mult = heightMult(this.arena.grid, a, this.target) * blowOf(id);
-    if (CLASSES[a.cls].skill === 'spell' && a.ap > 0) { mult *= 1 + 0.5 * a.ap; a.ap = 0; } // AP-fuelled spell
+    const mult = pressMult(this.arena.grid, a, this.target);
+    if (CLASSES[a.cls].skill === 'spell') a.ap = 0; // the spell burned it all
     const h = this.hit(id, a.atk, mult, t, false);
     if (a.cls === 'knight' && h.chain >= STAGGER_CHAIN && applyStatus(this.target, 'stagger')) h.stagger = true;
     return h;

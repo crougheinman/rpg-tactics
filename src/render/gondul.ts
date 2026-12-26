@@ -175,23 +175,30 @@ export function gondulFrames(still: Ix) {
 /** Half width of the shadow on the ground beneath her: it shrinks as she rises. */
 export const shadowRx = (lift: number) => Math.max(5, 10 - R(lift));
 
+/** The frames on one canvas, ANIM_LEN a row, each with a translucent shadow on the ground about column cx, rx(n) px to either side (0 = none). Hel's sheet is made here, too. */
+export function sheetCanvas(frames: Ix[], pal: RGB[], cx: number, ground: number, rx: (n: number) => number) {
+  const { w, h } = frames[0], SW = w * ANIM_LEN, out = new ImageData(SW, (h * frames.length) / ANIM_LEN);
+  frames.forEach((f, n) => {
+    const ox = (n % ANIM_LEN) * w, oy = Math.floor(n / ANIM_LEN) * h, r = rx(n);
+    blit(f, pal, out.data, SW, ox, oy);
+    if (r) for (let y = ground - 1; y <= ground + 1; y++) for (let x = 0; x < w; x++) {
+      const o = ((oy + y) * SW + ox + x) * 4;
+      if (Math.abs(x - cx) <= r - 2 * Math.abs(y - ground) && !out.data[o + 3]) out.data[o + 3] = 130;
+    }
+  });
+  const canvas = Object.assign(document.createElement('canvas'), { width: SW, height: out.height });
+  canvas.getContext('2d')!.putImageData(out, 0, 0);
+  return canvas;
+}
+
 let sheet: { canvas: HTMLCanvasElement; pal: RGB[] } | undefined;
 /** Her canvas sheet, ANIM_LEN columns x G_ROWS rows of GW x GH; undefined if the still could not be loaded (stage 3 then goes without her figure). */
 export const gondulSheet = () => sheet;
 /** Loads the still and builds the sheet, with a translucent shadow on the ground (darker than the units' contact shadow: the gap has to read); await it before the first stage. */
 export async function preloadGondul() {
   try {
-    const { img, pal } = stillOf(await loadStill(GONDUL_PNG, G_STILL, G_STILL), G_STILL, G_STILL), { frames, poses } = gondulFrames(img), SW = GW * ANIM_LEN, out = new ImageData(SW, GH * G_ROWS.length);
-    frames.forEach((f, n) => {
-      const ox = (n % ANIM_LEN) * GW, oy = Math.floor(n / ANIM_LEN) * GH, rx = shadowRx(poses[n].lift);
-      blit(f, pal, out.data, SW, ox, oy);
-      for (let y = GROUND - 1; y <= GROUND + 1; y++) for (let x = 0; x < GW; x++) {
-        const o = ((oy + y) * SW + ox + x) * 4;
-        if (Math.abs(x - GX) <= rx - 2 * Math.abs(y - GROUND) && !out.data[o + 3]) out.data[o + 3] = 130;
-      }
-    });
-    const canvas = Object.assign(document.createElement('canvas'), { width: SW, height: out.height });
-    canvas.getContext('2d')!.putImageData(out, 0, 0);
+    const { img, pal } = stillOf(await loadStill(GONDUL_PNG, G_STILL, G_STILL), G_STILL, G_STILL), { frames, poses } = gondulFrames(img);
+    const canvas = sheetCanvas(frames, pal, GX, GROUND, n => shadowRx(poses[n].lift));
     sheet = { canvas, pal };
   } catch (e) { console.warn('painted sprite Gondul:', e); }
 }
