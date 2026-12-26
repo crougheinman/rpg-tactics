@@ -22,6 +22,12 @@ const view = new View(UI.$('view'));
 view.covered = () => (document.body.classList.contains('talking') ? UI.$('dialogue').getBoundingClientRect().bottom : 0); // keeps Gondul and Hel clear of the box
 const painted = Promise.all([preloadPainted(), preloadGondul(), preloadHel()]);
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+/** A stage scene. Gondul comes onto the field with her first line and leaves when the scene ends (stage 3 keeps her on her pillar; a line that has a cue of its own keeps it). */
+async function talk(lines: Parameters<typeof UI.dialogue>[0], onCue: (cue: string) => void) {
+  const first = lines.findIndex(l => l.who === 'Gondul');
+  await UI.dialogue(lines.map((l, i) => (i === first && !l.cue ? { ...l, cue: 'gondul' } : l)), cue => (cue === 'gondul' ? view.gondulHere(true) : onCue(cue)));
+  view.gondulHere(false);
+}
 const frame = () => new Promise(r => requestAnimationFrame(r));
 const load = (): G.Campaign | null => JSON.parse(localStorage.getItem(SAVE) ?? 'null');
 
@@ -451,7 +457,7 @@ async function campaign() {
     if (c.stalker) UI.log("Hel's hound has caught your scent: last quota was missed.");
     if (touch) UI.log('Tap a unit, then a tile to move; tap a foe to see the odds, again to strike. Drag to pan.');
     await sleep(1200);
-    await UI.dialogue(scene(st.intro, c), cue => { if (cue.startsWith('hel:')) void view.hel(cue.slice(4) as HelWant); });
+    await talk(scene(st.intro, c), cue => { if (cue.startsWith('hel:')) void view.hel(cue.slice(4) as HelWant); });
     await view.hel('gone'); // she sinks before the first turn
     const result = new Promise<'win' | 'lose'>(r => (stageDone = r));
     UI.banner('ALLY PHASE');
@@ -469,7 +475,7 @@ async function campaign() {
     const r = G.endStage(c, s);
     const chosen = s.units.find(u => u.plumed && G.alive(u)); // fell in the battle: nothing left to say farewell to
     if (chosen) await farewell(chosen); // before the outro: there the band already speaks of the chosen as dead
-    await UI.dialogue(scene(st.outro, c, r.lost), cue => { if (cue === 'spear') view.spear(true); });
+    await talk(scene(st.outro, c, r.lost), cue => { if (cue === 'spear') view.spear(true); });
     await UI.screen(`<h2>${st.title} &mdash; cleared</h2><p>Sin offered to Hel: ${s.plumeFilled ? 'filled by the bead' : r.sin} / ${s.quota}
       ${r.met ? 'Hel is sated.' : 'Hel is not sated.'} ${c.stage >= G.STAGES.length ? '' : r.met ? 'A bone relic hardens thy band: +1 ATK, +3 HP to all.' : 'Her hound shall hunt thee in the next battle.'}</p>
       ${UI.fatesHtml(r.fates)}<small>Only a Bead costs lives: the fallen rise again for the next battle.</small>`, [{ label: 'Onward', value: '' }]);

@@ -25,6 +25,7 @@ const SPRITE_H = FH * PX, HEAD = 1.15, DEPTH_BIAS = 0.6, WALK = 2.3; // HEAD: wo
 // Everything that moves is simulated in fixed steps of 1/30 s and drawn as it stands: every sprite animation (idle, walk, attack, hit, death, ko) is 30 frames
 // = 1 s, and so are the camera turn, the shake, the tile pulse, the selection arrow, the red hit flash and the corpse fade.
 const FPS = 30, STEP_DT = 1 / FPS;
+const FADE = 15; // steps (0.5 s) Gondul takes to come or go over a stages 1-2 field
 const KO_HOLD = 2 * ANIM_LEN; // frames a knocked-out unit lies (two loops) before it fades over ANIM_LEN more
 /** Milliseconds from a strike() call to the blow landing: the moment to pop the damage number and play the hit sound. */
 export const IMPACT_MS = ((ATTACK_IMPACT + 1) * 1000) / FPS;
@@ -208,7 +209,7 @@ export class View {
   private spellInks = SPELL_INKS.map(c => new THREE.Color(c));
   private mendInks = MEND_INKS.map(c => new THREE.Color(c));
   private props: { s: THREE.Sprite; tile: number }[] = [];
-  private gondul: { s: THREE.Sprite; tex: THREE.Texture; tile: number; hover: Hover } | null = null; // stage 3 scenery, not a unit: never picked, never on a tile anyone can reach
+  private gondul: { s: THREE.Sprite; tex: THREE.Texture; tile: number; hover: Hover; fixed: boolean; fade: number; want: number } | null = null; // scenery, not a unit: never picked. Stage 3: always there on the pillar nobody can reach. Stages 1-2: fades in on a free tile while she talks (`gondul()`)
   private queen: { s: THREE.Sprite; tex: THREE.Texture; tile: number; haunt: Haunt } | null = null; // Hel in a stage's opening scene: scenery as well, there only while people talk
   private drop = 0; // buffer pixels the picture is lowered by while the dialogue box would cover Gondul or Hel
   /** Height in CSS px that the dialogue box covers at the top of the screen now (0 = none); set by main. */
@@ -488,11 +489,12 @@ export class View {
     const perch = gondulTile(stage, grid), her = gondulSheet();
     this.gondul = null;
     this.drop = 0;
-    if (perch !== null && her) {
+    if (her && (perch !== null || (place === stage && stage < 2))) { // (the training yard has no scene of hers)
       const tex = pixelTex(her.canvas), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.3 }));
       s.scale.set(GW * PX, GH * PX, 1);
+      s.visible = perch !== null;
       this.world.add(s);
-      this.gondul = { s, tex, tile: perch, hover: { row: 'idle', f: 0, low: false } };
+      this.gondul = { s, tex, tile: perch ?? -1, hover: { row: 'idle', f: 0, low: false }, fixed: perch !== null, fade: perch === null ? 0 : FADE, want: perch === null ? 0 : FADE };
     }
     for (const i of order) {
       if (i === perch) continue;
@@ -613,6 +615,19 @@ export class View {
 
   /** Gondul (stage 3) lowers her spear toward the party and keeps it there, or raises it again; the move starts when her hover loop comes round. */
   spear(low: boolean) { if (this.gondul) this.gondul.hover.low = low; }
+
+  /** Gondul appears over the field while she talks (stages 1-2; in stage 3 she is always there), or goes again. The tile is chosen when she comes, clear of every living unit and prop. */
+  gondulHere(on: boolean) {
+    const g = this.gondul;
+    if (!g || g.fixed) return; // stage 3: nothing to do
+    if (on && g.want === 0) {
+      const w = this.grid.w, at = (i: number) => [i % w, Math.floor(i / w)], live = [...this.sprites.values()].filter(e => alive(e.unit));
+      const tile = helTile(this.grid, [...live.map(e => [e.unit.x, e.unit.y]), ...this.props.map(p => at(p.tile))]);
+      if (tile === null) return;
+      g.tile = tile;
+    }
+    g.want = on ? FADE : 0;
+  }
 
   /** Hel, in a stage's opening scene: she rises if she is not there yet, then does what is asked; 'gone' sends her back down. Resolves at once, or for 'gone' once she has left. */
   async hel(want: HelWant) {
@@ -1216,7 +1231,14 @@ export class View {
       s.position.copy(this.tilePos(tile)).add(toCam);
       if (box) over = Math.max(over, this.toView(s.position).y + top + 2 - edge); // the whole head above the box's lower edge
     };
-    if (this.gondul) cameo(this.gondul, stepHover(this.gondul.hover), G_ROWS.length, G_ANCHOR, G_TOP);
+    const g = this.gondul;
+    if (g) {
+      g.fade += Math.sign(g.want - g.fade);
+      g.s.visible = g.fade > 0;
+      (g.s.material as THREE.SpriteMaterial).opacity = Math.ceil(g.fade / FADE * 5) / 5; // fifths, so the dissolve stays in pixel-art steps
+      const f = stepHover(g.hover);
+      if (g.s.visible) cameo(g, f, G_ROWS.length, G_ANCHOR, G_TOP);
+    }
     if (this.queen) {
       const f = stepHel(this.queen.haunt);
       this.queen.s.visible = f >= 0;
