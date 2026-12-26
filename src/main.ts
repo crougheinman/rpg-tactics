@@ -8,6 +8,7 @@ import { BATTLE_PAGES, Ev, Training, markTrainingDone, pick, trainingDone } from
 import story from './data/story.json';
 import { preloadPainted } from './render/art';
 import { preloadGondul } from './render/gondul';
+import { HelWant, preloadHel } from './render/hel';
 import { IMPACT_MS, Mark, View } from './render/scene';
 import { COUNT, CALM, END, FREEZE, HOLD, IMPACT, LIFT, countUp, shares } from './render/crush';
 import { ZOOM_MAX, pinchStep } from './render/fit';
@@ -18,8 +19,8 @@ import * as UI from './ui/ui';
 
 const SAVE = 'plume-tactics-save';
 const view = new View(UI.$('view'));
-view.covered = () => (document.body.classList.contains('talking') ? UI.$('dialogue').getBoundingClientRect().bottom : 0); // stage 3 keeps Gondul clear of the box
-const painted = Promise.all([preloadPainted(), preloadGondul()]);
+view.covered = () => (document.body.classList.contains('talking') ? UI.$('dialogue').getBoundingClientRect().bottom : 0); // keeps Gondul and Hel clear of the box
+const painted = Promise.all([preloadPainted(), preloadGondul(), preloadHel()]);
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 const frame = () => new Promise(r => requestAnimationFrame(r));
 const load = (): G.Campaign | null => JSON.parse(localStorage.getItem(SAVE) ?? 'null');
@@ -450,7 +451,8 @@ async function campaign() {
     if (c.stalker) UI.log("Hel's hound has caught your scent: last quota was missed.");
     if (touch) UI.log('Tap a unit, then a tile to move; tap a foe to see the odds, again to strike. Drag to pan.');
     await sleep(1200);
-    await UI.dialogue(scene(st.intro, c));
+    await UI.dialogue(scene(st.intro, c), cue => { if (cue.startsWith('hel:')) void view.hel(cue.slice(4) as HelWant); });
+    await view.hel('gone'); // she sinks before the first turn
     const result = new Promise<'win' | 'lose'>(r => (stageDone = r));
     UI.banner('ALLY PHASE');
     mode = 'idle';
