@@ -1,4 +1,4 @@
-import { blowOf, pipsFor } from './combo';
+import { blowOf, gaugeOf, pipsFor } from './combo';
 import { CLASSES, GAUGE_MAX, Grid, SIN_CAP, Unit, alive, applyStatus, damage, heightMult, inRange } from './game';
 
 export interface Hit { unitId: string; dmg: number; chain: number; overkill: number; crush: boolean; stagger?: boolean }
@@ -65,7 +65,7 @@ export class BattlePhase {
     const overkill = Math.max(0, dmg - this.target.hp); // hitting a corpse is all overkill
     this.target.hp = Math.max(0, this.target.hp - dmg);
     this.target.sin = Math.min(SIN_CAP, this.target.sin + overkill);
-    if (!crush) this.arena.gauge = Math.min(GAUGE_MAX, this.arena.gauge + GAUGE_PER_HIT);
+    if (!crush) this.arena.gauge = Math.min(GAUGE_MAX, this.arena.gauge + gaugeOf(unitId, GAUGE_PER_HIT));
     return { unitId, dmg, chain: this.chain, overkill, crush };
   }
 

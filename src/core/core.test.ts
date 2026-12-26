@@ -1,3 +1,4 @@
+import { blowOf, gaugeOf } from './combo';
 import { describe, expect, it } from 'vitest';
 import { Arena, BattlePhase, DURATION, GAUGE_PER_HIT, chainMult } from './battle';
 import {
@@ -76,9 +77,10 @@ describe('battle phase', () => {
     const bp = new BattlePhase(arena(target, ...band), target, band[0]);
     expect(bp.pips).toEqual({ wylfred: 4, ylva: 3, orm: CLASSES.mage.pips, hild: CLASSES.priest.pips });
     const hits = [0, 0.8, 1.6, 2.4, 3.2].map(t => bp.press('wylfred', t));
-    expect(hits.map(h => h?.dmg ?? 0)).toEqual([...[1, 2, 3, 4].map(n => damage(band[0].atk, target.def, 0.5 * chainMult(n))), 0]);
-    expect([bp.pips.wylfred, bp.gauge]).toEqual([0, 4 * GAUGE_PER_HIT]);
+    expect(hits.map(h => h?.dmg ?? 0)).toEqual([...[1, 2, 3, 4].map(n => damage(band[0].atk, target.def, blowOf('wylfred') * chainMult(n))), 0]);
+    expect([bp.pips.wylfred, bp.gauge]).toEqual([0, 4 * gaugeOf('wylfred', GAUGE_PER_HIT)]);
     expect(bp.press('ylva', 3.2)!.dmg).toBe(damage(band[1].atk, target.def, chainMult(5)));
+    expect(bp.gauge).toBe(4 * gaugeOf('wylfred', GAUGE_PER_HIT) + GAUGE_PER_HIT);
     const s = { ...createStage(newCampaign(), 0), grid: flat(), units: [target, ...band] };
     expect(attackPreview(s, band[0], target).dmg).toBe(hits[0]!.dmg); // the tooltip promises what the first hit deals
   });
@@ -326,9 +328,10 @@ describe('soul crush gauge', () => {
     const bp1 = new BattlePhase(s, target, w);
     bp1.press('wylfred', 0); bp1.press('wylfred', 0.2);
     bp1.finish();
-    expect(s.gauge).toBe(2 * GAUGE_PER_HIT);
+    s.gauge += 20; // his two lighter hits alone would decay to nothing
+    expect(s.gauge).toBe(2 * gaugeOf('wylfred', GAUGE_PER_HIT) + 20);
     startAllyPhase(s);
-    expect(s.gauge).toBe(2 * GAUGE_PER_HIT - GAUGE_DECAY);
+    expect(s.gauge).toBe(2 * gaugeOf('wylfred', GAUGE_PER_HIT) + 20 - GAUGE_DECAY);
     s.gauge = 100;
     const bp2 = new BattlePhase(s, target, w);
     expect(bp2.crushReady).toBe(true);

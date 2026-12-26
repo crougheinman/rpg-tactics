@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COMBO_MOVE, PAINTED_SPECS } from '../render/painted';
 import { ATTACK_IMPACT } from '../render/keys';
 import { CAST, IMPACTS } from '../render/spell';
-import { ATTACK, Attacks, blowOf, pipsFor } from './combo';
+import { ATTACK, Attacks, blowOf, gaugeOf, pipsFor } from './combo';
 import { CLASSES, newCampaign } from './game';
 
 /** Presses at the given times of one phase; the move each one plays, null = refused. */
@@ -49,7 +49,8 @@ describe('attack speed and combo', () => {
   });
   it('gives a character with an entry one press per move and everyone else the pips of the class', () => {
     expect(newCampaign().roster.map(r => pipsFor(r.id, CLASSES[r.cls].pips))).toEqual([4, 3, 1, 1]);
-    expect(newCampaign().roster.map(r => blowOf(r.id))).toEqual([0.5, 1, 1, 1]);
+    expect(newCampaign().roster.map(r => blowOf(r.id))).toEqual([0.6, 1, 1, 1]);
+    expect(newCampaign().roster.map(r => gaugeOf(r.id, 20))).toEqual([10, 20, 20, 20]);
   });
   it('lets no press come before the blow of the move it cuts short', () => {
     for (const { lock } of Object.values(ATTACK)) expect(lock * 30).toBeGreaterThan(ATTACK_IMPACT + 1);

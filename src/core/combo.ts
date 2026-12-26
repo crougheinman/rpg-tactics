@@ -3,9 +3,9 @@
 /** One line per character (unit id) that does not strike as fast as the button is pressed. lock: seconds the button rests after a press (a move is
  *  1 s long; a press before that cuts its settling back to rest); moves: attacks played in turn, one per press (the art: a `combo` in its PaintedSpec), and the
  *  presses it has in a battle phase; blow: a hit's share of its full damage (tuned with sim.test.ts). Everyone else: no lock, the one plain attack, the presses of its
- *  class, whole blows. hits: a spell whose damage lands in that many parts (render/spell.ts); a single press for the rules. */
-export const ATTACK: Record<string, { lock: number; moves: number; blow?: number; hits?: number }> = {
-  wylfred: { lock: 0.8, moves: 4, blow: 0.5 }, // a swordsman has 2 presses: four halves for two whole blows
+ *  class, whole blows. gauge: what a hit adds to the Soul Crush gauge, if not battle.ts GAUGE_PER_HIT. hits: a spell whose damage lands in that many parts (render/spell.ts); a single press for the rules. */
+export const ATTACK: Record<string, { lock: number; moves: number; blow?: number; gauge?: number; hits?: number }> = {
+  wylfred: { lock: 0.8, moves: 4, blow: 0.6, gauge: 10 }, // a swordsman has 2 presses: four lighter blows, which fill the Soul Crush gauge as much as two
   ylva: { lock: 1, moves: 3 },
   orm: { lock: 1.2, moves: 1, hits: 4 }, // a mage's single press; the lock is the length of the cast
 };
@@ -14,6 +14,8 @@ export const ATTACK: Record<string, { lock: number; moves: number; blow?: number
 export const pipsFor = (id: string, classPips: number) => ATTACK[id]?.moves ?? classPips;
 /** What one of its hits is multiplied by. */
 export const blowOf = (id: string) => ATTACK[id]?.blow ?? 1;
+/** What one of its hits adds to the Soul Crush gauge. */
+export const gaugeOf = (id: string, perHit: number) => ATTACK[id]?.gauge ?? perHit;
 
 /** Make one per stage (a Soul Crush shows the last move, but is no press: it takes none and locks nothing): the move carries over from one battle phase to the next, the lock does not (each phase has its own clock t, in seconds). */
 export class Attacks {

@@ -27,8 +27,8 @@ Write these down before any code; most of the user's Q&A was about exactly these
 ## 2. The rules table (pure, `src/core/combo.ts`)
 One line per character:
 ```ts
-export const ATTACK: Record<string, { lock: number; moves: number; blow?: number; hits?: number }> = {
-  wylfred: { lock: 0.8, moves: 4, blow: 0.5 },
+export const ATTACK: Record<string, { lock: number; moves: number; blow?: number; gauge?: number; hits?: number }> = {
+  wylfred: { lock: 0.8, moves: 4, blow: 0.6, gauge: 10 },
   ylva: { lock: 1, moves: 3 },
   orm: { lock: 1.2, moves: 1, hits: 4 },   // spell: lock = length of the cast (36 frames / 30)
 };
@@ -69,7 +69,7 @@ Already generic; a new character should need no new scene code unless it adds a 
 - No new sound is required (each blow reuses `sfx('hit')`); a special sound is one `sfx` case in `audio.ts`.
 
 ## 6. Balance (do not skip)
-More presses or hits raise damage and fill the Soul Crush gauge faster. Wylfred's four presses pushed the greedy bot to 99 / 82 / 83 (guard red), so each blow was set to half damage (`blow: 0.5`) -> 93 / 79 / 69 (targets 91 / 78 / 60; guard bands 80-98 / 62-88 / 45-75 in `sim.test.ts`). The sim respects the locks (it takes `ATTACK` and `Attacks`), so a new entry is simulated automatically: run `npx vitest run src/core/sim.test.ts`, tune `blow`, and TELL THE USER the before / after numbers. Alternative measured but not applied: blow 0.6 plus +10 gauge per Wylfred hit gives 94 / 83 / 61.
+More presses or hits raise damage and fill the Soul Crush gauge faster. Wylfred's four presses pushed the greedy bot to 99 / 82 / 83 (guard red), so each blow was set to half damage (`blow: 0.5`) -> 93 / 79 / 69 (targets 91 / 78 / 60; guard bands 80-98 / 62-88 / 45-75 in `sim.test.ts`). The sim respects the locks (it takes `ATTACK` and `Attacks`), so a new entry is simulated automatically: run `npx vitest run src/core/sim.test.ts`, tune `blow` and `gauge` (Soul Crush gauge per hit, default 20), and TELL THE USER the before / after numbers. Since 2026-12-26 he has `blow: 0.6, gauge: 10` instead -> 94 / 83 / 61.
 
 ## 7. Tests that cover a new character without edits
 `painted.test.ts` runs `describe.each(Object.keys(COMBO_MOVE))`: moves are ANIM_LEN frames (a spell: `CAST`), deterministic, in the still's colours, first and last frame = idle, blows differ, `lift` / `slide` as long as the clip. Add: a pure test for each new effect module (arrow/spell style), `combo.test.ts` cases, and a checksum for Wylfred's frames if `engine.ts` changed (update it only on purpose).
