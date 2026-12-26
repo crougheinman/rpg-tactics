@@ -5,7 +5,7 @@ import { Campaign, RECRUITS, newCampaign } from './game';
 
 /** All given conditions must hold. `plume`: exact count "1" or at least ">=2"; `fallen`: ever sacrificed; `lost`: sacrificed in the battle just won. */
 export interface Cond { plume?: string; fallen?: string; lost?: string; faction?: string }
-/** `mood` picks a painted portrait variant (MOODS in portrait.ts), `sfx` plays as the line appears, `cue` moves something on the field then ("spear": Gondul lowers hers). */
+/** `mood` picks a painted portrait variant (MOODS in portrait.ts), `sfx` plays as the line appears, `cue` moves something on the field then ("spear": Gondul lowers hers; "hel:idle" / "hel:held" / "hel:laugh": Hel rises if she is not there yet, then stands, holds out the beads or laughs). */
 export interface Line { who: string; text: string; mood?: string; sfx?: Sfx; cue?: string; if?: Cond }
 /** An array is a set of alternatives: only the first line that can play does. */
 export type Beat = Line | Line[];

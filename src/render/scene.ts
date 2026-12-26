@@ -7,6 +7,7 @@ import { ANIM, ANIM_LEN, ANIM_ROWS, ATTACK_IMPACT, Anim, FH, FOOT_X, FW, STAGE_P
 import { Dot, INKS, RELEASE, arrowAt, dustAt as wingDust, wingAt } from './arrow';
 import { BLOOD, BRIGHT, DARK_BLOOD, bleed, dropAt, poolAt, redSheet } from './blood';
 import { CALM, END as CRUSHED, FREEZE, HOLD, IMPACT, ORB, Rect, SHARDS, SWING, WISPS, crushAt, glowAt, shardAt, slashAt, soulAt, soulGlyphs, wispAt } from './crush';
+import { HH, HW, H_ANCHOR, H_ROWS, H_TOP, Haunt, HelWant, helSheet, helTile, stepHel } from './hel';
 import { GH, GW, G_ANCHOR, G_ROWS, G_TOP, Hover, gondulSheet, gondulTile, stepHover } from './gondul';
 import { Ix, MASTER, MASTER_RGB, blit, hash } from './pixel';
 import { BURST, CELL, CineState, END, GLOW_PAD, LAND, LEAVE, OVER, PUFF, RUNES, SMOKE, SPARK, cineAt, dustAt, farewellAt, glowSheet, glyphs, leaveAt, puffAt, runeAt } from './plume';
@@ -208,7 +209,8 @@ export class View {
   private mendInks = MEND_INKS.map(c => new THREE.Color(c));
   private props: { s: THREE.Sprite; tile: number }[] = [];
   private gondul: { s: THREE.Sprite; tex: THREE.Texture; tile: number; hover: Hover } | null = null; // stage 3 scenery, not a unit: never picked, never on a tile anyone can reach
-  private drop = 0; // buffer pixels the picture is lowered by while the dialogue box would cover Gondul
+  private queen: { s: THREE.Sprite; tex: THREE.Texture; tile: number; haunt: Haunt } | null = null; // Hel in a stage's opening scene: scenery as well, there only while people talk
+  private drop = 0; // buffer pixels the picture is lowered by while the dialogue box would cover Gondul or Hel
   /** Height in CSS px that the dialogue box covers at the top of the screen now (0 = none); set by main. */
   covered = () => 0;
   private around: Surround | null = null; // the scenery round the grid (surround.ts): decoration, never in `tiles`, so never picked
@@ -505,6 +507,15 @@ export class View {
       this.world.add(s);
       this.props.push({ s, tile: i });
     }
+    const cold = helSheet(), pit = place === stage ? helTile(grid, [...units.map(u => [u.x, u.y]), ...placed, ...(perch === null ? [] : [[perch % grid.w, Math.floor(perch / grid.w)]])]) : null; // the training yard has no opening of hers
+    this.queen = null;
+    if (pit !== null && cold) {
+      const tex = pixelTex(cold.canvas), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.3 }));
+      s.scale.set(HW * PX, HH * PX, 1);
+      s.visible = false;
+      this.world.add(s);
+      this.queen = { s, tex, tile: pit, haunt: { row: null, f: 0, back: false, want: 'gone' } };
+    }
     for (const u of units) {
       const sheet = unitSheet(u.cls, hashStr(u.id + u.name), u.team, u.name), tex = pixelTex(sheet.canvas);
       tex.repeat.set(1 / ANIM_LEN, 1 / ANIM_ROWS.length);
@@ -602,6 +613,14 @@ export class View {
 
   /** Gondul (stage 3) lowers her spear toward the party and keeps it there, or raises it again; the move starts when her hover loop comes round. */
   spear(low: boolean) { if (this.gondul) this.gondul.hover.low = low; }
+
+  /** Hel, in a stage's opening scene: she rises if she is not there yet, then does what is asked; 'gone' sends her back down. Resolves at once, or for 'gone' once she has left. */
+  async hel(want: HelWant) {
+    const q = this.queen;
+    if (!q) return;
+    q.haunt.want = want;
+    if (want === 'gone') await this.until(() => !q.haunt.row || this.queen !== q);
+  }
 
   highlight(tiles: Map<number, Mark>, selected: number | null) {
     this.overlays.forEach((o, i) => {
@@ -1188,15 +1207,22 @@ export class View {
       Object.assign(p.s.material, { opacity: on ? 0.35 : 1, alphaTest: on ? 0.01 : 0.5 });
       p.s.position.copy(this.tilePos(p.tile)).add(pBias).add(p.s.userData.off);
     }
-    if (this.gondul) {
-      const { s, tex, tile, hover } = this.gondul, f = stepHover(hover), rows = G_ROWS.length;
+    let over = -this.drop; // px by which the dialogue box covers the tallest of the two
+    const box = this.covered(), edge = this.camera.top / PX - box / this.cssPerPx;
+    const cameo = ({ s, tex, tile }: { s: THREE.Sprite; tex: THREE.Texture; tile: number }, f: number, rows: number, [ax, ay]: readonly [number, number], top: number) => {
       tex.repeat.set((this.flip ? -1 : 1) / ANIM_LEN, 1 / rows);
       tex.offset.set(((f % ANIM_LEN) + (this.flip ? 1 : 0)) / ANIM_LEN, (rows - 1 - Math.floor(f / ANIM_LEN)) / rows);
-      s.center.set(this.flip ? G_ANCHOR[0] : 1 - G_ANCHOR[0], G_ANCHOR[1]); // her sheet faces left, toward the party, like a foe's
+      s.center.set(this.flip ? ax : 1 - ax, ay); // their sheets face left, toward the party, like a foe's
       s.position.copy(this.tilePos(tile)).add(toCam);
-      const box = this.covered(), over = box ? this.toView(s.position).y + G_TOP + 2 - (this.camera.top / PX - box / this.cssPerPx) : -this.drop; // her helm and wings above the box's lower edge
-      this.drop = Math.max(0, this.drop + Math.max(-3, Math.min(3, Math.ceil(over)))); // slides there in whole pixels
+      if (box) over = Math.max(over, this.toView(s.position).y + top + 2 - edge); // the whole head above the box's lower edge
+    };
+    if (this.gondul) cameo(this.gondul, stepHover(this.gondul.hover), G_ROWS.length, G_ANCHOR, G_TOP);
+    if (this.queen) {
+      const f = stepHel(this.queen.haunt);
+      this.queen.s.visible = f >= 0;
+      if (f >= 0) cameo(this.queen, f, H_ROWS.length, H_ANCHOR, H_TOP);
     }
+    this.drop = Math.max(0, this.drop + Math.max(-3, Math.min(3, Math.ceil(over)))); // slides there in whole pixels
     if (!hold) for (const { tex, every } of this.drift) if (this.frame % every === 0) tex.offset.x = (tex.offset.x + 1 / (tex.image as { width: number }).width) % 1;
     if (this.motes && !hold) {
       const a = this.motes.geometry.attributes.position as THREE.BufferAttribute;
