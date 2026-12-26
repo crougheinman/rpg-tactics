@@ -67,7 +67,7 @@ GitHub Actions runs `npm test` and `npm run build` on every push and pull reques
 ## Balance (`src/core/sim.test.ts`, 200 seeds, random maps per seed)
 
 Win % per stage for a greedy bot, each stage from a "quota met so far" start: no Bead 94 / 83 / 61, with Bead 100 / 96 / 85.
-Chained campaign without a Bead (missed quotas bring the hound), as a share of the runs that reach each stage: 94 / 52 / 31.
+Chained campaign without a Bead (missed quotas bring the hound), as a share of the runs that reach each stage: 94 / 69 / 48. Sin quotas: 30 / 50 / 110.
 
 ## Dev hooks (`npm run dev` only)
 
