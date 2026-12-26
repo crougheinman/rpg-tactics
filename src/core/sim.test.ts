@@ -144,5 +144,8 @@ describe('balance (greedy player, 200 seeds)', () => {
     expect(no[1]).toBeGreaterThanOrEqual(62); expect(no[1]).toBeLessThanOrEqual(88);
     expect(no[2]).toBeGreaterThanOrEqual(45); expect(no[2]).toBeLessThanOrEqual(75);
     for (let n = 0; n < 3; n++) expect(yes[n]).toBeGreaterThanOrEqual(Math.min(99, no[n] + 5));
-  });
+    // Chained: a missed quota must hurt (below the fresh start) without sinking the run.
+    expect(camp[1]).toBeGreaterThanOrEqual(62); expect(camp[1]).toBeLessThan(no[1]);
+    expect(camp[2]).toBeGreaterThanOrEqual(38); expect(camp[2]).toBeLessThan(no[2]);
+  }, 30_000);
 });
