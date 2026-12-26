@@ -326,11 +326,15 @@ export function venomArrow(s: Stage, a: Unit, t: Unit): number | null {
   return dmg;
 }
 
+/** What a's next battle-phase hit on t is multiplied by, before the chain: height, its share of a blow, and the AP a spell burns (+50% each). */
+export const pressMult = (g: Grid, a: Unit, t: Unit) =>
+  heightMult(g, a, t) * blowOf(a.id) * (CLASSES[a.cls].skill === 'spell' ? 1 + 0.5 * a.ap : 1);
+
 /** What the selected unit's strike would do, for the hover preview. */
 export function attackPreview(s: Stage, a: Unit, t: Unit) {
   const dh = hAt(s.grid, a) - hAt(s.grid, t), mult = heightMult(s.grid, a, t);
   const joiners = s.units.filter(u => u.team === 'ally' && alive(u) && (u === a || !u.acted) && inRange(s.grid, u, t)).length;
-  return { dmg: damage(a.atk, t.def, mult * blowOf(a.id)), mult, dh, rangeBonus: rangeBonus(s.grid, a.cls, a, t), joiners };
+  return { dmg: damage(a.atk, t.def, pressMult(s.grid, a, t)), mult, dh, rangeBonus: rangeBonus(s.grid, a.cls, a, t), joiners };
 }
 
 /** Destiny Plume: once per stage, non-hero ally. Boost, full party heal, fills quota, cures/blocks statuses; the ally dies when the battle ends. */
