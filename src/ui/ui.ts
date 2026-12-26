@@ -286,7 +286,7 @@ export function renderBattle(bp: BattlePhase, t: number, attacks: Attacks, owed:
     el.classList.toggle('locked', wait > 0);
     if (cool) cool.style.transform = `scaleX(${wait ? 1 - Math.ceil(wait * 15) / 15 : 0})`; // fills up again until the next press; a caster's, as long as the cast lasts
     el.disabled = !bp.pips[a.id] || wait > 0;
-    el.querySelector('span')!.innerHTML = bp.canJoin(a) ? pips(bp.pips[a.id], pipsFor(a.id, CLASSES[a.cls].pips)) + moves(ATTACK[a.id]?.moves, attacks.next(a.id)) : '<small>out of reach</small>';
+    el.querySelector('span')!.innerHTML = bp.canJoin(a) ? pips(bp.pips[a.id], pipsFor(a.id, CLASSES[a.cls].pips)) + moves(ATTACK[a.id]?.moves, attacks.next(a.id)) + `<small class="dmg">${bp.pips[a.id] ? `${bp.forecast(a, t)} dmg` : '&nbsp;'}</small>` : '<small>out of reach</small>';
   });
   const c = $('crush') as HTMLButtonElement;
   c.disabled = !bp.crushReady;

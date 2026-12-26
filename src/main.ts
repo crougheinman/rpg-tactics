@@ -59,8 +59,8 @@ function preview(a: G.Unit, t: G.Unit) {
   const p = G.attackPreview(s, a, t);
   const hg = p.dh > 0 ? `<span style="color:#9fe07a">high ground +15%</span>` : p.dh < 0 ? `<span style="color:#e07a6a">low ground &minus;15%</span>` : 'level ground';
   const venom = aim === 'venom' ? ' &middot; <span style="color:#9fe07a">Venom: poisons 3 turns</span>' : '';
-  return `${aim === 'venom' ? 'Venom Arrow' : `${a.name} strikes`}: <b>${p.dmg}</b> per hit (${hg})${p.rangeBonus ? ' &middot; +1 range from height' : ''}${venom}
-    ${aim ? '' : `<br/>${p.joiners} unit(s) can join the battle phase`}`;
+  return `${aim === 'venom' ? 'Venom Arrow' : `${a.name} strikes`}: <b>${p.dmg}</b> ${aim === 'venom' ? 'damage' : 'on the first hit'} (${hg})${p.rangeBonus ? ' &middot; +1 range from height' : ''}${venom}
+    ${aim ? '' : `<br/>Each chain link adds 15%<br/>${p.joiners} unit(s) can join the battle phase`}`;
 }
 
 function coach() {
