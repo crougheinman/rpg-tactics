@@ -61,10 +61,17 @@ describe('story.json', () => {
     }
   });
 
-  it('the stage 3 outro always ends on Gondul lowering her spear, and only that beat is cued on the field', () => {
-    expect(all.filter(({ l }) => l.cue).map(({ at, l }) => [at, l.cue, /lowers her spear/.test(l.text)])).toEqual(Array(3).fill(['2 outro', 'spear', true]));
+  it('the stage 3 outro always ends on Gondul lowering her spear, and only that beat has the cue', () => {
+    expect(all.filter(({ l }) => l.cue === 'spear').map(({ at, l }) => [at, l.cue, /lowers her spear/.test(l.text)])).toEqual(Array(3).fill(['2 outro', 'spear', true]));
     for (const gone of [[], ['Orm'], ['Orm', 'Ylva']]) expect(scene(story.stages[2].outro, camp(gone, 'a')).map(l => l.cue).filter(Boolean)).toEqual(['spear']);
     for (const gone of [[], ['Orm'], ['Orm', 'Ylva']]) expect(scene(story.stages[2].outro, camp(gone, 'a')).at(-1)!.cue).toBe('spear');
+  });
+
+  it('Hel rises with the first line she speaks in every stage opening, whatever was sacrificed, and is cued nowhere else', () => {
+    const hers = all.filter(({ l }) => l.cue?.startsWith('hel:'));
+    for (const { at, l } of hers) { expect([l.who, at.endsWith('intro')], l.text).toEqual(['Hel', true]); expect(['idle', 'held', 'laugh']).toContain(l.cue!.slice(4)); }
+    for (const st of story.stages) for (const f of FACTIONS) for (const gone of [[], ['Orm'], ['Orm', 'Ylva'], [...COMPANIONS, RECRUIT[f]]])
+      expect(scene(st.intro, camp(gone, f)).find(l => l.who === 'Hel')!.cue, st.title).toMatch(/^hel:/);
   });
 
   it('no dead speaker and no empty scene for any stage x plume count x fallen set x faction', () => {
