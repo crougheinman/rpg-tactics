@@ -2,6 +2,7 @@
 // The still fills all 32 rows; the crest is a pixel shorter here (row 0 dropped, its outline moved to row 1), so nothing may rise: he breathes and strides downward.
 // It also shows the spear end on, pointing down past the near boot (gold collar, white head): Rig.pull brings it from that (0) to its full length side on (1).
 import { ANIM_LEN, EIN, ELIN, EOUT, Pt, smooth } from '../keys';
+import { armed, crush } from './bersi-crush';
 import { Clip, PaintedSpec, Px, Rig } from './engine';
 
 /** H helm + face, P near pauldron, A near arm + glove, S spear, B chest + far pauldron, K belt + tabard skirt, F far arm, V shield, L / R near / far leg. */
@@ -92,7 +93,11 @@ export const bersi: PaintedSpec = {
       [18, { ...knees, kneel: 0, bob: 5, hand: g(0, -5), ang: 0.6, rot: 0.2, nf: [0, 0], far: [-4, 0] }, EIN], [22, flat, ELIN], [23, { ...flat, fy: -1 }, ELIN], [24, flat], [29, flat]],
   },
 
-  draw({ X, Y, cy, hd, H, ink, set, stamp, solid, bar, legs }, p) {
+  crush,
+
+  draw(k, p) {
+    if (p.free) return armed(k, p);
+    const { X, Y, cy, hd, H, ink, set, stamp, solid, bar, legs } = k;
     const gx = H[0] - X - GRIP[0], gy = H[1] - Y - GRIP[1], hem = (_: number, y: number): Pt => { const t = Math.max(0, (y - 23) / 3); return [p.sway[0] * Math.min(1, t), p.sway[1] * Math.min(1, t)]; };
     const sx = X + Math.round(p.far[0]), sy = Y + Math.round(p.far[1] + p.tail[1]); // the shield; its breath comes in p.tail
     stamp('U', X, Y, hem);

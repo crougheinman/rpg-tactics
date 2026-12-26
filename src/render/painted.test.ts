@@ -5,11 +5,13 @@ import { RELEASE } from './arrow';
 import { CAST as CROWS, FROM, RELEASES as THROWS } from './crows';
 import { GONDUL_PNG } from './gondul'; // scenery with a pipeline of their own: gondul.test.ts, hel.test.ts
 import { HITS, clock } from './grim-time';
+import { RELEASE as LAST, SHOTS } from './luminous-time';
 import { HEL_PNG } from './hel';
 import { CAST as BLAST, RELEASE as BLASTED } from './hild-blast';
 import { LAND, MEND } from './mend';
 import { CAST, FLIGHT, RELEASES } from './spell';
 import { COMBO_MOVE, FOE_CLOTH, PAINTED_SPECS, crimson, foeCloth, paintedCombo, paintedCrush, paintedFrames, staticFrames } from './painted';
+import { placesAt } from './painted/ylva-crush';
 import { Ix, RGB, dist, flipX } from './pixel';
 import { decode } from './png.fixture';
 
@@ -281,6 +283,68 @@ describe('Aldric\'s Ruinous Grudge', () => {
   it('coils low, rams head first, throws the free hand out, hangs with the blade high behind him, kneels', () => {
     const [stand, coil, ram, thrown, hang, kneel] = [0, 6, 15, 57, 105, 133].map(i => extent(frames[i]));
     expect([coil.y0 - stand.y0 >= 4, ram.x1 - stand.x1 >= 10, thrown.x1 - stand.x1 >= 8, hang.y0 <= stand.y0 - 6 && hang.x0 < 8, kneel.y0 - stand.y0 >= 4]).toEqual(Array(5).fill(true));
+  });
+});
+
+// Ylva's part in hers
+describe('Ylva\'s Luminous Drift', () => {
+  const [, dx, dy] = PAINTED_SPRITES.Ylva, spec = PAINTED_SPECS.Ylva!, CELL = 48, PAD = 8, SOLES = 39, FOOT = 22, FULL = LAST - 1, air = (i: number) => i >= 23 && i <= 139;
+  let still: Ix, pal: RGB[], frames: Ix[], idle: Ix;
+  const extent = (f: Ix) => { const at = [...f.px].flatMap((v, p) => (v >= 0 ? [[p % CELL, Math.floor(p / CELL)]] : [])), xs = at.map(a => a[0]), ys = at.map(a => a[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+  beforeAll(async () => { ({ img: still, pal } = await load('Ylva')); frames = paintedCrush(still, spec, dx, dy); idle = paintedFrames(still, spec, dx, dy)[0]; });
+
+  it('is 150 frames of 48x48, deterministic, in the still\'s own colours', () => {
+    expect(frames).toHaveLength(150);
+    for (const f of frames) { expect([f.w, f.h, f.px.length]).toEqual([CELL, CELL, CELL * CELL]); expect(Math.max(...f.px)).toBeLessThan(pal.length); }
+    expect(fnv(paintedCrush(still, spec, dx, dy))).toBe(fnv(frames));
+  });
+  it('Aldric\'s is pixel for pixel what it was before she had one (update the checksum when his art changes on purpose)', async () => {
+    const [, x, y] = PAINTED_SPRITES.Aldric;
+    expect(fnv(paintedCrush((await load('Aldric')).img, PAINTED_SPECS.Aldric!, x, y))).toBe('c468c45');
+  });
+  it('starts and ends exactly on idle frame 0, on the anchor of the larger cell', () => {
+    for (const f of [frames[0], frames[149]]) f.px.forEach((v, p) => { const x = p % CELL - PAD, y = Math.floor(p / CELL) - PAD; if (v !== (x >= 0 && y >= 0 && x < FW && y < FH ? idle.px[y * FW + x] : -1)) throw new Error(`differs at ${x},${y}`); });
+  });
+  it('is never cut by the cell; on the ground (before 23, from 140 on) her lowest pixel is on the soles\' row', () => {
+    frames.forEach((f, i) => { const b = extent(f); expect([i, b.x0 > 0, b.x1 < CELL - 1, b.y0 > 0, air(i) ? b.y1 < CELL - 1 : b.y1 === SOLES]).toEqual([i, true, true, true, true]); });
+  });
+  it('is one figure: no scraps beside it, no pinholes', () => {
+    frames.forEach((f, i) => {
+      const near = (p: number) => [p % CELL ? p - 1 : -1, p % CELL < CELL - 1 ? p + 1 : -1, p - CELL, p + CELL], seen = new Set<number>(), sizes: number[] = [];
+      f.px.forEach((v, p) => {
+        if (v < 0) { if (near(p).every(q => f.px[q] >= 0)) throw new Error(`frame ${i}: hole at ${p % CELL},${Math.floor(p / CELL)}`); return; }
+        if (seen.has(p)) return;
+        const part = [p];
+        seen.add(p);
+        for (const q of part) for (const n of near(q)) if (f.px[n] >= 0 && !seen.has(n)) { seen.add(n); part.push(n); }
+        sizes.push(part.length);
+      });
+      expect([i, sizes.length]).toEqual([i, 1]);
+    });
+  });
+  it('has a pose of its own on every release, at the full draw and on her knee; the string lets go exactly on the release', () => {
+    const own = [...SHOTS, FULL, 140];
+    for (const a of own) for (const b of own) if (a < b) expect([a, b, diff(frames[a], frames[b]) > 80]).toEqual([a, b, true]);
+    for (const s of [...SHOTS, LAST]) expect([s, diff(frames[s - 1], frames[s]) > 100]).toEqual([s, true]);
+  });
+  it('flows, and holds still only at the top and while the scene holds the impact; the slow draw never repeats a frame', () => {
+    expect(new Set(frames.map(f => f.px.join())).size).toBeGreaterThanOrEqual(135);
+    frames.forEach((f, i) => { if (i && !diff(f, frames[i - 1])) expect([i, (i > 78 && i < 86) || (i > 119 && i < 126) || i === 149]).toEqual([i, true]); });
+  });
+  it('opens up, dips, kicks her legs out in front, draws straight down, flings the hand back, kneels', () => {
+    const [stand, chest, dip, kick, full, flung, kneel] = [0, 12, 20, 74, FULL, 109, 142].map(i => extent(frames[i]));
+    expect([chest.x1 - stand.x1 >= 5 && chest.x0 < stand.x0, dip.y0 - stand.y0 >= 3, kick.x1 > stand.x1 + 5 && kick.y1 < SOLES, full.y1 >= SOLES + 5, flung.x0 < stand.x0 && flung.y0 < full.y0, kneel.y0 - stand.y0 >= 5]).toEqual(Array(6).fill(true));
+  });
+  it('placesAt says where her hands are: skin there on every shot; the last arrow hangs straight down from her cheek', () => {
+    const skin = new Set(['1', 'q'].map(k => still.px[spec.inks[k][1] * FW + spec.inks[k][0]]));
+    for (const i of [...SHOTS, FULL, LAST]) for (const [x, y] of [placesAt(i).bow, placesAt(i).hand]) {
+      const p = (SOLES - y) * CELL + FOOT + x;
+      expect([i, [p - 1, p, p + 1, p + CELL].some(q => skin.has(frames[i].px[q]))]).toEqual([i, true]);
+    }
+    for (const s of SHOTS) expect(placesAt(s).aim).toBeLessThan(-0.7); // at the target far below
+    const { bow, hand, aim } = placesAt(FULL);
+    expect([bow[0] - hand[0], Math.round((aim * 180) / Math.PI)]).toEqual([0, -90]);
+    expect(hand[1] - bow[1]).toBeGreaterThanOrEqual(12);
   });
 });
 

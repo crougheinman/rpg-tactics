@@ -2,6 +2,11 @@
 // scene.ts reads ONLY this interface (no leader's name or number lives there); grim.ts fills it; main.ts picks by the leader's name. Frames are 1/30 s steps from 0 to `end`.
 import type { Dot } from './arrow';
 import { grim } from './grim';
+import { luminous } from './luminous';
+import { sanctified } from './sanctified';
+import { arsenal } from './arsenal';
+import { blackwing } from './blackwing';
+import { elemental } from './elemental';
 import type { Ix } from './pixel';
 
 /** What the camera frames: its centre and the least stage pixels it must show. The scene turns w x h into the largest whole zoom that fits the screen. Stage pixels: x right, y up, ground y = 0, the target's start x = 0. */
@@ -53,4 +58,4 @@ export interface CrushCine {
 }
 
 /** The leader's name -> his cinematic. A leader not listed here keeps the generic Soul Crush. */
-export const CRUSH_CINE: Record<string, CrushCine> = { Aldric: grim };
+export const CRUSH_CINE: Record<string, CrushCine> = { Aldric: grim, Ylva: luminous, Hild: sanctified, Bersi: arsenal, Svala: blackwing, Orm: elemental };

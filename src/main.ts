@@ -667,6 +667,17 @@ if (import.meta.env.DEV) {
       sync: () => { view.sync(); refresh(); },
       win: () => { s.units.forEach(u => u.team === 'enemy' && (u.hp = 0)); view.sync(); checkOutcome(); },
       lose: () => { s.units.forEach(u => u.hero && (u.hp = 0)); checkOutcome(); },
+      // __dev.crush('Ylva') plays that leader's own Soul Crush on the first living foe (40 damage), as if the gauge were full; the leader must be on the field.
+      crush: async (name: string, dmg = 40) => {
+        const leader = s.units.find(u => u.name === name && G.alive(u)), target = s.units.find(u => u.team === 'enemy' && G.alive(u)), cine = CRUSH_CINE[name];
+        if (!leader || !target || !cine) return `no ${name} / foe / cinematic here`;
+        view.prepareCrush(leader.id);
+        const bp = new BattlePhase(s, target, leader);
+        target.hp = Math.max(0, target.hp - dmg);
+        await soloCrush(bp, { unitId: leader.id, dmg, chain: 1, overkill: 0, crush: true }, cine);
+        view.sync(); refresh();
+        return 'done';
+      },
     },
   });
 }

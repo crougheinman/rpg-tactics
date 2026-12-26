@@ -3,6 +3,7 @@
 import { EIN, ELIN, EOUT, Key, Pt, smooth, track } from '../keys';
 import { Kit, PaintedSpec, Px, Rig } from './engine';
 import { svalaAttack } from './svala-attack';
+import { GLOW, HAND, SPARKS, STAFF, crush, flare, weave } from './svala-crush';
 
 /** T ponytail, H head + top knot, S staff, N staff hand, A its hanging sleeve, B chest, F far arm, K skirt, L / R near / far boot. The loose sparks are left out: SPARKS. */
 const mask = [
@@ -40,11 +41,6 @@ const mask = [
   '................................',
 ];
 const REST = -Math.PI / 2, GRIP: Pt = [12, 19], SHOULDER: Pt = [13, 18.5]; // the staff stands upright; joints of the still
-/** The staff alone, columns 9-13 of rows 1-30: crook and crystal, silver binding, shaft. */
-const STAFF = ['..ab', '..ef', '.ef.e', 'ef..e', '.pqrw', '.vssw', '.ezs', '...C', '...C', '..CF', '..eJ', ...'wCCpwCCwCpCwCCwCwCC'].map(r => r.padStart(r.length > 1 ? 0 : 4, '.').padEnd(5, '.'));
-const HAND = ['HHS', 'TPS'], GLOW = ['', 'E', 'M', 'N', 's', 'r']; // the fist; how bright a spark is
-/** The loose sparks around the staff in the still: x, y, brightness (GLOW), the way it flares (1 rising, -1 falling at frame 0). */
-const SPARKS = [[8, 5, 3, 1], [14, 5, 4, -1], [8, 9, 1, 1], [10, 9, 4, 1], [10, 10, 4, -1], [10, 14, 2, -1], [13, 13, 4, 1], [13, 14, 3, -1], [14, 14, 4, -1]];
 const clamp = (t: number) => Math.min(1, Math.max(0, t)), R = Math.round;
 
 // Rig fields used her own way: tip = how far the hand has slid up the staff, pull = the sparks' clock (frame), fx = the attack's frame (0 = no spell; -1 = the crystal is out),
@@ -66,7 +62,7 @@ export const svala: PaintedSpec = {
   mask,
   // blacks, hair, robe purples, silver, skin, staff browns, teals; 1-4 = the hair's t / x, j, h / l and G as they stand on the robe (dyed when she is a foe)
   inks: { K: [21, 16], m: [13, 21], i: [15, 2], d: [14, 1], c: [13, 1], A: [13, 7], U: [13, 30], '0': [14, 29], l: [11, 4], h: [14, 2], t: [15, 6], j: [12, 3], x: [15, 7], V: [20, 20], Z: [14, 28], G: [15, 10], X: [21, 21], '1': [15, 23], '2': [11, 17], '3': [14, 23], '4': [19, 24], F: [12, 10], J: [12, 11], n: [15, 4],
-    H: [17, 12], P: [15, 15], S: [13, 19], T: [11, 20], a: [11, 1], b: [12, 1], e: [11, 2], f: [12, 2], p: [10, 5], v: [10, 6], z: [11, 7], w: [13, 6], C: [12, 8], E: [8, 9], q: [11, 5], M: [10, 14], N: [13, 14], s: [11, 6], r: [12, 5] },
+    H: [17, 12], P: [15, 15], S: [13, 19], T: [11, 20], a: [11, 1], b: [12, 1], e: [11, 2], f: [12, 2], p: [10, 5], v: [10, 6], z: [11, 7], w: [13, 6], C: [12, 8], E: [8, 9], q: [11, 5], M: [10, 14], N: [13, 14], s: [11, 6], r: [12, 5], y: [18, 24], g: [18, 25] },
   blacks: ['K', 'm', 'i', 'd', 'c'],
   patch: {
     U: [5, 10, ['cccc', 'cccc', 'ccccc', 'ccccc', 'ccccc', 'cclcc', 'chlcc', 'chcc', 'chcc', 'clcc', 'cccc', 'cccc']], // hair under the hair: what a swinging ponytail uncovers
@@ -83,6 +79,7 @@ export const svala: PaintedSpec = {
   attack: play([[0, {}], [3, { hand: [12, 18], bob: 1, tip: 1 }], [8, raised, EOUT], [10, { ...raised, bob: 1 }], [11, { ...raised, hand: [14, 16], ang: -0.95, lean: 1, ff: [2, 1], tail: [0, 0] }, ELIN], [12, thrust, ELIN], [13, { ...thrust, bob: 2 }],
     [17, { ...thrust, ang: -0.42, sway: [1, 0], tail: [1, 0] }], [21, { ...thrust, hand: [14, 19], ang: -0.6, tip: 3, lean: 1, bob: 0, nf: [-1, 0], ff: [1, 0], sway: [0, 0], tail: [0, 0] }], [24, { tip: 1 }, ELIN], [26, {}], [29, {}]], true),
   combo: svalaAttack,
+  crush,
   clips: {
     idle: i => {
       const u = i / 30, br = R(smooth(u, 0)), gust = R(smooth(u, 0.24));
@@ -101,6 +98,7 @@ export const svala: PaintedSpec = {
   },
 
   draw(k, p) {
+    if (p.free) return weave(k, p);
     const { X, Y, cy, hd, H, ink, set, stamp, solid, bar, legs } = k, gx = H[0] - X - GRIP[0], gy = H[1] - Y - GRIP[1], f = p.fx, out = f < 0, turning = p.flip % 4 > 0;
     const lying = p.rot > 0.9, c = Math.cos(p.ang), s = Math.sin(p.ang), asPainted = Math.abs(p.ang - REST) < 0.06 && Math.abs(gx) < 4 && !turning, airborne = p.two > 0 || turning;
     stamp('U', hd[0], hd[1]);
@@ -128,7 +126,7 @@ export const svala: PaintedSpec = {
       if (out) for (const [x, y, q] of [[11, 5, 'E'], [12, 5, 'M'], [11, 6, 'E'], [12, 6, 'E'], [12, 7, 'E']] as const) set(x + ox, y + oy, ink(q));
       else {
         if (p.bob < 3) for (const [x, y, lit, way] of SPARKS) { // each swells and dies in its own time
-          const b = R(2.4 + 2.4 * Math.cos((2 * Math.PI * p.pull) / 30 - way * Math.acos((lit - 2.4) / 2.4)));
+          const b = flare(lit, way, p.pull);
           if (b > 0) set(x + ox, y + oy, ink(GLOW[b]));
         }
         const tw = p.pull % 15; // a glint runs through the crystal

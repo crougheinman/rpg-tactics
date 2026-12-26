@@ -2,6 +2,7 @@
 import { ANIM_LEN, ATTACK_IMPACT, EIN, ELIN, EOUT, Pt, smooth } from '../keys';
 import { PaintedSpec, Px, Rig } from './engine';
 import { hildAttack } from './hild-attack';
+import { Lock, crush, rite } from './hild-crush';
 import { hildMend } from './hild-mend';
 
 /** T head + tiara, H long hair, B chest, N near arm, F staff sleeve, A staff hand, S staff, G belt + gown, L / R near / far boot. */
@@ -76,6 +77,7 @@ export const hild: PaintedSpec = {
     [11, { hand: [22, 16], ang: -0.8, tip: 2, lean: 1, far: [0, -2], ff: [1, 0], pull: 1, sway: [1, -2] }, ELIN], [ATTACK_IMPACT, blow, ELIN], [13, { ...blow, fx: 2 }], [14, { ...after, fx: 3 }], [15, { ...after, fx: 4 }], [16, after],
     [17, after], [20, { hand: [22, 16], ang: -0.8, tip: 2, lean: 1, far: [0, -1], ff: [1, 0], sway: [1, -2] }], [22, { hand: [23, 17], lean: 1, sway: [1, -1] }], [25, { hand: [23, 21], br: 1, sway: [1, 0] }], [28, {}], [29, {}]],
   combo: [...hildMend, ...hildAttack], // 0: her mending on the field, 1: her blast in the battle phase
+  crush,
   clips: {
     // the breath: chest, head, staff, hem, hair, each a beat later; a blink on 16-18
     idle: i => {
@@ -92,7 +94,9 @@ export const hild: PaintedSpec = {
       [19, { ...flat, bob: 2, hand: [20, 18], ang: -0.5, tip: 2, rot: 0.3, sway: [3, 0] }, EIN], [21, { ...flat, bob: 2, hand: [10, 15], ang: 0.9, rot: 0.75 }, ELIN], [22, flat, ELIN], [23, { ...flat, fy: -1 }, ELIN], [24, flat], [29, flat]],
   },
 
-  draw({ X, Y, cy, hd, H, ink, set, stamp, solid, bar }, p) {
+  draw(k, p) {
+    if (p.free) return rite(k, p, { staff: STAFF, blown });
+    const { X, Y, cy, hd, H, ink, set, stamp, solid, bar } = k;
     const loose = p.fx === LOOSE, lying = loose && p.rot === 1, [gx, gy] = loose ? [lying ? H[0] - DROP[0] - X - 3 : -3, 0] : [H[0] - X - GRIP[0], H[1] - Y - GRIP[1]], held = !loose && Math.abs(p.ang - REST) < 0.12; // hand shift (lying: it rests on the belly and rises a beat after it); held: the staff as painted
     if (p.wind[0] > 0.12) { stamp('Q', X, cy); solid(blown(p.wind, hd, ink)); }
     else stamp('H', 0, 0, (_, y) => { const t = Math.min(1, Math.max(0, (y - 11) / 13)); return [Math.max(3 - LEFT[y], Math.round(hd[0] * (1 - t) + p.sway[0] * t)), hd[1] * (1 - t) + p.sway[1] * t]; });
@@ -131,7 +135,7 @@ export const hild: PaintedSpec = {
 };
 
 /** Her locks, from their root under the tiara (it goes with the head) over a bend to the tip (both fixed in the frame): hanging, and blown straight up. [half width at the root, root, bend, tip, bend up, tip up]. */
-const LOCKS: [number, Pt, Pt, Pt, Pt, Pt][] = [
+const LOCKS: Lock[] = [
   [1.7, [20, 8], [24, 12], [23, 16], [25, 7], [22, 1]],
   [1.9, [18, 6], [20, 6], [20, 8], [17, 4], [19, 1]],
   [2, [15, 6], [14, 6], [14, 8], [12, 4], [15, 1]],
@@ -141,17 +145,17 @@ const LOCKS: [number, Pt, Pt, Pt, Pt, Pt][] = [
   [2.4, [10, 10], [6, 13], [4, 19], [5, 7], [8, 1]],
 ];
 const TONES = ['w', 'q', 'l', 't', 's', 'h', 'd'];
-/** The hair in the wind: every lock a tapering curve, light on its left, dark where it passes under the next; the tips rise after the bends and flutter one after another. */
-function blown([up, time]: Pt, hd: Pt, ink: (k: string) => number): Px[] {
+/** The hair in the wind: every lock a tapering curve, light on its left, dark where it passes under the next; the tips rise after the bends and flutter one after another. Nothing left of x0 or above y0. */
+function blown([up, time]: Pt, hd: Pt, ink: (k: string) => number, locks = LOCKS, x0 = 4, y0 = 1): Px[] {
   const px = new Map<string, Px>(), mix = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-  LOCKS.forEach(([wide, root, bend, tip, bendUp, tipUp], i) => {
+  locks.forEach(([wide, root, bend, tip, bendUp, tipUp], i) => {
     const o: Pt = [root[0] + hd[0], root[1] + hd[1]], b = mix(bend, bendUp, Math.min(1, up * 1.25)), e = mix(tip, tipUp, up ** 1.3), wave = (lag: number) => up * Math.sin(0.75 * time + 1.9 * i - lag);
     b[0] += 0.7 * wave(0); e[0] += 1.5 * wave(1.1); e[1] += 0.9 * wave(2.2);
     for (let n = 0; n <= 40; n++) {
       const t = n / 40, s = 1 - t, x = s * s * o[0] + 2 * s * t * b[0] + t * t * e[0], y = s * s * o[1] + 2 * s * t * b[1] + t * t * e[1], r = 0.45 + (wide - 0.45) * (1 - t ** 1.7);
       for (let Y = Math.floor(y - r); Y <= y + r + 1; Y++) for (let X = Math.floor(x - r); X <= x + r + 1; X++) {
         const d = Math.hypot(X - x, Y - y);
-        if (d > r || X < 4 || Y < 1) continue;
+        if (d > r || X < x0 || Y < y0) continue;
         const side = (X - x + 0.4 * (Y - y)) / r, tone = Math.max(0, Math.min(6, Math.round(1.6 + 2.6 * side + (t < 0.3 ? 2 : t > 0.8 ? 0.5 : 0))));
         px.set(`${X},${Y}`, [X, Y, ink(TONES[tone])]);
       }

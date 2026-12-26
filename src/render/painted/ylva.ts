@@ -1,7 +1,9 @@
 // Ylva (public/sprites/ylva.png): longbow in the far hand, quiver on the back, braid over the chest. Attack: an arrow from the quiver, drawn and loosed.
 import { EIN, ELIN, EOUT, Pt } from '../keys';
-import { Kit, PaintedSpec, Px, Rig } from './engine';
+import type { PaintedSpec, Rig } from './engine';
+import { NEAR, arrow, bow, far, fist, mix, sleeve, string } from './ylva-bow';
 import { TURNED, combo, crouched, squash, turned } from './ylva-combo';
+import { aloft, crush } from './ylva-crush';
 
 /** Q quiver, H head, G braid, B scarf + chest, P near shoulder, A near forearm + hand, K belt + skirt, C cape corner, F far (bow) hand, W bow, L / R near / far leg. */
 const mask = [
@@ -38,9 +40,7 @@ const mask = [
   '............LLLL................',
   '................................',
 ];
-const GRIP: Pt = [22, 22], REST = -1.03, NEAR: Pt = [10, 23]; // bow hand and bow angle (towards the upper tip) of the still, near hand
-const BOW = 'KyiiviiE'; // one limb, grip to tip
-const SLEEVE = ['66a', 'cck', '7d7', '3d7', '773'], HAND = ['11', '1q']; // elbow to wrist, 3 px across; the fist
+const GRIP: Pt = [22, 22], REST = -1.03; // bow hand and bow angle (towards the upper tip) of the still
 
 const UP = -Math.PI / 2;
 const drawn: Partial<Rig> = { hand: [27, 19], ang: UP, far: [6, -6], pull: 1, lean: -1, bob: 1, ff: [2, 0], nf: [-1, 0], fx: 2 }, loosed: Partial<Rig> = { hand: [26, 19], ang: UP, far: [-2, -5], pull: 1, ff: [2, 0], nf: [-1, 0] };
@@ -72,9 +72,11 @@ export const ylva: PaintedSpec = {
     [10, drawn], [11, drawn], [12, { ...loosed, lean: 1, far: [-1, -5], fx: 3, sway: [2, -1], tail: [-2, 0] }, ELIN], [13, { ...loosed, lean: 1, fx: 4, sway: [2, -1], tail: [-2, 0] }], [14, loosed], [17, { ...loosed, far: [-2, -4] }],
     [21, { hand: [24, 21], ang: -1.3, far: [-1, -1], ff: [1, 1] }, EIN], [25, {}], [29, {}]],
   combo,
+  crush,
 
   draw(k, p) {
     if (p.back >= TURNED) return turned(k, p);
+    if (p.free) return aloft(k, p);
     const { X, Y, cy, hd, H, ink, set, stamp, legs } = k;
     const gx = H[0] - X - GRIP[0], gy = H[1] - Y - GRIP[1], N: Pt = [NEAR[0] + Math.round(p.far[0]) + X, NEAR[1] + Math.round(p.far[1]) + cy];
     const painted = p.pull >= 0 && (p.rot > 0 || (Math.abs(gx) < 2 && Math.abs(gy) < 3 && Math.abs(p.ang - REST) < 0.25)), armAsPainted = Math.abs(p.far[0]) < 3 && Math.abs(p.far[1]) < 2;
@@ -105,31 +107,3 @@ export const ylva: PaintedSpec = {
     if (drop === 1) { bow(k, grip, p.ang); string(k, grip, p.ang, null, 'j'); }
   },
 };
-
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const half = (a: number) => 7.5 - 4 * Math.min(0.5, Math.abs(a - UP)); // half its length: longest in profile, foreshortened towards the still's angle
-const bend = (u: number, h: number) => 1 - 3 * (u / h) ** 2; // the limbs curve back towards her
-function bow({ bar, solid, ink }: Kit, o: Pt, a: number) {
-  const h = half(a);
-  solid(bar(o, a, (u, v) => (Math.abs(u) < h && Math.abs(v - bend(u, h)) < 0.6 ? ink(BOW[Math.floor((Math.abs(u) / h) * BOW.length)]) : -1)));
-}
-/** The string, tip to tip, through the drawing hand `n` if it holds it. */
-function string({ set, ink }: Kit, o: Pt, a: number, n: Pt | null, c: string) {
-  const h = half(a), [t0, t1] = [-1, 1].map((s): Pt => { const u = s * (h - 1), v = bend(u, h) - 0.6; return [Math.round(o[0] + u * Math.cos(a) - v * Math.sin(a)), Math.round(o[1] + u * Math.sin(a) + v * Math.cos(a))]; });
-  for (const [p, q] of n ? [[t0, n], [n, t1]] : [[t0, t1]]) {
-    const m = Math.max(1, Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1]));
-    for (let i = 0; i <= m; i++) set(Math.round(mix(p[0], q[0], i / m)), Math.round(mix(p[1], q[1], i / m)), ink(c));
-  }
-}
-function arrow({ solid, bar, set, ink }: Kit, o: Pt, a: number, len = 12.5, glow = false) {
-  if (glow) for (const [w, c] of [[1, 'N'], [0, 'p']] as const) for (const [x, y] of bar(o, a, (u, v) => (u >= -w && u < len + w && Math.abs(v) <= w + 0.5 && u - len + Math.abs(v) < 1 ? 0 : -1))) set(x, y, ink(c));
-  else solid(bar(o, a, (u, v) => (u >= 0 && u < len && Math.abs(v) <= 0.5 ? ink(u > len - 2 ? 'p' : u < 3 ? 'c' : 'h') : -1)));
-}
-const limb = ({ bar, ink }: Kit, from: Pt, to: Pt, tones: string[], cut: number) => {
-  const a = Math.atan2(to[1] - from[1], to[0] - from[0]), len = Math.max(2, Math.hypot(to[0] - from[0], to[1] - from[1]) - cut), n = tones.length;
-  return bar(from, a, (u, v) => (u >= -0.5 && u < len && Math.abs(v) < 1.1 ? ink(tones[Math.min(n - 1, Math.max(0, Math.floor((u / len) * n)))][Math.min(2, Math.floor(1.5 - v))]) : -1));
-};
-const hand = ({ ink }: Kit, h: Pt, dx: number) => HAND.flatMap((row, j) => [...row].map((c, i): Px => [h[0] + i + dx, h[1] + j, ink(c)]));
-const sleeve = (k: Kit, e: Pt, h: Pt) => k.solid([...limb(k, e, h, SLEEVE.slice(2), 0), ...hand(k, h, 0)]);
-const far = (k: Kit, s: Pt, h: Pt) => k.solid([...limb(k, s, h, SLEEVE, 0.5), ...hand(k, h, -1)]);
-const fist = (k: Kit, h: Pt) => { for (const [x, y, c] of hand(k, h, -1)) k.set(x, y, c); };

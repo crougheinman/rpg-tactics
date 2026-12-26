@@ -2,6 +2,7 @@
 // planted at every other step. Attack: the crystal charges, a thrust of the staff, a burst.
 import { ANIM_LEN, EIN, ELIN, EOUT, Pt, smooth } from '../keys';
 import { Clip, PaintedSpec, Rig } from './engine';
+import { GEM, convene, crush } from './orm-crush';
 import { ormSpell } from './orm-spell';
 
 /** H hood + face, W beard, B torso, N near sleeve + fist, G robe skirt + cape, L / R boots, A staff hand + cuff, S / Z staff above / below the hand. */
@@ -41,7 +42,7 @@ const mask = [
 ];
 const GRIP: Pt = [23, 18], REST = -Math.PI / 2, [gx, gy] = GRIP; // staff hand, staff angle (upright)
 const R = Math.round, clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v)), TAU = 2 * Math.PI;
-const GEM = ['.cc.', 'cwwC', 'awBbb', '.CBa', '.bB.'], DEAD: Record<string, string> = { w: 'y', c: 'z', C: 'z', B: 'j', b: 'j', a: 'f' }, SLEEVE = 'uTt'; // the crystal without its outline (from 21, 2), gone dark; the sleeve across
+const DEAD: Record<string, string> = { w: 'y', c: 'z', C: 'z', B: 'j', b: 'j', a: 'f' }, SLEEVE = 'uTt'; // the crystal's colours gone dark; the sleeve across
 
 // Rig as used here: tip = px the hand has slid down the staff (< 0: up), tail[1] = the beard's drop, far = the near arm, pull = the crystal's glow (0-1),
 // fx = the burst (1 flash, 2 ring, 3 sparks)
@@ -88,6 +89,7 @@ export const orm: PaintedSpec = {
   attack: [[0, {}], [3, { hand: [23, 17], ang: REST + 0.08, tip: 0, bob: 1, pull: 0.2 }], [7, { ...raise, pull: 0.7 }], [10, raise], [11, { ...cast, hand: [23, 14], ang: -0.95, tip: -5, lean: 0, pull: 0.8 }, ELIN], [12, { ...cast, fx: 1 }, ELIN],
     [13, { ...cast, fx: 2, pull: 0.5 }, ELIN], [15, { ...cast, fx: 3, pull: 0.5 }], [17, { ...cast, pull: 0.4 }], [21, { hand: [23, 15], ang: -1.15, tip: -4, bob: 1, ff: [1, 0], pull: 0.2 }], [25, { hand: [23, 18], ang: REST + 0.06 }], [28, {}], [29, {}]],
   combo: ormSpell, // one move: the spell of the battle phase
+  crush,
   clips: {
     idle, walk,
     hit: [[0, recoil], [3, { ...recoil, bob: 2, head: [-1, 1], ang: REST - 0.16 }, EOUT], [5, { ...recoil, bob: 2, head: [-1, 1], ang: REST - 0.16 }], [10, { ...recoil, lean: -1, nf: [-2, 1] }], [14, { lean: -1, shut: 1, nf: [-2, 0], ff: [1, 0], tail: [0, 1] }],
@@ -96,7 +98,9 @@ export const orm: PaintedSpec = {
       [15, sunk(5, { head: [1, 1], rot: 0.02, ang: REST - 0.12 })], [18, sunk(4, { rot: 0.2, ang: REST - 0.25 }), EIN], [20, { ...lying, bob: 2, tip: 2, rot: 0.58, ang: REST - 0.14 }, ELIN], [21, { ...lying, bob: 1, tip: 2, rot: 0.8, ang: REST - 0.06 }, ELIN], [22, lying, ELIN], [23, { ...lying, fy: -1 }, ELIN], [24, lying], [27, { ...lying, pull: -1 }], [29, { ...lying, pull: -1 }]],
   },
 
-  draw({ X, Y, cy, hd, H, ink, set, stamp, solid, bar }, p) {
+  draw(kit, p) {
+    if (p.free) return convene(kit, p);
+    const { X, Y, cy, hd, H, ink, set, stamp, solid, bar } = kit;
     // the staff turns about the hand as whole painted rows sheared along its axis (crystal and butt keep their shape), on its side once it points more forward than up
     const c = Math.cos(p.ang), s = Math.sin(p.ang), flat = c > 0.72, slip = R(p.tip);
     // (what is behind the hand then is behind him: dropped)
