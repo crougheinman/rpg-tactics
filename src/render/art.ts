@@ -752,17 +752,17 @@ export function unitSheet(cls: ClassId, seed: number, team: Team, name = ''): Sh
 
 // ---------- props (same painter, master colours) ----------
 
-export type PropKind = 'tree' | 'beam' | 'reeds' | 'runestone' | 'banner' | 'pine' | 'gallows' | 'gable' | 'column' | 'boulder' | 'stump' | 'stake'; // from pine on: only in the land around the grid (surround.ts)
+export type PropKind = 'tree' | 'beam' | 'reeds' | 'runestone' | 'banner' | 'pine' | 'gallows' | 'gable' | 'column' | 'boulder' | 'stump' | 'stake' | 'throne'; // from pine on: only in the land around the grid (surround.ts); the throne only in the last scene (finale.ts)
 export const STAGE_PROPS: PropKind[][] = [['tree', 'beam'], ['tree', 'reeds'], ['runestone', 'banner']];
 const PROP_SIZE: Record<PropKind, [number, number]> = { tree: [26, 40], beam: [24, 24], reeds: [14, 16], runestone: [14, 22], banner: [16, 36],
-  pine: [30, 56], gallows: [30, 44], gable: [40, 46], column: [16, 46], boulder: [24, 18], stump: [16, 14], stake: [8, 20] };
+  pine: [30, 56], gallows: [30, 44], gable: [40, 46], column: [16, 46], boulder: [24, 18], stump: [16, 14], stake: [8, 20], throne: [34, 48] };
 
 /** Pure: an indexed prop image (master indices). Its bottom-centre pixel row, 2 px up, is where it stands. */
 export function propPixels(kind: PropKind, seed: number, stage: number): Ix {
   const [w, h] = PROP_SIZE[kind], r = rng(seed), j = (a: number) => (r() - 0.5) * a, g = h - 3, mx = w / 2;
   // slots reused as prop materials: 1 bark/stone/pole, 2 ember (shiny), 3 cloth/rope/reed, 4 stone (shiny), 5 frost, 6 rune/gold, 7 pole (shiny)
-  const ramps: Ramp[] = [[INK, INK, INK], rampFor(stage === 0 ? '#3a2820' : '#463b44'), [34, 33, 33], kind === 'reeds' ? [32, 31, 30] : kind === 'banner' ? rampFor('#5c4078') : rampFor('#b88c58'),
-    rampFor('#66748a'), [7, 6, 5], kind === 'banner' ? rampFor('#e6c46a') : [35, 35, 35], rampFor('#3c4658'), rampFor(stage === 0 ? '#3a2820' : '#5e402c'), [31, 30, 29]];
+  const ramps: Ramp[] = [[INK, INK, INK], rampFor(stage === 0 ? '#3a2820' : '#463b44'), [34, 33, 33], kind === 'reeds' ? [32, 31, 30] : kind === 'banner' || kind === 'throne' ? rampFor('#5c4078') : rampFor('#b88c58'),
+    rampFor('#66748a'), [7, 6, 5], kind === 'banner' || kind === 'throne' ? rampFor('#e6c46a') : [35, 35, 35], rampFor('#3c4658'), rampFor(stage === 0 ? '#3a2820' : '#5e402c'), [31, 30, 29]];
   if (kind === 'boulder' && stage !== 2) ramps[4] = [4, 3, 2]; // warm stone
   begin(w, h);
   if (kind === 'tree') {
@@ -827,6 +827,17 @@ export function propPixels(kind: PropKind, seed: number, stage: number): Ix {
     if (stage === 0) { const x = 3 + Math.round(j(3)), t = 6 + Math.floor(r() * 9); part(() => { thick([3, g + 1], [x, g - t], 1); put(x, g - t - 1, 1); }); } // a charred fence post
     else part(() => poly([[2, g + 1], [2, g - 12 - Math.floor(r() * 3)], [4, g - 15], [6, g - 12], [6, g + 1]], 8));
     if (stage === 1) part(() => { seg([2, g - 8], [5, g - 8], 3); seg([2, g - 7], [5, g - 7], 3, 2); }); // a mooring rope
+  } else if (kind === 'throne') { // a high-backed seat of pale stone on two steps, a violet cushion, gold trim and a gold rune: Gondul sets what is left of the band beside it
+    part(() => { poly([[0, g + 1], [0, g - 3], [w, g - 3], [w, g + 1]], 7); seg([0, g - 3], [w - 1, g - 3], 4, 0); });
+    part(() => { poly([[3, g - 3], [3, g - 7], [w - 3, g - 7], [w - 3, g - 3]], 4); seg([3, g - 7], [w - 4, g - 7], 5, 0); });
+    part(() => { // the back: a pointed arch, its inside dark, its rim light
+      poly([[9, g - 7], [9, g - 33], [11, g - 39], [mx - 2, g - 44], [mx, g - 47], [mx + 2, g - 44], [w - 11, g - 39], [w - 9, g - 33], [w - 9, g - 7]], 4);
+      poly([[12, g - 8], [12, g - 32], [14, g - 37], [mx, g - 41], [w - 14, g - 37], [w - 12, g - 32], [w - 12, g - 8]], 7);
+      seg([9, g - 32], [11, g - 38], 5, 0); seg([11, g - 38], [mx - 2, g - 43], 5, 0); seg([mx - 2, g - 43], [mx, g - 46], 5, 0);
+    });
+    part(() => { for (const [dx, dy] of [[0, 0], [-1, 1], [1, 1], [0, 2], [0, 1], [-2, 1], [2, 1], [0, 3]]) put(mx + dx, g - 32 + dy, 6, dy > 1 ? 2 : dy ? 1 : 0); }, false); // the rune
+    part(() => { poly([[10, g - 7], [10, g - 14], [w - 10, g - 14], [w - 10, g - 7]], 3); seg([10, g - 14], [w - 11, g - 14], 6, 0); seg([10, g - 13], [10, g - 8], 3, 0); });
+    part(() => { for (const x of [3, w - 8]) { poly([[x, g - 7], [x, g - 19], [x + 5, g - 19], [x + 5, g - 7]], 4); seg([x, g - 19], [x + 4, g - 19], 5, 0); seg([x, g - 18], [x, g - 8], 4, 0); put(x + 2, g - 21, 6, 0); put(x + 2, g - 20, 6, 1); } });
   } else {
     part(() => { seg([2, g + 1], [2, 1], 7); seg([2, 2], [13, 2], 7, 2); });
     part(() => poly([[3, 3], [13, 3], [13, 20], [11, 23], [9, 19], [7, 24], [5, 20], [3, 22]], 3));

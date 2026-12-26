@@ -28,6 +28,7 @@ const SPRITE_H = FH * PX, HEAD = 1.15, DEPTH_BIAS = 0.6, WALK = 2.3; // HEAD: wo
 const FPS = 30, STEP_DT = 1 / FPS;
 const GROUND = 40; // rows of a crush stage's backdrop below y = 0 (GROUND_ROW in grim.ts); its middle column is x = 0
 const FADE = 15; // steps (0.5 s) Gondul takes to come or go over a stages 1-2 field
+const WARP = 10; // steps a unit takes to fade out of its tile in the last scene, and as many to come in on the other (finale.ts)
 const KO_HOLD = 2 * ANIM_LEN; // frames a knocked-out unit lies (two loops) before it fades over ANIM_LEN more
 /** Milliseconds from a strike() call to the blow landing: the moment to pop the damage number and play the hit sound. */
 export const IMPACT_MS = ((ATTACK_IMPACT + 1) * 1000) / FPS;
@@ -179,6 +180,7 @@ interface SpriteEntry {
   anim: Anim; f: number; walkF: number; hitIn: number; flash: number; mended: number; frame: number; phase: number; opacity: number; glow: number; halo: THREE.Sprite | null; // f: frames into the current anim; hitIn: steps until the victim's recoil; flash, mended: red / green tint steps left
   move: number; combo: { tex: THREE.Texture; shadow: THREE.Sprite; moves: ComboMove[]; canvas: HTMLCanvasElement; glow?: THREE.Texture } | null; // move: the combo's row that plays instead of the plain attack while anim is 'attack' (-1: none); shadow: stays on the tile while the move lifts the figure; glow: its halo sheet, made for the first Soul Crush
   cut: { move: number; f: number } | null; // the combo move the current one cut short, and the frame it had come to
+  warp: { f: number; tile: number } | null; // the last scene: lifted off the field in WARP steps, set down on `tile` in as many
 }
 
 /** The combo move a Soul Crush shows: the last; -1, the plain attack, for whoever has none, and for a caster: a spell (casts.ts) is too long to land with the others' blows. */
@@ -222,6 +224,7 @@ export class View {
   private spellInks = new Map([MEND_INKS, ...Object.values(SPELLS).map(k => k.inks)].map(inks => [inks, inks.map(c => new THREE.Color(c))]));
   private props: { s: THREE.Sprite; tile: number }[] = [];
   private gondul: { s: THREE.Sprite; tex: THREE.Texture; tile: number; hover: Hover; fixed: boolean; fade: number; want: number } | null = null; // scenery, not a unit: never picked. Stage 3: always there on the pillar nobody can reach. Stages 1-2: fades in on a free tile while she talks (`gondul()`)
+  private seat: { s: THREE.Sprite; tile: number; fade: number } | null = null; // the throne of the last scene: scenery, never picked
   private queen: { s: THREE.Sprite; tex: THREE.Texture; tile: number; haunt: Haunt } | null = null; // Hel in a stage's opening scene: scenery as well, there only while people talk
   private drop = 0; // buffer pixels the picture is lowered by while the dialogue box would cover Gondul or Hel
   /** Height in CSS px that the dialogue box covers at the top of the screen now (0 = none); set by main. */
@@ -446,7 +449,7 @@ export class View {
     });
     this.world.clear();
     this.sprites.clear();
-    this.tiles = []; this.overlays = []; this.props = [];
+    this.tiles = []; this.overlays = []; this.props = []; this.seat = null;
     this.grid = grid;
     this.land = place;
     this.landscape(seed, place);
@@ -555,7 +558,7 @@ export class View {
       const moves = u.team === 'ally' ? comboSheet(u.name) : undefined, shadow = moves && new THREE.Sprite(new THREE.SpriteMaterial({ map: pixelTex(moves.shadow), transparent: true, alphaTest: 0.3 }));
       if (shadow) { shadow.scale.copy(s.scale); shadow.visible = false; this.world.add(shadow); }
       this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', f: 0, walkF: 0, hitIn: 0, flash: 0, mended: 0, frame: 0, phase: Math.floor(r() * ANIM_LEN), opacity: 1, glow: 0, halo: null,
-        move: -1, cut: null, combo: moves && shadow ? { tex: pixelTex(moves.canvas), shadow, moves: moves.moves, canvas: moves.canvas } : null });
+        move: -1, cut: null, warp: null, combo: moves && shadow ? { tex: pixelTex(moves.canvas), shadow, moves: moves.moves, canvas: moves.canvas } : null });
     }
   }
 
@@ -563,7 +566,7 @@ export class View {
   sync() {
     for (const e of this.sprites.values()) {
       const to = e.unit.y * this.grid.w + e.unit.x;
-      if (to === e.tile) continue;
+      if (to === e.tile || e.warp) continue;
       const d = pathDist(this.grid, [to]), path: number[] = [];
       for (let cur = e.tile; cur !== to && Number.isFinite(d[cur]) && path.length < 40;) {
         cur = neighbours(this.grid, cur).find(j => d[j] === d[cur] - 1 && Math.abs(this.grid.height[j] - this.grid.height[cur]) <= 1)!;
@@ -577,7 +580,7 @@ export class View {
   private async until(done: () => boolean) { while (!done()) await new Promise(r => requestAnimationFrame(r)); }
   /** Resolves once every unit has finished walking, attacking, recoiling and (for the slain) falling. */
   settle() {
-    const busy = (e: SpriteEntry) => e.path.length > 0 || e.hitIn > 0 || e.anim === 'attack' || e.anim === 'hit' || e.anim === 'death';
+    const busy = (e: SpriteEntry) => e.warp !== null || e.path.length > 0 || e.hitIn > 0 || e.anim === 'attack' || e.anim === 'hit' || e.anim === 'death';
     return this.until(() => !this.blows.length && !this.spells.length && ![...this.sprites.values()].some(busy));
   }
   /** Resolves once the unit stands on its tile. */
@@ -630,6 +633,31 @@ export class View {
     a.move = a.combo && n >= 0 ? n % a.combo.moves.length : -1;
     const move = a.combo?.moves[a.move];
     if (move?.shot && v) this.shots.push({ a, v, move, f: 0 }); // the arrow lands in the very step of the blow, so whoever waits for the blows waits for it, too
+  }
+
+  /** The last scene: a throne stands on `tile` from now on (it fades in); never picked, gone with the next build(). */
+  throne(tile: number) {
+    if (this.seat) return;
+    const art = propSprite('throne', 0, 2), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: pixelTex(art), alphaTest: 0.5, transparent: true }));
+    s.center.set(0.5, 2 / art.height);
+    s.scale.set(art.width * PX, art.height * PX, 1);
+    s.visible = false;
+    this.world.add(s);
+    this.seat = { s, tile, fade: 0 };
+  }
+  /** The last scene: the unit is lifted off its tile and set down on `tile` (its unit's x and y are moved with it, so nothing walks); a slain unit is risen at once, on the new tile. settle() waits for it. */
+  warp(id: string, tile: number) {
+    const e = this.sprites.get(id);
+    if (!e) return;
+    const risen = e.anim === 'death' || e.anim === 'ko';
+    e.unit.x = tile % this.grid.w; e.unit.y = Math.floor(tile / this.grid.w);
+    if (risen) { e.anim = 'idle'; e.f = 0; e.hitIn = 0; e.flash = 0; }
+    e.warp = { f: risen ? WARP - 1 : 0, tile };
+  }
+  /** Tiles ([x, y]) that scenery stands on, for the last scene to keep clear: props, Gondul's pillar, Hel's tile. */
+  reserved() {
+    const w = this.grid.w;
+    return [...this.props.map(p => p.tile), ...(this.gondul && this.gondul.tile >= 0 ? [this.gondul.tile] : []), ...(this.queen ? [this.queen.tile] : [])].map(i => [i % w, Math.floor(i / w)]);
   }
 
   /** Gondul (stage 3) lowers her spear toward the party and keeps it there, or raises it again; the move starts when her hover loop comes round. */
@@ -1188,6 +1216,9 @@ export class View {
 
   /** One 1/30 s step of a sprite: advances its animation counters and the walk, returns the sheet frame to show. */
   private animate(e: SpriteEntry): number {
+    const wp = e.warp;
+    if (wp && ++wp.f === WARP) { e.path = []; e.seg = null; e.tile = wp.tile; e.at.copy(this.tilePos(wp.tile)); } // gone from one tile, not yet on the other
+    if (wp && wp.f >= 2 * WARP) e.warp = null;
     const live = alive(e.unit), over = e.anim === 'death' || e.anim === 'ko', due = this.blows.some(b => b.v === e); // due: a combo's blow is on its way, and the unit stands until it lands
     if (e.hitIn > 0 && --e.hitIn === 0 && !over) { e.anim = live || due ? 'hit' : 'death'; e.f = 0; e.flash = ANIM_LEN; }
     else if (!live && !over && !due && e.hitIn <= 0) { e.anim = 'death'; e.f = 0; } // dead with no blow pending (poison, a Plume sacrifice)
@@ -1205,6 +1236,7 @@ export class View {
     }
     const f = e.f++, w = moving ? e.walkF++ : (e.walkF = 0);
     e.opacity = e.anim === 'ko' ? Math.max(0, 1 - Math.max(0, f - KO_HOLD) / ANIM_LEN) : 1;
+    if (e.warp && wp) e.opacity = Math.ceil(5 * Math.abs(wp.f - WARP) / WARP) / 5; // fifths, as everything that fades here: 1 -> 0 -> 1
     if (e.anim === 'death') return ANIM.death[f];
     if (e.anim === 'ko') return ANIM.ko[f % ANIM_LEN];
     if (moving) return ANIM.walk[w % ANIM_LEN];
@@ -1307,6 +1339,7 @@ export class View {
       else if (chosen && cine.blood && st!.red) { const g = Math.max(0, 1 - 1.4 * st!.red); m.color.setRGB(1, g, g); } // its own colours lose green and blue, so none turns grey under the red
       else m.color.setHex(e.anim === 'ko' ? 0x9a9aa4 : unit.team === 'ally' && unit.acted && !cine?.home && !this.spells.some(c => !c.kind && c.a === e) ? 0x8a8070 : 0xffffff);
       if (e.mended > 0) m.color.lerp(GREEN, e.mended / 15);
+      if (e.warp) m.color.setScalar(1 + 3 * (1 - Math.abs(e.warp.f - WARP) / WARP)); // blown out to white as it goes or comes
       // Plume-bound: the violet glow, held back until the runes are absorbed; it goes out as the unit falls
       e.glow = lit ? (cine!.crush ? st!.glow * glowAt(cine!.f, li) : st!.glow) : Math.max(0, Math.min(1, e.glow + (unit.plumed && alive(unit) ? 1 : -1) / 15));
       if (e.glow > 0 && !e.halo) this.world.add(e.halo = haloSprite(e.sheet));
@@ -1353,6 +1386,13 @@ export class View {
       const on = occupied.has(p.tile);
       Object.assign(p.s.material, { opacity: on ? 0.35 : 1, alphaTest: on ? 0.01 : 0.5 });
       p.s.position.copy(this.tilePos(p.tile)).add(pBias).add(p.s.userData.off);
+    }
+    const th = this.seat;
+    if (th) {
+      th.fade = Math.min(FADE, th.fade + 1);
+      th.s.visible = true;
+      (th.s.material as THREE.SpriteMaterial).opacity = Math.ceil(th.fade / FADE * 5) / 5;
+      th.s.position.copy(this.tilePos(th.tile)).add(pBias);
     }
     let over = -this.drop; // px by which the dialogue box covers the tallest of the two
     const box = this.covered(), edge = this.camera.top / PX - box / this.cssPerPx;

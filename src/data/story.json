@@ -187,22 +187,7 @@
           { "if": { "plume": ">=2" }, "who": "Ylva", "text": "I go no farther. If I leave this place, it will not be at thy back.", "mood": "angry" },
           { "if": { "plume": ">=2" }, "who": "", "text": "Aldric looks behind him, once. What is left of his band has stopped at the threshold." }
         ],
-        { "if": { "plume": ">=2" }, "who": "Hel", "text": "Go in, my champion. {fallen} have kept thee a seat beside mine.", "mood": "grin" },
-        [
-          { "if": { "plume": "0" }, "who": "Gondul", "text": "He told me what to say to thee, and I have said it over every night since. Now I have lost the beginning." },
-          { "if": { "plume": "1" }, "who": "Gondul", "text": "Ask, Aldric. I see it is no longer the thing thou camest for." },
-          { "if": { "plume": ">=2" }, "who": "Gondul", "text": "I had words for thee. They were for the living, and I shall have to keep them.", "mood": "angry" }
-        ],
-        [
-          { "if": { "plume": "0" }, "who": "Aldric", "text": "Nine winters I have called thee thief. Thou lookest only tired." },
-          { "if": { "plume": "1" }, "who": "Aldric", "text": "I had nine winters of words for thee. All I have left is a name. {fallen}.", "mood": "pained" },
-          { "if": { "plume": ">=2" }, "who": "Aldric", "text": "I hear them calling. Let them call." }
-        ],
-        [
-          { "if": { "plume": "0" }, "who": "", "text": "The Valkyrie looks past him, and counts four living faces at the door. Then the winged shape lowers her spear.", "cue": "spear" },
-          { "if": { "plume": "1" }, "who": "", "text": "At the name the winged shape bows her head, and lowers her spear. She does not come to meet him.", "cue": "spear" },
-          { "if": { "plume": ">=2" }, "who": "", "text": "The winged shape sees what is walking toward her, and lowers her spear until the point is level with his heart.", "cue": "spear" }
-        ]
+        { "if": { "plume": ">=2" }, "who": "Hel", "text": "Go in, my champion. {fallen} have kept thee a seat beside mine.", "mood": "grin" }
       ]
     }
   ],
@@ -222,10 +207,55 @@
     ]
   },
   "endings": {
-    "best": { "title": "The Unbroken Oath", "text": "Aldric faces the Valkyrie with no soul spent to Hel. She lays her spear upon the stone and speaks his father's last words, words of a man who chose to fall so his kin might live. The grudge drains from him like meltwater. Hel's beads crumble to ash in his fist, and he walks home with the living." },
-    "atonement": { "title": "Atonement", "text": "{fallen} was given to Hel, and that weight bends Aldric's back. Before the Valkyrie he sets down his sword and asks not for vengeance but for the soul he traded. She cannot grant it. He spends his remaining years tending the barrows, speaking one name each dawn." },
-    "dark": { "title": "Hel's Champion", "text": "Aldric's blade finds the Valkyrie's heart, and the gate of the slain swings wide. Hel laughs, for {fallen} wait within, cold and grey and calling his name. Vengeance is his. So is the throne of ice beside the Queen." },
+    "best": { "title": "The Unbroken Oath", "text": "He has heard his father's last words, words of a man who chose to fall so his kin might live. Hel's beads lie as ash in his hand, and he walks home with the living." },
+    "atonement": { "title": "Atonement", "text": "{fallen} was given to Hel, and that weight bends Aldric's back. He spends his remaining years tending the barrows, speaking one name each dawn." },
+    "dark": { "title": "Hel's Champion", "text": "The gate of the slain swings wide. Hel laughs, for {fallen} wait within, cold and grey and calling his name. Vengeance is his. So is the throne of ice beside the Queen." },
     "gameover": { "title": "The Thread Is Cut", "text": "Aldric falls, and the black beads scatter from his hand. Somewhere in the cold, a queen sighs at a wasted toy." }
+  },
+  "finale": {
+    "lift": [
+      [
+        { "if": { "plume": "0" }, "who": "Gondul", "text": "Four have come to my gate, and none was sold to bring them. Thou hast kept thy people, Aldric. Let them keep thee, from where it is safe." },
+        { "if": { "plume": "1" }, "who": "Gondul", "text": "{fallen} cannot stand at thy side, and the living should not stand in the spear's reach. Let what is left of thy band be set down out of it." },
+        { "if": { "plume": ">=2" }, "who": "Gondul", "text": "{fallen} are gone, and I will not add the rest to them. Let what is left of thy band sit apart, and see what is done." }
+      ],
+      { "who": "", "text": "The Valkyrie lifts one hand. A white light folds about the band, and the field is empty of them. Upon a seat of black stone, far from the spear, they stand again, whole and unharmed, and a hush comes over the ice.", "cue": "warp" }
+    ],
+    "talk": [
+      { "who": "", "text": "Aldric is alone upon the ice. He walks toward the pillar, and the Valkyrie watches him come, and does not stir." },
+      [
+        { "if": { "plume": "0" }, "who": "Hild", "text": "Go gently, Aldric. She has not lifted the spear once.", "mood": "smile" },
+        { "if": { "plume": "1" }, "who": "Orm", "text": "Ask her for what thou truly wantest, lad. We shall hear it from here." },
+        { "if": { "plume": "1" }, "who": "Ylva", "text": "Lay the sword down before thou speakest to her. Orm would have said it better." },
+        { "if": { "plume": ">=2" }, "who": "Ylva", "text": "I could not follow thee into that. I shall watch, as I watched at the door.", "mood": "pained" },
+        { "who": "", "text": "Behind him, small on their black seat, what is left of his band does not call out." }
+      ],
+      [
+        { "if": { "plume": "0" }, "who": "Gondul", "text": "He told me what to say to thee, and I have said it over every night since. Now that thou standest here I have lost the beginning." },
+        { "if": { "plume": "1" }, "who": "Gondul", "text": "Ask, Aldric. I see it is no longer the thing thou camest for." },
+        { "if": { "plume": ">=2" }, "who": "Gondul", "text": "I had words for thee. They were for the living, and I shall have to keep them.", "mood": "angry" }
+      ],
+      [
+        { "if": { "plume": "0" }, "who": "Aldric", "text": "Nine winters I have called thee thief. Thou lookest only tired." },
+        { "if": { "plume": "1" }, "who": "Aldric", "text": "I had nine winters of words for thee. All I have left is a name. {fallen}.", "mood": "pained" },
+        { "if": { "plume": ">=2" }, "who": "Aldric", "text": "I hear them calling. Let them call.", "mood": "angry" }
+      ],
+      [
+        { "if": { "plume": "0" }, "who": "Aldric", "text": "Begin at the end, then. What did my father say, at the door?", "mood": "pained" },
+        { "if": { "plume": "1" }, "who": "Aldric", "text": "Give me back what I traded away. That is all I came to ask.", "mood": "pained" },
+        { "if": { "plume": ">=2" }, "who": "Hel", "text": "Gondul has run out of kindness, my champion. Strike, and the hall opens, and {fallen} will be waiting.", "mood": "grin", "cue": "hel:laugh" }
+      ],
+      [
+        { "if": { "plume": "0" }, "who": "Gondul", "text": "'Tell Aldric I went to the door of my own will. Tell him the hall was never worth one of them. Tell him to go home, and be alive in it.'", "cue": "spear" },
+        { "if": { "plume": "1" }, "who": "Gondul", "text": "I cannot. A soul once given is Hel's, and not even the one who carried it to her can fetch it back. I am sorry, son of the steading.", "cue": "spear" },
+        { "if": { "plume": ">=2" }, "who": "Gondul", "text": "Then it is as she wished it. Do it quickly, Aldric. I will not raise my spear against thee.", "cue": "spear" }
+      ],
+      [
+        { "if": { "plume": "0" }, "who": "", "text": "The Valkyrie lays her spear upon the stone. The grudge leaves Aldric like meltwater, and Hel's beads crumble to ash in his fist. Behind him, on the black seat, his band stand up." },
+        { "if": { "plume": "1" }, "who": "", "text": "Aldric sets his sword down upon the ice, and the winged shape bows her head. She does not come to meet him, and he does not ask again." },
+        { "if": { "plume": ">=2" }, "who": "", "text": "The point of the spear lowers until it is level with his heart, and does not move. Aldric's blade comes up, and the black beads at his belt are warm." }
+      ]
+    ]
   },
   "defeat": "Aldric has fallen. Hel's laughter echoes in the fog...",
   "plume": {

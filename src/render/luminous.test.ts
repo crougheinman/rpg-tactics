@@ -172,7 +172,7 @@ describe('the effects', () => {
       for (const p of now) { if (![p.x, p.y].every(Number.isInteger) || !p.dots.length) throw new Error(`${f} ${p.layer}`); for (const d of p.dots) if (![d.x, d.y, d.w].every(Number.isInteger) || d.w < 1 || !INKS[d.ink] || !(d.a > 0 && d.a <= 1)) throw new Error(f + JSON.stringify(d)); }
     }
     expect(luminous.draw(0, VIEW, false)).toEqual([]);
-  });
+  }, 30000); // the whole timeline twice over: slower than the 5 s default when the suite runs in parallel
   it('have the Bead\'s violet-black in place of the gold, never both', () => {
     for (const f of [9, 25, 40, 43, 80, 100, 110, 118, 124, 130, 134, 142]) {
       const own = (bead: boolean) => luminous.draw(f, VIEW, bead).flatMap(p => p.dots).map(d => d.ink);

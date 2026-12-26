@@ -7,7 +7,8 @@ import { fill, scene } from './core/story';
 import { BATTLE_PAGES, Ev, Training, markTrainingDone, pick, trainingDone } from './core/tutorial';
 import story from './data/story.json';
 import { preloadPainted } from './render/art';
-import { preloadGondul } from './render/gondul';
+import { gondulTile, preloadGondul } from './render/gondul';
+import { staging, stopTile } from './render/finale';
 import { HelWant, preloadHel } from './render/hel';
 import { IMPACT_MS, Mark, View } from './render/scene';
 import { CRUSH_CINE, CrushCine } from './render/crush-cine';
@@ -286,6 +287,36 @@ async function farewell(u: G.Unit) {
   await laugh;
 }
 
+/** The last scene (after the stage 3 outro, before the ending card): Gondul lifts what is left of the band onto a throne of black stone on the ally side, Aldric walks to the foot of her
+ *  pillar alone, and they talk (`story.finale`, by ending). Presentation only: nothing here touches the rules, the roster or the save. */
+async function finale() {
+  const cls = document.body.classList, hero = s.units.find(u => u.hero)!, band = s.units.filter(u => u.team === 'ally' && !u.hero && c.roster.some(r => r.id === u.id));
+  sel = null; aim = null; hovered = null; view.hover(null); view.highlight(new Map(), null);
+  UI.$('hud').hidden = true;
+  for (const u of [hero, ...band]) { u.acted = false; u.hp = Math.max(u.hp, 1); } // the field is quiet: nobody lies hurt, nobody is dimmed
+  const perch = gondulTile(c.stage - 1, s.grid), spot = perch === null ? null : staging(s.grid, [...view.reserved(), [perch % s.grid.w, Math.floor(perch / s.grid.w)]], band.length);
+  const hel = (cue: string) => { if (cue.startsWith('hel:')) void view.hel(cue.slice(4) as HelWant); else if (cue === 'spear') view.spear(true); };
+  await talk(scene(story.finale.lift, c), hel);
+  cls.add('cine');
+  if (spot) {
+    view.throne(spot.throne);
+    await sleep(900);
+    sfx('heal');
+    for (const [i, u] of band.entries()) { view.warp(u.id, spot.seats[i]); await sleep(150); }
+    await view.settle();
+    await sleep(400);
+  }
+  if (perch !== null) {
+    const here = G.idx(s.grid, hero.x, hero.y), stop = stopTile(s.grid, here, perch, [...(spot ? [spot.throne, ...spot.seats] : []), ...view.reserved().map(([x, y]) => G.idx(s.grid, x, y))]);
+    hero.x = stop % s.grid.w; hero.y = Math.floor(stop / s.grid.w);
+    view.sync();
+    await view.arrived(hero.id);
+    await sleep(500);
+  }
+  cls.remove('cine');
+  await talk(scene(story.finale.talk, c), hel);
+}
+
 /** Who strikes in a Soul Crush, what each of them dealt of it, and where the numbers stand: over the heads (y) of the target and of the band crowding round it, or under their feet. */
 function credit({ target, leader, allies, joined }: BattlePhase, h: Hit) {
   const band = [leader, ...allies.filter(a => a !== leader && joined.has(a.id))], dealt = shares(band.map(a => (joined.has(a.id) ? a.atk : 0)), h.dmg);
@@ -522,7 +553,8 @@ async function campaign() {
     const chosen = s.units.find(u => u.plumed && G.alive(u)); // fell in the battle: nothing left to say farewell to
     if (chosen) await farewell(chosen); // before the outro: there the band already speaks of the chosen as dead
     await talk(scene(st.outro, c, r.lost), cue => { if (cue === 'spear') view.spear(true); });
-    await UI.screen(`<h2>${st.title} &mdash; cleared</h2><p>Sin offered to Hel: ${s.plumeFilled ? 'filled by the bead' : r.sin} / ${s.quota}
+    const last = c.stage >= G.STAGES.length; // the Sin quota of the last battle changes nothing: its scene is the ending
+    if (!last || G.ending(c.plumeUses) === 'gameover') await UI.screen(`<h2>${st.title} &mdash; cleared</h2><p>Sin offered to Hel: ${s.plumeFilled ? 'filled by the bead' : r.sin} / ${s.quota}
       ${r.met ? 'Hel is sated.' : 'Hel is not sated.'} ${c.stage >= G.STAGES.length ? '' : r.met ? 'A bone relic hardens thy band: +1 ATK, +3 HP to all.' : 'Her hound shall hunt thee in the next battle.'}</p>
       ${UI.fatesHtml(r.fates)}<small>Only a Bead costs lives: the fallen rise again for the next battle.</small>`, [{ label: 'Onward', value: '' }]);
     if (G.ending(c.plumeUses) === 'gameover') {
@@ -539,9 +571,10 @@ async function campaign() {
       G.chooseFaction(c, f);
       await UI.dialogue(scene(ch.recruit, c));
     }
-    if (c.stage >= G.STAGES.length) {
+    if (last) {
       localStorage.removeItem(SAVE);
       const e = story.endings[G.ending(c.plumeUses)];
+      await finale();
       UI.$('hud').hidden = true;
       await UI.screen(`<h1>${e.title}</h1><p>${fill(e.text, c)}</p><small>Beads of sin spent: ${c.plumeUses}.</small>`, [{ label: 'Return to title', value: '' }]);
       location.reload();

@@ -6,10 +6,12 @@ import { Beat, Line, fallen, fill, scene } from './story';
 
 const FACTIONS = ['a', 'b'] as const;
 const COMPANIONS = ['Ylva', 'Orm', 'Hild'], RECRUIT = { a: 'Bersi', b: 'Svala' };
-const GONDUL = ['0 outro', '1 outro', '2 intro', '2 outro']; // scenes she speaks in, whatever was sacrificed
+const GONDUL = ['0 outro', '1 outro', '2 intro', 'finale lift', 'finale talk']; // scenes she speaks in, whatever was sacrificed
 const scenes: [string, Beat[]][] = [
   ...story.stages.flatMap((s, i): [string, Beat[]][] => [[`${i} intro`, s.intro], [`${i} outro`, s.outro], ...(s.omen ? [[`${i} omen`, s.omen] as [string, Beat[]]] : [])]),
   ['recruit', story.choice.recruit],
+  ['finale lift', story.finale.lift], // the last scene: Gondul lifts the band to a throne, then Aldric walks to her and they talk
+  ['finale talk', story.finale.talk],
 ];
 const all = scenes.flatMap(([at, beats]) => beats.flat().map((l: Line) => ({ at, l })));
 
@@ -61,15 +63,20 @@ describe('story.json', () => {
     }
   });
 
-  it('the stage 3 outro always ends on Gondul lowering her spear, and only that beat has the cue', () => {
-    expect(all.filter(({ l }) => l.cue === 'spear').map(({ at, l }) => [at, l.cue, /lowers her spear/.test(l.text)])).toEqual(Array(3).fill(['2 outro', 'spear', true]));
-    for (const gone of [[], ['Orm'], ['Orm', 'Ylva']]) expect(scene(story.stages[2].outro, camp(gone, 'a')).map(l => l.cue).filter(Boolean)).toEqual(['spear']);
-    for (const gone of [[], ['Orm'], ['Orm', 'Ylva']]) expect(scene(story.stages[2].outro, camp(gone, 'a')).at(-1)!.cue).toBe('spear');
+  it('the last scene: Gondul lifts the band with the warp cue, and in the talk the spear comes down on exactly one line (Gondul\'s), whatever was sacrificed', () => {
+    expect(all.filter(({ l }) => l.cue === 'spear').map(({ at, l }) => [at, l.who])).toEqual(Array(3).fill(['finale talk', 'Gondul']));
+    expect(all.filter(({ l }) => l.cue === 'warp').map(({ at }) => at)).toEqual(['finale lift']);
+    for (const gone of [[], ['Orm'], ['Orm', 'Ylva']]) {
+      const c = camp(gone, 'a');
+      expect(scene(story.finale.talk, c).map(l => l.cue).filter(l => l === 'spear')).toEqual(['spear']);
+      expect(scene(story.finale.lift, c).map(l => l.cue).filter(Boolean)).toEqual(['warp']);
+      expect(scene(story.stages[2].outro, c).some(l => l.cue), 'the outro moves nothing now').toBe(false);
+    }
   });
 
   it('Hel rises with the first line she speaks in every stage opening, whatever was sacrificed, and is cued nowhere else', () => {
     const hers = all.filter(({ l }) => l.cue?.startsWith('hel:'));
-    for (const { at, l } of hers) { expect([l.who, at.endsWith('intro')], l.text).toEqual(['Hel', true]); expect(['idle', 'held', 'laugh']).toContain(l.cue!.slice(4)); }
+    for (const { at, l } of hers) { expect([l.who, at.endsWith('intro') || at === 'finale talk'], l.text).toEqual(['Hel', true]); expect(['idle', 'held', 'laugh']).toContain(l.cue!.slice(4)); }
     for (const st of story.stages) for (const f of FACTIONS) for (const gone of [[], ['Orm'], ['Orm', 'Ylva'], [...COMPANIONS, RECRUIT[f]]])
       expect(scene(st.intro, camp(gone, f)).find(l => l.who === 'Hel')!.cue, st.title).toMatch(/^hel:/);
   });
@@ -99,10 +106,10 @@ describe('story.json', () => {
 
   it('Gondul answers the sacrifice count: 0, 1 and 2 never sound alike, and she names the dead', () => {
     const says = (at: string, gone: string[]) => scene(scenes.find(([k]) => k === at)![1], camp(gone, 'a')).filter(l => l.who === 'Gondul').map(l => l.text);
-    for (const at of ['1 outro', '2 intro', '2 outro']) {
+    for (const at of ['1 outro', '2 intro', 'finale talk']) {
       const [clean, one, two] = [[], ['Orm'], ['Orm', 'Ylva']].map(g => says(at, g).join(' '));
       expect(new Set([clean, one, two]).size, at).toBe(3);
-      if (at !== '2 outro') expect([one, two].map(t => t.includes('Orm')), at).toEqual([true, true]);
+      if (at !== 'finale talk') expect([one, two].map(t => t.includes('Orm')), at).toEqual([true, true]);
     }
   });
 
@@ -125,6 +132,8 @@ describe('story.json', () => {
     const walk = (c: Campaign, f: 'a' | 'b') => {
       if (c.stage >= STAGES.length) {
         paths++;
+        play('finale lift', c);
+        play('finale talk', c);
         const e = ending(c.plumeUses), text = fill(story.endings[e].text, c);
         expect(e).not.toBe('gameover');
         for (const name of fallen(c)) expect(text).toContain(name);
