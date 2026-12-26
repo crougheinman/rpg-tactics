@@ -82,7 +82,7 @@ function build(place: Place, g: G, seed: number, at: At) {
       if (!c || c.fade > 0.1) continue;
       const door = gone ? x === X + (w >> 1) : y === Y + (h >> 1), r = hash(x, y, seed + 40);
       const wall = rim && !door && r > 0.24; // the walls are burnt down to a course or two; a corner post stands higher
-      put(x, y, wall ? (r > 0.8 ? 3 : 2) : 1, wall ? 'plank' : !rim && r < 0.6 ? 'low' : 'built'); // inside, the coals still glow
+      put(x, y, wall ? 2 : 1, wall ? 'plank' : !rim && r < 0.6 ? 'low' : 'built'); // inside, the coals still glow
     }
   }
   if (place === 1) { // rotted jetties from the firm ground out over the water, a plank missing here and there
@@ -117,14 +117,14 @@ function plant(place: Place, g: G, seed: number, cells: Cell[], at: At): Scenic[
     const steep = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => (at(c.x + a, c.y + b)?.h ?? c.h) > c.h + 2);
     if (c.kind === 'low') { if (place === 1 && r < 0.16) put('reeds', c, ox, oy); continue; }
     if (c.kind === 'plank') { if (place === 1 && r < 0.6) put('stake', c, c.x < 0 || c.x >= g.w ? 0 : 0.42, c.x < 0 || c.x >= g.w ? 0.42 : 0); continue; }
-    if (c.kind === 'built') { if (place === 0 && r < 0.4) put('beam', c, ox, oy); else if (place === 3 && c.d > 2 && c.h === 1 && r < 0.05) put('stump', c, ox, oy); continue; }
+    if (c.kind === 'built') { if (place === 0 && r < 0.15) put('beam', c, ox, oy); else if (place === 3 && c.d > 2 && c.h === 1 && r < 0.05) put('stump', c, ox, oy); continue; }
     if (steep) { if (r < 0.22) put('boulder', c, ox, oy); continue; } // rubble at the foot of a cliff
     if (place === 0) { if (r < 0.2 && grove > 0.4) put('tree', c, ox, oy); else if (r < 0.27) put('stump', c, ox, oy); else if (r < 0.32) put('boulder', c, ox, oy); }
     if (place === 1) { if (r < 0.26 && grove > 0.4) put(q < 0.16 ? 'gallows' : 'tree', c, ox, oy); else if (r < 0.45) put('reeds', c, ox, oy); else if (r < 0.5) put('stump', c, ox, oy); }
     if (place === 2) { if (r < 0.1) put('boulder', c, ox, oy); else if (r < 0.17) put('column', c, ox, oy); else if (r < 0.21) put('runestone', c, ox, oy); else if (r < 0.34 && grove > 0.55) put('tree', c, ox, oy); }
     if (place === 3) { if (r < 0.3 + grove * 0.5) put('pine', c, ox, oy); else if (r < 0.75) put('boulder', c, ox, oy); }
   }
-  if (place === 0) for (const [x, y] of [[-6, 1], [-6, 3], [-6, 6], [3, 13], [5, 13], [8, 13]]) put('gable', at(x, y), x < 0 ? 0.5 : 0, x < 0 ? 0 : 0.5); // the roof trusses still stand in a row
+  if (place === 0) for (const [x, y] of [[-6, 1], [-6, 6], [5, 13]]) put('gable', at(x, y), x < 0 ? 0.5 : 0, x < 0 ? 0 : 0.5); // the roof trusses still stand in a row
   if (place === 0) for (const [x0, y0, sx, sy, n] of [[-3, -3, 1, 0, 9], [13, 1, 0, 1, 9]]) // charred fence lines along the old field
     for (let i = 0; i < n; i++) for (const t of [-0.33, 0, 0.33]) if (hash(i, x0 + t * 9, seed + 56) > 0.25) put('stake', at(x0 + i * sx, y0 + i * sy), t * sx, t * sy);
   return out;
