@@ -219,16 +219,16 @@
         { "if": { "plume": "1" }, "who": "Gondul", "text": "{fallen} cannot stand at thy side, and the living should not stand in the spear's reach. Let what is left of thy band be set down out of it." },
         { "if": { "plume": ">=2" }, "who": "Gondul", "text": "{fallen} are gone, and I will not add the rest to them. Let what is left of thy band sit apart, and see what is done." }
       ],
-      { "who": "", "text": "The Valkyrie lifts one hand. A white light folds about the band, and the field is empty of them. Upon a seat of black stone, far from the spear, they stand again, whole and unharmed, and a hush comes over the ice.", "cue": "warp" }
+      { "who": "", "text": "The Valkyrie lifts one hand. A white light folds about the band, and last about Aldric, and the ice is empty of them. Only a few white feathers turn in the air where they stood.", "cue": "warp" }
     ],
     "talk": [
-      { "who": "", "text": "Aldric is alone upon the ice. He walks toward the pillar, and the Valkyrie watches him come, and does not stir." },
+      { "who": "", "text": "The hall of black stone is cold and very still. Aldric comes in at the doors and walks the long runner toward the throne, and the Valkyrie watches him come, and does not stir." },
       [
         { "if": { "plume": "0" }, "who": "Hild", "text": "Go gently, Aldric. She has not lifted the spear once.", "mood": "smile" },
         { "if": { "plume": "1" }, "who": "Orm", "text": "Ask her for what thou truly wantest, lad. We shall hear it from here." },
         { "if": { "plume": "1" }, "who": "Ylva", "text": "Lay the sword down before thou speakest to her. Orm would have said it better." },
         { "if": { "plume": ">=2" }, "who": "Ylva", "text": "I could not follow thee into that. I shall watch, as I watched at the door.", "mood": "pained" },
-        { "who": "", "text": "Behind him, small on their black seat, what is left of his band does not call out." }
+        { "who": "", "text": "Behind him, in the shadow of the pillars, what is left of his band does not call out." }
       ],
       [
         { "if": { "plume": "0" }, "who": "Gondul", "text": "He told me what to say to thee, and I have said it over every night since. Now that thou standest here I have lost the beginning." },
@@ -251,8 +251,8 @@
         { "if": { "plume": ">=2" }, "who": "Gondul", "text": "Then it is as she wished it. Do it quickly, Aldric. I will not raise my spear against thee.", "cue": "spear" }
       ],
       [
-        { "if": { "plume": "0" }, "who": "", "text": "The Valkyrie lays her spear upon the stone. The grudge leaves Aldric like meltwater, and Hel's beads crumble to ash in his fist. Behind him, on the black seat, his band stand up." },
-        { "if": { "plume": "1" }, "who": "", "text": "Aldric sets his sword down upon the ice, and the winged shape bows her head. She does not come to meet him, and he does not ask again." },
+        { "if": { "plume": "0" }, "who": "", "text": "The Valkyrie lays her spear upon the stone. The grudge leaves Aldric like meltwater, and Hel's beads crumble to ash in his fist. Behind him, among the pillars, his band stand up." },
+        { "if": { "plume": "1" }, "who": "", "text": "Aldric sets his sword down upon the stone, and the winged shape bows her head. She does not come to meet him, and he does not ask again." },
         { "if": { "plume": ">=2" }, "who": "", "text": "The point of the spear lowers until it is level with his heart, and does not move. Aldric's blade comes up, and the black beads at his belt are warm." }
       ]
     ]

@@ -7,8 +7,9 @@ import { BAYER4, Ix, hash, noise } from './pixel';
 import { TILE, step } from './tiles';
 
 /** The scenery looks: the three stages, then the training yard (which is played on stage 1's tiles). */
-export type Place = 0 | 1 | 2 | 3;
+export type Place = 0 | 1 | 2 | 3 | 4;
 export const YARD: Place = 3;
+export const HALL: Place = 4; // Gondul's throne room, the last scene: flat floor, walls, pillars (finale.ts)
 export const RING = 10; // columns reach at most this many tiles beyond the grid's edge; the last FADE of them dissolve
 const FADE = 3;
 export const FLOOR = -18, CEIL = 9; // lowest level a cliff face is drawn to, highest level of any column (a level is half a world unit; a tile's top lies at (level + 1) / 2)
@@ -23,6 +24,7 @@ const SHAPE: Shape[] = [
   { lo: 20, hi: 20, base: 0.7, roll: 1.9, crag: 0, drop: 0, ledge: 1, reach: 8.6 },
   { lo: 2.6, hi: 7, base: 2, roll: 1.8, crag: 17, drop: 3.6, ledge: 3, reach: RING },
   { lo: 5.4, hi: 8.5, base: 1, roll: 1.2, crag: 6, drop: 2.6, ledge: 2, reach: RING },
+  { lo: 20, hi: 20, base: 1, roll: 0, crag: 0, drop: 0, ledge: 1, reach: RING },
 ];
 
 type G = { w: number; h: number; height: number[] };
@@ -96,6 +98,12 @@ function build(place: Place, g: G, seed: number, at: At) {
     if (far === 3 && run > 0.42) put(x, y, 3 + Math.floor(r * 4 * run), 'built');
     if (far === 5 && ((along % 3) + 3) % 3 === 0 && r > 0.5) put(x, y, 3 + Math.floor(r * 6), 'built');
   });
+  if (place === HALL) each((x, y, far, along) => { // two courses of wall round the floor, a pillar every third tile standing taller; the sight-line rule lowers whatever would hide the floor
+    const c = at(x, y);
+    if (!c) return;
+    if (far > 2) { c.h = FLOOR + 2; c.fade = 1; } // beyond the walls: nothing, the dark of the backdrop
+    else put(x, y, far === 1 && ((along % 3) + 3) % 3 === 0 ? 9 : 6, 'built');
+  });
   if (place === 3) each((x, y, far, along) => { // a paved yard, a wall round it with a gate in the middle of each side, paths out of the gates
     const mid = along === 4 || along === 5, post = along === 3 || along === 6;
     if (far < 4) { const c = at(x, y)!; put(x, y, Math.max(1, Math.min(c.h, 1)), 'built'); }
@@ -107,6 +115,7 @@ function build(place: Place, g: G, seed: number, at: At) {
 /** Trees, stones and wreckage: a prop stands only where its picture cannot reach over a playable tile in any view. */
 function plant(place: Place, g: G, seed: number, cells: Cell[], at: At): Scenic[] {
   const out: Scenic[] = [];
+  if (place === HALL) return out; // the hall's own banners stand on its floor (scene.ts)
   const put = (kind: PropKind, c: Cell | undefined, ox = 0, oy = 0) => {
     if (!c || c.fade > 0.75 || c.h + (TALL[kind] ?? 40) / 24 / 0.8 / 0.5 > cap(g, c.x, c.y) + 0.6) return false;
     out.push({ kind, x: c.x + ox, y: c.y + oy, h: c.h, seed: Math.floor(hash(c.x * 5 + ox * 9, c.y * 5 + oy * 9, seed + 50) * 3), fade: c.fade, d: c.d });
@@ -139,6 +148,7 @@ const PAINT: Paint[] = [
   { near: [29, 30, 31], far: [29, 29, 30, 31], alt: [18, 29, 30], low: [0, 11, 11, 12], cliff: [0, 18, 29, 18, 19], stone: [1, 2, 3], plank: [1, 18, 2, 3], lip: [30, 31], roots: 29, joint: 0 },
   { near: [8, 9, 10], far: [9, 10, 10, 36], alt: [8, 9, 10], low: [12, 13, 14], cliff: [1, 11, 8, 12, 9], stone: [8, 8, 9, 10], plank: [1, 18, 2], lip: [10, 36], roots: 10, joint: 1 },
   { near: [2, 3, 4], far: [29, 29, 30, 31], alt: [18, 29, 30], low: [11, 12, 13], cliff: [0, 18, 2, 19, 3], stone: [2, 3, 3, 4], plank: [18, 19, 20], lip: [29, 30], roots: 29, joint: 1 },
+  { near: [1, 2, 3], far: [1, 2, 2, 3], alt: [1, 2, 3], low: [0, 1, 2], cliff: [0, 1, 2, 3, 4], stone: [2, 3, 3, 4], plank: [18, 19, 20], lip: [3, 4], roots: 2, joint: 0 },
 ];
 
 /** A 16x16 scenery top. No light rim round every tile, as the playable ones have: this land has no grid. up: a higher neighbour on the -x, -y, +x, +y edge (contact shadow); down: a lower one (worn, lit edge). */
@@ -228,6 +238,7 @@ const SKY: Sky[] = [
     ridges: [{ c: 12, lit: 9, y: -2, amp: 58, cell: 34, line: 'crag' }, { c: 8, lit: 9, y: 12, amp: 34, cell: 24, line: 'crag' }, { c: 11, lit: 8, y: 28, amp: 24, cell: 26, line: 'ruin' }] },
   { sky: [1, 1, 2, 2, 3], disc: [4, 5], halo: 3, cloud: 2, mist: [29, 29, 29, 0],
     ridges: [{ c: 2, lit: 3, y: -4, amp: 40, cell: 44, line: 'crag' }, { c: 29, lit: 30, y: 8, amp: 26, cell: 30, line: 'pine' }, { c: 11, lit: 29, y: 26, amp: 22, cell: 22, line: 'pine' }] },
+  { sky: [0, 0, 0, 1], disc: [0, 0], halo: 0, cloud: 1, mist: [0, 0, 0, 0], ridges: [] }, // the hall: only the dark beyond its walls
 ];
 /** The colour the scenery dissolves into; the backdrop's mist begins with the same one. */
 export const hazeOf = (place: Place) => SKY[place].mist[0];

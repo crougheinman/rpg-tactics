@@ -231,6 +231,23 @@ export async function paradise(on: boolean) {
   if (!on) { p.hidden = true; p.replaceChildren(); }
 }
 
+/** The white of a change of place: the paradise fades in over the field (1 s), `text` comes up in its middle, `between` runs while nothing else shows (the next place is built), and after `hold` ms
+ *  it all fades out again (1 s; `fading` runs as it starts). A tap / click / Space / Enter after the first 1.5 s of the words ends the wait early. */
+export async function meanwhile(text: string, between: () => void, fading: () => void, hold = 5500) {
+  const m = $('meanwhile');
+  m.textContent = text;
+  await paradise(true);
+  between();
+  m.classList.add('show');
+  await new Promise<void>(res => {
+    const end = (e?: Event) => { if (e instanceof KeyboardEvent && (e.repeat || !['Space', 'Enter'].includes(e.code))) return; clearTimeout(t); clearTimeout(arm); removeEventListener('keydown', end); removeEventListener('click', end); res(); };
+    const t = setTimeout(end, hold), arm = setTimeout(() => { addEventListener('keydown', end); addEventListener('click', end); }, 1500);
+  });
+  m.classList.remove('show');
+  fading();
+  await paradise(false);
+}
+
 /** The death banner: 2 s of black with "<NAME> HAS DIED". covered runs once while nothing of the field shows. A tap / click / Space / Enter ends it early. */
 export function died(name: string, covered: () => void) {
   const d = $('death');

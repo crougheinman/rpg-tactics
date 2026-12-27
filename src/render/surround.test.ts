@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { STAGES, TRAINING_SEED, createTraining, stageGrid } from '../core/game';
 import { propPixels } from './art';
 import { MASTER } from './pixel';
-import { CEIL, CLOUD_H, CLOUD_W, Cell, FACES, FACE_H, FACE_W, FLOOR, LIP_H, MIST, Place, RING, Surround, YARD, backdrop, clouds, faces, hazeOf, landTop, mistAt, mistSea, surround } from './surround';
+import { hallGrid } from './finale';
+import { CEIL, CLOUD_H, CLOUD_W, Cell, FACES, FACE_H, FACE_W, FLOOR, HALL, LIP_H, MIST, Place, RING, Surround, YARD, backdrop, clouds, faces, hazeOf, landTop, mistAt, mistSea, surround } from './surround';
 
-const PLACES: Place[] = [0, 1, 2, YARD];
-const setting = (p: Place, k = 0) => (p === YARD ? { g: createTraining().grid, seed: TRAINING_SEED + k } : { g: stageGrid(p, STAGES[p].seed + k), seed: STAGES[p].seed + k });
+const PLACES: Place[] = [0, 1, 2, YARD, HALL];
+const setting = (p: Place, k = 0) => (p === HALL ? { g: hallGrid(), seed: 2701 + k } : p === YARD ? { g: createTraining().grid, seed: TRAINING_SEED + k } : { g: stageGrid(p, STAGES[p].seed + k), seed: STAGES[p].seed + k });
 const lands = PLACES.flatMap(p => [0, 1, 2].map(k => { const { g, seed } = setting(p, k); return { p, g, seed, s: surround(g, seed, p) }; }));
 const inGrid = (g: { w: number; h: number }, x: number, y: number) => x >= 0 && y >= 0 && x < g.w && y < g.h;
 const inMaster = (px: Int16Array, clear = false) => px.every(v => v < MASTER.length && v >= (clear ? -1 : 0));
@@ -31,7 +32,7 @@ describe('the land around the grid', () => {
     for (const { p, g, s } of lands) {
       for (let x = -4; x < g.w + 4; x++) for (let y = -4; y < g.h + 4; y++) if (!inGrid(g, x, y)) expect(s.at(x, y), `${p} ${x},${y}`).toBeDefined();
       for (let i = 0; i < 10; i++) for (let d = 1; d <= (p === 1 ? 4 : 6); d++) for (const [x, y] of [[-d, i], [g.w - 1 + d, i], [i, -d], [i, g.h - 1 + d]]) expect(s.at(x, y), `${p} ${x},${y}`).toBeDefined();
-      for (const c of s.cells) { expect(c.d).toBeLessThanOrEqual(RING); expect(c.fade).toBeGreaterThanOrEqual(0); expect(c.fade).toBeLessThan(1); }
+      for (const c of s.cells) { expect(c.d).toBeLessThanOrEqual(RING); expect(c.fade).toBeGreaterThanOrEqual(0); expect(c.fade).toBeLessThan(p === HALL && c.d > 2 ? 1.01 : 1); } // (beyond the hall's walls: dissolved at once)
     }
   });
   it('keeps heights in bounds; beside the grid nothing sinks below the underside of its columns', () => {

@@ -764,6 +764,7 @@ export function propPixels(kind: PropKind, seed: number, stage: number): Ix {
   const ramps: Ramp[] = [[INK, INK, INK], rampFor(stage === 0 ? '#3a2820' : '#463b44'), [34, 33, 33], kind === 'reeds' ? [32, 31, 30] : kind === 'banner' || kind === 'throne' ? rampFor('#5c4078') : rampFor('#b88c58'),
     rampFor('#66748a'), [7, 6, 5], kind === 'banner' || kind === 'throne' ? rampFor('#e6c46a') : [35, 35, 35], rampFor('#3c4658'), rampFor(stage === 0 ? '#3a2820' : '#5e402c'), [31, 30, 29]];
   if (kind === 'boulder' && stage !== 2) ramps[4] = [4, 3, 2]; // warm stone
+  if (kind === 'throne') { ramps[4] = rampFor('#4a5468'); ramps[5] = rampFor('#8592a8'); ramps[7] = rampFor('#2c3342'); } // duller than the ice tiles round it, so it stands in the scene instead of glaring from it
   begin(w, h);
   if (kind === 'tree') {
     const lean = j(3);

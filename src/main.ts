@@ -7,15 +7,15 @@ import { fill, scene } from './core/story';
 import { BATTLE_PAGES, Ev, Training, markTrainingDone, pick, trainingDone } from './core/tutorial';
 import story from './data/story.json';
 import { preloadPainted } from './render/art';
-import { gondulTile, preloadGondul } from './render/gondul';
-import { staging, stopTile } from './render/finale';
+import { preloadGondul } from './render/gondul';
+import { HALL as SPOT, HALL_W, hallGrid } from './render/finale';
 import { HelWant, preloadHel } from './render/hel';
 import { IMPACT_MS, Mark, View } from './render/scene';
 import { CRUSH_CINE, CrushCine } from './render/crush-cine';
 import { COUNT, CALM, END, FREEZE, HOLD, IMPACT, LIFT, countUp, shares } from './render/crush';
 import { ZOOM_MAX, pinchStep } from './render/fit';
 import { SPELLS } from './render/casts';
-import { YARD } from './render/surround';
+import { HALL, YARD } from './render/surround';
 import { cord, splash } from './ui/title';
 import * as UI from './ui/ui';
 
@@ -287,32 +287,33 @@ async function farewell(u: G.Unit) {
   await laugh;
 }
 
-/** The last scene (after the stage 3 outro, before the ending card): Gondul lifts what is left of the band onto a throne of black stone on the ally side, Aldric walks to the foot of her
- *  pillar alone, and they talk (`story.finale`, by ending). Presentation only: nothing here touches the rules, the roster or the save. */
+/** The last scene (after the stage 3 outro, before the ending card): Gondul takes the band, Aldric last, out of the field in white feathers; a white screen says where they are; in her throne room (flat floor,
+ *  black stone, a violet runner: `finale.ts`) they stand to either side while Aldric walks the runner to her, and they talk (`story.finale`, by ending). Presentation only: nothing here touches the rules,
+ *  the roster or the save. */
 async function finale() {
-  const cls = document.body.classList, hero = s.units.find(u => u.hero)!, band = s.units.filter(u => u.team === 'ally' && !u.hero && c.roster.some(r => r.id === u.id));
+  const cls = document.body.classList, hero = s.units.find(u => u.hero)!, band = s.units.filter(u => u.team === 'ally' && !u.hero && c.roster.some(r => r.id === u.id)), crowd = [...band, hero];
   sel = null; aim = null; hovered = null; view.hover(null); view.highlight(new Map(), null);
   UI.$('hud').hidden = true;
-  for (const u of [hero, ...band]) { u.acted = false; u.hp = Math.max(u.hp, 1); } // the field is quiet: nobody lies hurt, nobody is dimmed
-  const perch = gondulTile(c.stage - 1, s.grid), spot = perch === null ? null : staging(s.grid, [...view.reserved(), [perch % s.grid.w, Math.floor(perch / s.grid.w)]], band.length);
+  for (const u of crowd) { u.acted = false; u.hp = Math.max(u.hp, 1); } // the field is quiet: nobody lies hurt, nobody is dimmed
   const hel = (cue: string) => { if (cue.startsWith('hel:')) void view.hel(cue.slice(4) as HelWant); else if (cue === 'spear') view.spear(true); };
   await talk(scene(story.finale.lift, c), hel);
   cls.add('cine');
-  if (spot) {
-    view.throne(spot.throne);
-    await sleep(900);
-    sfx('heal');
-    for (const [i, u] of band.entries()) { view.warp(u.id, spot.seats[i]); await sleep(150); }
-    await view.settle();
-    await sleep(400);
-  }
-  if (perch !== null) {
-    const here = G.idx(s.grid, hero.x, hero.y), stop = stopTile(s.grid, here, perch, [...(spot ? [spot.throne, ...spot.seats] : []), ...view.reserved().map(([x, y]) => G.idx(s.grid, x, y))]);
-    hero.x = stop % s.grid.w; hero.y = Math.floor(stop / s.grid.w);
-    view.sync();
-    await view.arrived(hero.id);
-    await sleep(500);
-  }
+  sfx('heal');
+  for (const u of crowd) { view.banish(u.id); await sleep(u === hero ? 200 : 450); } // one after the other, Aldric last
+  await view.settle();
+  await UI.meanwhile("Meanwhile, in Gondul's hall\u2026", () => { // behind the white the hall is built and the band is set in it, unseen
+    band.forEach((u, i) => { u.x = SPOT.seats[i] % HALL_W; u.y = Math.floor(SPOT.seats[i] / HALL_W); });
+    hero.x = SPOT.entry % HALL_W; hero.y = Math.floor(SPOT.entry / HALL_W);
+    view.build(hallGrid(), crowd, 2701, 2, HALL);
+    view.throne(SPOT.throne);
+    for (const u of crowd) view.hide(u.id);
+  }, () => { sfx('heal'); for (const u of crowd) view.banish(u.id, true); }); // they come out of the white as feathers fall
+  if (innerWidth < 760) view.zoomBy(1); // a phone's width: the hall one step closer
+  await view.settle();
+  hero.x = SPOT.stop % HALL_W; hero.y = Math.floor(SPOT.stop / HALL_W);
+  view.sync();
+  await view.arrived(hero.id);
+  await sleep(500);
   cls.remove('cine');
   await talk(scene(story.finale.talk, c), hel);
 }

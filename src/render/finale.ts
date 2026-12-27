@@ -1,28 +1,22 @@
-// Pure: where the last scene stands (2026-12-27). After the stage 3 battle Gondul lifts what is left of the band to a throne on the ally side of the field,
-// and Aldric walks to the foot of her pillar. No DOM, no Three: tiles are grid indices.
-import { Grid, idx, pathDist } from '../core/game';
+// Pure: where the last scene stands (2026-12-27, reworked the same day). After the stage 3 battle Gondul takes the band, Aldric last, out of the field in white feathers; after a white
+// screen they stand in her throne room, a flat hall of black stone with a violet runner, and Aldric walks the runner to her. No DOM, no Three: tiles are grid indices.
+import { Grid } from '../core/game';
 
-/** The throne and the tiles the band is set down on. `taken`: [x, y] of anything that must stay clear (props, her pillar, Hel's tile). `crowd`: how many stand by it.
- *  The throne is the highest free tile in the ally half that has `crowd` free tiles within two steps and not more than one level apart; the band stands in front of it
- *  (toward the camera, larger x + y) so it never hides them. Null if the map has no such place. */
-export function staging(g: Grid, taken: number[][], crowd: number): { throne: number; seats: number[] } | null {
-  const busy = new Set(taken.map(([x, y]) => idx(g, x, y)));
-  const at = (i: number) => [i % g.w, Math.floor(i / g.w)];
-  const cand = [...g.height.keys()].filter(i => g.height[i] > 0 && !busy.has(i) && at(i)[0] < g.w / 2).flatMap(i => {
-    const [x, y] = at(i);
-    const seats = [...g.height.keys()].filter(j => {
-      const [a, b] = at(j), d = Math.max(Math.abs(a - x), Math.abs(b - y));
-      return j !== i && !busy.has(j) && d <= 2 && Math.abs(g.height[j] - g.height[i]) <= 1 && g.height[j] > 0;
-    }).sort((p, q) => dist(at(p), [x, y]) - dist(at(q), [x, y]) || (at(q)[0] + at(q)[1]) - (at(p)[0] + at(p)[1]) || p - q).slice(0, crowd);
-    return seats.length === crowd ? [{ throne: i, seats }] : [];
-  });
-  const mid = [g.w * 0.25, g.h / 2];
-  return cand.sort((a, b) => g.height[b.throne] - g.height[a.throne] || dist(at(a.throne), mid) - dist(at(b.throne), mid) || a.throne - b.throne)[0] ?? null;
-}
-const dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+export const HALL_W = 10, HALL_H = 7;
+/** Every tile of the floor is level: nobody climbs anything in here. */
+export const hallGrid = (): Grid => ({ w: HALL_W, h: HALL_H, height: Array<number>(HALL_W * HALL_H).fill(1) });
 
-/** Where Aldric stops: of the tiles he can walk to from `from` (height steps <= 1) and that are free, the one nearest the pillar `perch`; ties go to the lower index. */
-export function stopTile(g: Grid, from: number, perch: number, taken: number[]): number {
-  const d = pathDist(g, [from]), px = perch % g.w, py = Math.floor(perch / g.w), free = [...d.keys()].filter(i => Number.isFinite(d[i]) && (i === from || !taken.includes(i)));
-  return free.sort((a, b) => Math.hypot((a % g.w) - px, Math.floor(a / g.w) - py) - Math.hypot((b % g.w) - px, Math.floor(b / g.w) - py) || a - b)[0];
+const at = (x: number, y: number) => y * HALL_W + x;
+/** x runs from the throne (0) to the doors (9), y across. The throne stands against the far wall in the middle; Gondul hovers before it on the runner; the band stands to either side of the runner
+ *  (the first of them nearest the throne); Aldric comes in at the doors and walks the runner to `stop`; Hel (dark ending) rises beside the dais; banners hang on the walls' feet. */
+export const HALL = {
+  throne: at(1, 3), gondul: at(3, 3), entry: at(9, 3), stop: at(5, 3), hel: at(2, 1),
+  seats: [at(4, 1), at(4, 5), at(6, 1), at(6, 5)],
+  banners: [at(2, 0), at(5, 0), at(8, 0), at(0, 1), at(0, 5)],
+};
+
+/** The runner: three tiles wide down the middle from x = 2 to the doors. Which edges of tile (x, y) are its border (-x, -y, +x, +y), and whether the -x edge is its fringed end. Null off the runner. */
+export function runner(x: number, y: number): { edge: [boolean, boolean, boolean, boolean]; fringe: boolean } | null {
+  if (x < 2 || y < 2 || y > 4) return null;
+  return { edge: [false, y === 2, false, y === 4], fringe: x === 2 };
 }

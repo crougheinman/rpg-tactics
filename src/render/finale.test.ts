@@ -1,37 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { ALLY_SPAWN, Grid, idx, pathDist, stageGrid } from '../core/game';
-import { gondulTile } from './gondul';
-import { stopTile, staging } from './finale';
+import { pathDist } from '../core/game';
+import { HALL, HALL_H, HALL_W, hallGrid, runner } from './finale';
 
-const g = stageGrid(2), perch = gondulTile(2, g)!, [px, py] = [perch % g.w, Math.floor(perch / g.w)];
-const xy = (i: number) => [i % g.w, Math.floor(i / g.w)];
+const g = hallGrid(), xy = (i: number) => [i % HALL_W, Math.floor(i / HALL_W)];
 
-describe('finale staging on the stage 3 map', () => {
-  it('the throne stands in the ally half, free, with room for four beside it and nobody on it or on each other', () => {
-    const st = staging(g, [[px, py]], 4)!;
-    expect(st).not.toBeNull();
-    expect(xy(st.throne)[0]).toBeLessThan(g.w / 2);
-    expect(g.height[st.throne]).toBeGreaterThan(0);
-    expect(new Set([st.throne, ...st.seats]).size).toBe(5);
-    for (const s of st.seats) {
-      expect(Math.abs(g.height[s] - g.height[st.throne])).toBeLessThanOrEqual(1);
-      expect(Math.max(...xy(s).map((v, k) => Math.abs(v - xy(st.throne)[k])))).toBeLessThanOrEqual(2);
-    }
+describe('the throne room of the last scene', () => {
+  it('is flat, and every place in it is on the floor and used once', () => {
+    expect(new Set(g.height)).toEqual(new Set([1]));
+    const spots = [HALL.throne, HALL.gondul, HALL.entry, HALL.stop, HALL.hel, ...HALL.seats, ...HALL.banners];
+    for (const i of spots) expect(i >= 0 && i < HALL_W * HALL_H).toBe(true);
+    expect(new Set([HALL.throne, HALL.gondul, HALL.entry, HALL.hel, ...HALL.seats]).size).toBe(4 + 4);
+    expect(HALL.seats).toHaveLength(4);
+    expect(HALL.banners.every(b => !spots.slice(0, 8).includes(b) || b === HALL.stop)).toBe(true);
   });
-  it('is deterministic, keeps clear of whatever is taken, and gives up when nothing fits', () => {
-    const a = staging(g, [[px, py]], 3)!, b = staging(g, [[px, py]], 3)!;
-    expect(a).toEqual(b);
-    const [tx, ty] = xy(a.throne), c = staging(g, [[px, py], [tx, ty], ...a.seats.map(xy)], 3)!;
-    expect([c.throne, ...c.seats].filter(i => [a.throne, ...a.seats].includes(i))).toEqual([]);
-    expect(staging(g, [], 99)).toBeNull();
+  it('Aldric can walk from the doors along the runner to a tile that is free and nearer Gondul than any seat', () => {
+    expect(Number.isFinite(pathDist(g, [HALL.entry])[HALL.stop])).toBe(true);
+    const [gx, gy] = xy(HALL.gondul), near = (i: number) => Math.hypot(xy(i)[0] - gx, xy(i)[1] - gy);
+    expect(HALL.seats).not.toContain(HALL.stop);
+    expect(near(HALL.stop)).toBeLessThan(near(HALL.entry));
+    expect(xy(HALL.entry)[1]).toBe(xy(HALL.stop)[1]); // straight along the runner
   });
-  it('Aldric can walk to a tile nearer her pillar than where the battle began, and never onto a taken one', () => {
-    const from = idx(g, ALLY_SPAWN[0][0], ALLY_SPAWN[0][1]), stop = stopTile(g, from, perch, []);
-    expect(Number.isFinite(pathDist(g, [from])[stop])).toBe(true);
-    const near = (i: number) => Math.hypot(xy(i)[0] - px, xy(i)[1] - py);
-    expect(near(stop)).toBeLessThan(near(from));
-    expect(near(stop)).toBeLessThan(3);
-    expect(stopTile(g, from, perch, [stop])).not.toBe(stop);
-    expect(stopTile(g, stop, perch, [stop])).toBe(stop); // already there
+  it('the runner is three tiles wide, ends in a fringe, and the throne and Gondul stand at the end of it', () => {
+    const on = [...g.height.keys()].filter(i => runner(...(xy(i) as [number, number])));
+    expect(on).toHaveLength((HALL_W - 2) * 3);
+    expect(on.filter(i => runner(...(xy(i) as [number, number]))!.fringe)).toHaveLength(3);
+    expect(runner(xy(HALL.gondul)[0], xy(HALL.gondul)[1])).not.toBeNull();
+    expect(runner(xy(HALL.throne)[0], xy(HALL.throne)[1])).toBeNull();
   });
 });

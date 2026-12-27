@@ -9,14 +9,16 @@ import { BLOOD, BRIGHT, DARK_BLOOD, bleed, dropAt, poolAt, redSheet } from './bl
 import { Layer, SPELLS, Spell } from './casts';
 import { CALM, END as CRUSHED, FREEZE, HOLD, IMPACT, ORB, Rect, SHARDS, SWING, WISPS, crushAt, glowAt, shardAt, slashAt, soulAt, soulGlyphs, wispAt } from './crush';
 import { CRUSH_CINE, CrushCine, Shot, StageLayer } from './crush-cine';
+import { END as FEATHERED, GLOW, VANISH, feathersAt } from './feathers';
+import { HALL as SPOT, runner } from './finale';
 import { HH, HW, H_ANCHOR, H_ROWS, H_TOP, Haunt, HelWant, helSheet, helTile, stepHel } from './hel';
 import { GH, GW, G_ANCHOR, G_ROWS, G_TOP, Hover, gondulSheet, gondulTile, stepHover } from './gondul';
 import { Ix, MASTER, MASTER_RGB, blit, hash } from './pixel';
 import { BURST, CELL, CineState, END, GLOW_PAD, LAND, LEAVE, OVER, PUFF, RUNES, SMOKE, SPARK, cineAt, dustAt, farewellAt, glowSheet, glyphs, leaveAt, puffAt, runeAt } from './plume';
 import type { ComboMove } from './painted';
 import { END as MEND_END, INKS as MEND_INKS, LAND as MENDED, circleAt as mendCircle, lightAt, motesAt } from './mend';
-import { SIDE_H, TILE, TileKind, tileSide, tileTop } from './tiles';
-import { CEIL, CLOUD_H, CLOUD_W, Cell, FACES, FACE_H, FACE_W, FLOOR, HORIZON, LIP_H, MIST, Place, RING, Surround, backdrop, clouds, faces, hazeOf, landTop, mistAt, mistSea, surround } from './surround';
+import { SIDE_H, TILE, TileKind, carpet, tileSide, tileTop } from './tiles';
+import { CEIL, CLOUD_H, CLOUD_W, Cell, FACES, FACE_H, FACE_W, FLOOR, HALL, HORIZON, LIP_H, MIST, Place, RING, Surround, backdrop, clouds, faces, hazeOf, landTop, mistAt, mistSea, surround } from './surround';
 import { ZOOM_MAX, nearestWithin, panLimit, shotScale, viewScale, zoomPan } from './fit';
 
 const STEP = 0.5; // world height per terrain level
@@ -28,7 +30,6 @@ const SPRITE_H = FH * PX, HEAD = 1.15, DEPTH_BIAS = 0.6, WALK = 2.3; // HEAD: wo
 const FPS = 30, STEP_DT = 1 / FPS;
 const GROUND = 40; // rows of a crush stage's backdrop below y = 0 (GROUND_ROW in grim.ts); its middle column is x = 0
 const FADE = 15; // steps (0.5 s) Gondul takes to come or go over a stages 1-2 field
-const WARP = 10; // steps a unit takes to fade out of its tile in the last scene, and as many to come in on the other (finale.ts)
 const KO_HOLD = 2 * ANIM_LEN; // frames a knocked-out unit lies (two loops) before it fades over ANIM_LEN more
 /** Milliseconds from a strike() call to the blow landing: the moment to pop the damage number and play the hit sound. */
 export const IMPACT_MS = ((ATTACK_IMPACT + 1) * 1000) / FPS;
@@ -48,6 +49,7 @@ const ENV = [
   { fog: 0x2a2119, sky: 0xd8c8a8, ground: 0x3a2a1a, sun: 0xffe2b0, mote: 0xb8a890, fall: 0.35 },
   { fog: 0x1d2019, sky: 0xc8c8a0, ground: 0x2a2a1a, sun: 0xf2e2b4, mote: 0xa0b46a, fall: -0.12 },
   { fog: 0x181b22, sky: 0xc4ccd6, ground: 0x22242e, sun: 0xe2e8f4, mote: 0xece2cc, fall: 0.6 },
+  { fog: 0x0e0a10, sky: 0xe6d2a4, ground: 0x3a2a30, sun: 0xffd9a0, mote: 0xf0d999, fall: -0.06 }, // 3: Gondul's hall, lit by braziers
 ];
 
 // Square frame = 4-segment ring turned 45°. (ShapeGeometry would pull ~24 kB of triangulation code into the Three chunk.)
@@ -136,6 +138,8 @@ function hazy<M extends THREE.MeshToonMaterial | THREE.MeshBasicMaterial>(mat: M
   return mat;
 }
 
+/** Steps into its vanishing a unit is (backwards while it comes in). */
+const vanished = (e: SpriteEntry) => (e.vanish!.back ? FEATHERED - e.vanish!.f : e.vanish!.f);
 type Quads = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 /** Geometry for up to n coloured quads, refilled every step. */
 function quadGeo(n: number) {
@@ -180,7 +184,7 @@ interface SpriteEntry {
   anim: Anim; f: number; walkF: number; hitIn: number; flash: number; mended: number; frame: number; phase: number; opacity: number; glow: number; halo: THREE.Sprite | null; // f: frames into the current anim; hitIn: steps until the victim's recoil; flash, mended: red / green tint steps left
   move: number; combo: { tex: THREE.Texture; shadow: THREE.Sprite; moves: ComboMove[]; canvas: HTMLCanvasElement; glow?: THREE.Texture } | null; // move: the combo's row that plays instead of the plain attack while anim is 'attack' (-1: none); shadow: stays on the tile while the move lifts the figure; glow: its halo sheet, made for the first Soul Crush
   cut: { move: number; f: number } | null; // the combo move the current one cut short, and the frame it had come to
-  warp: { f: number; tile: number } | null; // the last scene: lifted off the field in WARP steps, set down on `tile` in as many
+  vanish: { f: number; back: boolean } | null; // the last scene: glows, fades out in white feathers and is gone (f counts up to FEATHERED), or comes back the same way (back: time runs the other way)
 }
 
 /** The combo move a Soul Crush shows: the last; -1, the plain attack, for whoever has none, and for a caster: a spell (casts.ts) is too long to land with the others' blows. */
@@ -462,10 +466,11 @@ export class View {
     const kind = (i: number): TileKind => grid.height[i] === 0 ? 'low' : neighbours(grid, i).every(j => grid.height[j] <= grid.height[i] - 2) ? 'rock' : 'ground';
     const higher = (x: number, y: number, i: number) => x >= 0 && y >= 0 && x < grid.w && y < grid.h && grid.height[y * grid.w + x] > grid.height[i];
     const tops: Ix[] = [], sides: Ix[] = [];
+    const look = place === HALL ? 3 : stage; // the hall's own floor
     for (let i = 0; i < n; i++) {
-      const x = i % grid.w, y = Math.floor(i / grid.w);
-      tops.push(tileTop(stage, kind(i), x, y, seed, [higher(x - 1, y, i), higher(x, y - 1, i), higher(x + 1, y, i), higher(x, y + 1, i)]));
-      sides.push(tileSide(stage, kind(i), seed + i * 31));
+      const x = i % grid.w, y = Math.floor(i / grid.w), top = tileTop(look, kind(i), x, y, seed, [higher(x - 1, y, i), higher(x, y - 1, i), higher(x + 1, y, i), higher(x, y + 1, i)]), rug = place === HALL ? runner(x, y) : null;
+      tops.push(rug ? carpet(top, rug.edge, rug.fringe, seed + i) : top);
+      sides.push(tileSide(look, kind(i), seed + i * 31));
     }
     const mat = (map: THREE.Texture) => new THREE.MeshToonMaterial({ map, gradientMap: this.toonRamp });
     const topM = mat(atlas(tops, grid.w)), sideM = mat(atlas(sides, grid.w));
@@ -497,7 +502,7 @@ export class View {
     // drifting motes: ash, fen spores or snow
     const pts = new Float32Array(600);
     for (let i = 0; i < pts.length; i++) pts[i] = (r() - 0.5) * (i % 3 === 1 ? 12 : 16) + (i % 3 === 1 ? 6 : 0);
-    const env = ENV[stage] ?? ENV[0];
+    const env = ENV[place === HALL ? 3 : stage] ?? ENV[0];
     (this.scene.fog as THREE.Fog).color.setHex(env.fog);
     this.hemi.color.setHex(env.sky); this.hemi.groundColor.setHex(env.ground); this.sun.color.setHex(env.sun);
     this.moteFall = env.fall;
@@ -506,9 +511,9 @@ export class View {
     this.world.add(this.motes);
     // props: seeded scatter, at least 2 tiles from every spawn/unit and from each other, pushed toward a tile corner.
     // Decoration only: never picked, never blocking (and see-through when someone stands on the tile).
-    const away = [...units.map(u => [u.x, u.y]), ...ALLY_SPAWN, ...ENEMY_SPAWN], placed: number[][] = [], kinds = STAGE_PROPS[stage] ?? [];
+    const away = [...units.map(u => [u.x, u.y]), ...ALLY_SPAWN, ...ENEMY_SPAWN], placed: number[][] = [], kinds = place === HALL ? [] : STAGE_PROPS[stage] ?? [];
     const order = [...Array(n).keys()].sort((a, b) => hashStr(`${seed}p${a}`) - hashStr(`${seed}p${b}`));
-    const perch = gondulTile(stage, grid), her = gondulSheet();
+    const perch = place === HALL ? SPOT.gondul : gondulTile(stage, grid), her = gondulSheet();
     this.gondul = null;
     this.drop = 0;
     if (her && (perch !== null || (place === stage && stage < 2))) { // (the training yard has no scene of hers)
@@ -531,7 +536,15 @@ export class View {
       this.world.add(s);
       this.props.push({ s, tile: i });
     }
-    const cold = helSheet(), pit = place === stage ? helTile(grid, [...units.map(u => [u.x, u.y]), ...placed, ...(perch === null ? [] : [[perch % grid.w, Math.floor(perch / grid.w)]])]) : null; // the training yard has no opening of hers
+    if (place === HALL) for (const i of SPOT.banners) { // banners stand against the walls
+      const art = propSprite('banner', i % 4, 2), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: pixelTex(art), alphaTest: 0.5, transparent: true }));
+      s.center.set(0.5, 2 / art.height);
+      s.scale.set(art.width * PX, art.height * PX, 1);
+      s.userData.off = new THREE.Vector3(i % grid.w === 0 ? -0.3 : 0, 0, i % grid.w === 0 ? 0 : -0.3); // pushed to the wall
+      this.world.add(s);
+      this.props.push({ s, tile: i });
+    }
+    const cold = helSheet(), pit = place === HALL ? SPOT.hel : place === stage ? helTile(grid, [...units.map(u => [u.x, u.y]), ...placed, ...(perch === null ? [] : [[perch % grid.w, Math.floor(perch / grid.w)]])]) : null; // the training yard has no opening of hers
     this.queen = null;
     if (pit !== null && cold) {
       const tex = pixelTex(cold.canvas), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.3 }));
@@ -558,7 +571,7 @@ export class View {
       const moves = u.team === 'ally' ? comboSheet(u.name) : undefined, shadow = moves && new THREE.Sprite(new THREE.SpriteMaterial({ map: pixelTex(moves.shadow), transparent: true, alphaTest: 0.3 }));
       if (shadow) { shadow.scale.copy(s.scale); shadow.visible = false; this.world.add(shadow); }
       this.sprites.set(u.id, { s, tex, sheet, unit: u, badge, badgeKey: '', at, tile: u.y * grid.w + u.x, path: [], seg: null, anim: 'idle', f: 0, walkF: 0, hitIn: 0, flash: 0, mended: 0, frame: 0, phase: Math.floor(r() * ANIM_LEN), opacity: 1, glow: 0, halo: null,
-        move: -1, cut: null, warp: null, combo: moves && shadow ? { tex: pixelTex(moves.canvas), shadow, moves: moves.moves, canvas: moves.canvas } : null });
+        move: -1, cut: null, vanish: null, combo: moves && shadow ? { tex: pixelTex(moves.canvas), shadow, moves: moves.moves, canvas: moves.canvas } : null });
     }
   }
 
@@ -566,7 +579,7 @@ export class View {
   sync() {
     for (const e of this.sprites.values()) {
       const to = e.unit.y * this.grid.w + e.unit.x;
-      if (to === e.tile || e.warp) continue;
+      if (to === e.tile) continue;
       const d = pathDist(this.grid, [to]), path: number[] = [];
       for (let cur = e.tile; cur !== to && Number.isFinite(d[cur]) && path.length < 40;) {
         cur = neighbours(this.grid, cur).find(j => d[j] === d[cur] - 1 && Math.abs(this.grid.height[j] - this.grid.height[cur]) <= 1)!;
@@ -580,7 +593,7 @@ export class View {
   private async until(done: () => boolean) { while (!done()) await new Promise(r => requestAnimationFrame(r)); }
   /** Resolves once every unit has finished walking, attacking, recoiling and (for the slain) falling. */
   settle() {
-    const busy = (e: SpriteEntry) => e.warp !== null || e.path.length > 0 || e.hitIn > 0 || e.anim === 'attack' || e.anim === 'hit' || e.anim === 'death';
+    const busy = (e: SpriteEntry) => (!!e.vanish && (e.vanish.back || e.vanish.f < FEATHERED)) || e.path.length > 0 || e.hitIn > 0 || e.anim === 'attack' || e.anim === 'hit' || e.anim === 'death';
     return this.until(() => !this.blows.length && !this.spells.length && ![...this.sprites.values()].some(busy));
   }
   /** Resolves once the unit stands on its tile. */
@@ -645,15 +658,9 @@ export class View {
     this.world.add(s);
     this.seat = { s, tile, fade: 0 };
   }
-  /** The last scene: the unit is lifted off its tile and set down on `tile` (its unit's x and y are moved with it, so nothing walks); a slain unit is risen at once, on the new tile. settle() waits for it. */
-  warp(id: string, tile: number) {
-    const e = this.sprites.get(id);
-    if (!e) return;
-    const risen = e.anim === 'death' || e.anim === 'ko';
-    e.unit.x = tile % this.grid.w; e.unit.y = Math.floor(tile / this.grid.w);
-    if (risen) { e.anim = 'idle'; e.f = 0; e.hitIn = 0; e.flash = 0; }
-    e.warp = { f: risen ? WARP - 1 : 0, tile };
-  }
+  /** The last scene: the unit glows and dissolves into white feathers (back: it comes out of them again). settle() waits for it. hide() has it gone at once, to come in later. */
+  banish(id: string, back = false) { const e = this.sprites.get(id); if (e) e.vanish = { f: 0, back }; }
+  hide(id: string) { const e = this.sprites.get(id); if (e) e.vanish = { f: FEATHERED, back: false }; }
   /** Tiles ([x, y]) that scenery stands on, for the last scene to keep clear: props, Gondul's pillar, Hel's tile. */
   reserved() {
     const w = this.grid.w;
@@ -1165,6 +1172,10 @@ export class View {
       const o = at(from), to = this.toView(v.s.position), dx = Math.round(to.x - o.x), dy = Math.round(to.y + 11 - o.y);
       put(true, arrowAt(dx, dy, f, !!wing), Math.floor(o.x), o.y, -1);
     }
+    for (const e of this.sprites.values()) if (e.vanish && vanished(e) < FEATHERED) { // the feathers of a unit being taken (or brought) by Gondul
+      const feet = this.toView(e.s.position);
+      put(true, feathersAt(hashStr(e.unit.id), vanished(e)), Math.floor(feet.x), feet.y, -1);
+    }
     if (!hold) this.shots = this.shots.filter(s => ++s.f < ANIM_LEN);
     this.shotQuads.forEach(({ geometry: g }, k) => {
       g.setDrawRange(0, used[k] * 6);
@@ -1216,9 +1227,8 @@ export class View {
 
   /** One 1/30 s step of a sprite: advances its animation counters and the walk, returns the sheet frame to show. */
   private animate(e: SpriteEntry): number {
-    const wp = e.warp;
-    if (wp && ++wp.f === WARP) { e.path = []; e.seg = null; e.tile = wp.tile; e.at.copy(this.tilePos(wp.tile)); } // gone from one tile, not yet on the other
-    if (wp && wp.f >= 2 * WARP) e.warp = null;
+    if (e.vanish && e.vanish.f < FEATHERED) e.vanish.f++;
+    if (e.vanish?.back && e.vanish.f >= FEATHERED) e.vanish = null;
     const live = alive(e.unit), over = e.anim === 'death' || e.anim === 'ko', due = this.blows.some(b => b.v === e); // due: a combo's blow is on its way, and the unit stands until it lands
     if (e.hitIn > 0 && --e.hitIn === 0 && !over) { e.anim = live || due ? 'hit' : 'death'; e.f = 0; e.flash = ANIM_LEN; }
     else if (!live && !over && !due && e.hitIn <= 0) { e.anim = 'death'; e.f = 0; } // dead with no blow pending (poison, a Plume sacrifice)
@@ -1236,7 +1246,7 @@ export class View {
     }
     const f = e.f++, w = moving ? e.walkF++ : (e.walkF = 0);
     e.opacity = e.anim === 'ko' ? Math.max(0, 1 - Math.max(0, f - KO_HOLD) / ANIM_LEN) : 1;
-    if (e.warp && wp) e.opacity = Math.ceil(5 * Math.abs(wp.f - WARP) / WARP) / 5; // fifths, as everything that fades here: 1 -> 0 -> 1
+    if (e.vanish) e.opacity = Math.ceil(5 * (1 - Math.max(0, Math.min(1, (vanished(e) - GLOW) / (VANISH - GLOW))))) / 5; // fifths, as everything that fades here
     if (e.anim === 'death') return ANIM.death[f];
     if (e.anim === 'ko') return ANIM.ko[f % ANIM_LEN];
     if (moving) return ANIM.walk[w % ANIM_LEN];
@@ -1339,7 +1349,7 @@ export class View {
       else if (chosen && cine.blood && st!.red) { const g = Math.max(0, 1 - 1.4 * st!.red); m.color.setRGB(1, g, g); } // its own colours lose green and blue, so none turns grey under the red
       else m.color.setHex(e.anim === 'ko' ? 0x9a9aa4 : unit.team === 'ally' && unit.acted && !cine?.home && !this.spells.some(c => !c.kind && c.a === e) ? 0x8a8070 : 0xffffff);
       if (e.mended > 0) m.color.lerp(GREEN, e.mended / 15);
-      if (e.warp) m.color.setScalar(1 + 3 * (1 - Math.abs(e.warp.f - WARP) / WARP)); // blown out to white as it goes or comes
+      if (e.vanish) m.color.setScalar(1 + 11 * Math.min(1, vanished(e) / GLOW)); // blown out to white as it goes or comes (the sheets are dark: 12x leaves only white)
       // Plume-bound: the violet glow, held back until the runes are absorbed; it goes out as the unit falls
       e.glow = lit ? (cine!.crush ? st!.glow * glowAt(cine!.f, li) : st!.glow) : Math.max(0, Math.min(1, e.glow + (unit.plumed && alive(unit) ? 1 : -1) / 15));
       if (e.glow > 0 && !e.halo) this.world.add(e.halo = haloSprite(e.sheet));

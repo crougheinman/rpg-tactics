@@ -11,6 +11,7 @@ export const STAGE_LOOK: StageLook[] = [
   { ground: [2, 3, 4], alt: [1, 2, 18], rock: [2, 3, 4, 5], low: [0, 1, 2], side: [18, 19, 2], lip: [3, 4], mortar: 1 },
   { ground: [29, 30, 31], alt: [18, 19, 30], rock: [2, 3, 4], low: [11, 12, 13], side: [18, 19, 29], lip: [30, 31], mortar: 0 },
   { ground: [8, 9, 10], alt: [8, 9, 10], rock: [8, 9, 10], low: [12, 13, 14], side: [8, 9, 10], lip: [10, 6], mortar: 1 },
+  { ground: [2, 3, 4], alt: [1, 2, 3], rock: [2, 3, 4, 5], low: [0, 1, 2], side: [1, 2, 3], lip: [3, 4], mortar: 0 }, // 3: Gondul's hall, polished flagstones (finale.ts)
 ];
 
 /** Dithered ramp lookup: v in [0, 1] picks a ramp step, with Bayer noise blurring the step edges into pixel stipple. */
@@ -48,7 +49,7 @@ export function tileTop(stage: number, kind: TileKind, tx: number, ty: number, s
     px[y * TILE + x] = c;
   }
   const r = (i: number) => hash(i, 7, ts);
-  if (kind === 'ground' && stage === 2) { // flagstones: two courses, offset joints, mortar lines
+  if (kind === 'ground' && stage >= 2) { // flagstones: two courses, offset joints, mortar lines
     const jx = 4 + Math.floor(r(1) * 8);
     for (let i = 0; i < TILE; i++) { set(i, 7, L.mortar); set(i, 15, L.mortar); }
     for (let y = 0; y < 7; y++) { set(jx, y, L.mortar); set((jx + 8) % TILE, y + 8, L.mortar); }
@@ -56,13 +57,13 @@ export function tileTop(stage: number, kind: TileKind, tx: number, ty: number, s
   // per-tile scatter: pebbles / tufts / frost specks, then one crack or rune
   for (let i = 0; i < 6; i++) {
     const x = Math.floor(r(10 + i) * 14) + 1, y = Math.floor(r(30 + i) * 14) + 1;
-    if (kind === 'low') continue;
+    if (kind === 'low' || stage === 3) continue; // (the hall's floor is swept)
     if (stage === 1 && kind === 'ground') { set(x, y, 32); set(x, y + 1, 31); if (r(50 + i) < 0.5) set(x + 1, y - 1, 32); } // grass blade
     else if (stage === 2) set(x, y, r(50 + i) < 0.5 ? 6 : 7); // frost speck
     else { set(x, y, kind === 'rock' ? 5 : 4); set(x + 1, y + 1, 1); } // pebble: lit top-left, shadow bottom-right
   }
   if (stage === 0 && kind === 'ground' && r(70) < 0.45) set(Math.floor(r(71) * 14) + 1, Math.floor(r(72) * 14) + 1, 33); // a live ember
-  if (kind !== 'low' && r(80) < 0.5) { // crack: short random walk
+  if (kind !== 'low' && stage !== 3 && r(80) < 0.5) { // crack: short random walk
     let x = Math.floor(r(81) * 12) + 2, y = Math.floor(r(82) * 12) + 2;
     for (let i = 0; i < 5; i++) { set(x, y, L.mortar); x += r(90 + i) < 0.5 ? 1 : 0; y += r(95 + i) < 0.6 ? 1 : 0; }
   }
@@ -87,7 +88,7 @@ export function tileTop(stage: number, kind: TileKind, tx: number, ty: number, s
 /** Side strip, 16 x SIDE_H: a lip of the top surface spilling over, then one course of earth or masonry per height level (8 px). */
 export function tileSide(stage: number, kind: TileKind, seed: number): Ix {
   const L = STAGE_LOOK[stage], ramp = kind === 'rock' ? L.rock.slice(0, 3) : L.side, px = new Int16Array(TILE * SIDE_H);
-  const masonry = stage === 2 || kind === 'rock';
+  const masonry = stage >= 2 || kind === 'rock';
   for (let y = 0; y < SIDE_H; y++) for (let x = 0; x < TILE; x++) {
     const lvl = Math.floor(y / LEVEL_PX), ly = y % LEVEL_PX;
     const v = 0.6 * noise(x, y, seed, 5) + 0.4 * hash(x, y, seed + 3) * 0.6;
@@ -103,4 +104,18 @@ export function tileSide(stage: number, kind: TileKind, seed: number): Ix {
     if (hash(x, 2, seed) < 0.25) px[2 * TILE + x] = L.lip[0];
   }
   return { w: TILE, h: SIDE_H, px };
+}
+
+/** The hall's carpet laid over a floor tile: a violet runner with a gold border on its two long edges, woven rows, a gold fringe on the side it starts at. `edge`: which of the tile's four
+ *  edges (-x, -y, +x, +y) are the runner's border; `fringe`: the -x edge is its end. Master indices; stone shows through nowhere. */
+export function carpet(base: Ix, edge: [boolean, boolean, boolean, boolean], fringe: boolean, seed: number): Ix {
+  const px = base.px.slice();
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const weave = (x + y) % 4 === 0 ? 1 : 0, v = hash(x, y, seed) < 0.12 ? 1 : 0;
+    let c = [26, 27, 27, 28][Math.min(3, weave * 2 + v + (hash(x >> 1, y >> 1, seed + 1) < 0.3 ? 1 : 0))];
+    if ((edge[0] && x < 3) || (edge[1] && y < 3) || (edge[2] && x > TILE - 4) || (edge[3] && y > TILE - 4)) c = (edge[0] && x === 2) || (edge[1] && y === 2) || (edge[2] && x === TILE - 3) || (edge[3] && y === TILE - 3) ? 21 : 22;
+    if (fringe && x < 2) c = y % 2 ? 22 : 21;
+    px[y * TILE + x] = c;
+  }
+  return { w: TILE, h: TILE, px };
 }
