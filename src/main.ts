@@ -578,6 +578,7 @@ async function campaign() {
       await finale();
       UI.$('hud').hidden = true;
       await UI.screen(`<h1>${e.title}</h1><p>${fill(e.text, c)}</p><small>Beads of sin spent: ${c.plumeUses}.</small>`, [{ label: 'Return to title', value: '' }]);
+      history.replaceState(null, '', location.pathname + location.search); // a dev hash (#stage=3) would send the reload straight back into a stage, past the title's options
       location.reload();
       return;
     }
